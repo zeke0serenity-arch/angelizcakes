@@ -702,7 +702,7 @@ model CateringBooking {
   deposit               Decimal   @default(0) @db.Decimal(12, 2)
   paymentMethod         String?
   paymentStatus         String    @default("unpaid")
-  paymentIntentId       String?   @unique
+  paymentIntentId       String?
   paymentEnvironment    String?
   status                String    @default("pending")
   bookingStatus         String    @default("Booking Requested")
@@ -719,6 +719,7 @@ model CateringBooking {
 
   @@index([branchId, eventDate, status])
   @@index([customerId, eventDate])
+  @@index([paymentIntentId])
 }
 
 model CateringPackage {
