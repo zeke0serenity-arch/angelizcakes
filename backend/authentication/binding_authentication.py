@@ -19,8 +19,8 @@ from flask import (
 from authlib.integrations.flask_client import OAuth
 from prisma import Prisma
 from werkzeug.middleware.proxy_fix import ProxyFix
-from angelizcakes.Project01.backend.database.query import api as database_api
-from angelizcakes.Project01.backend.authentication.payment_Auth import payment_webhook
+from backend.database.query import api as database_api
+from backend.authentication.payment_Auth import payment_webhook
 
 load_dotenv(Path(__file__).parents[1] / '.env')
 FRONTEND_FOLDER = Path(__file__).resolve().parents[2] / 'frontend'
