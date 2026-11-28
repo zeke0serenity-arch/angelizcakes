@@ -723,330 +723,6 @@ async def create_payment_intent(
             await db.disconnect()
 
 
-def _paymongo_method_types_for(label: str) -> list[str]:
-    norm = str(label or "").strip().lower()
-    if "gcash" in norm:
-        return ["gcash", "qrph", "paymaya", "card"]
-    if "maya" in norm:
-        return ["paymaya", "gcash", "qrph", "card"]
-    if "qrph" in norm or "qr" in norm or "gotyme" in norm or "tonik" in norm or "maribank" in norm:
-        return ["qrph", "gcash", "paymaya", "card"]
-    if "bpi" in norm or "bank" in norm:
-        return ["dob", "qrph", "gcash", "card"]
-    if "card" in norm or "credit" in norm or "debit" in norm:
-        return ["card", "gcash", "paymaya"]
-    return ["gcash", "paymaya", "qrph", "card"]
-
-
-@payment_webhook.post("/api/v1/customer/paymongo/checkout")
-def customer_paymongo_checkout():
-    identity, error = _customer_identity(write=True)
-    if error:
-        return error
-    data = request.get_json(silent=True)
-    if not isinstance(data, dict):
-        return jsonify({"error": "A JSON object is required"}), 400
-
-    entity_type = str(data.get("entityType") or "order").strip().lower()
-    if entity_type not in {"order", "booking"}:
-        return jsonify({"error": "entityType must be order or booking"}), 400
-    entity_id = data.get("entityId")
-    payment_method = str(data.get("paymentMethod") or "").strip()[:64]
-    if not payment_method:
-        return jsonify({"error": "Please choose a payment method"}), 400
-    return_url = str(data.get("returnUrl") or "").strip()
-    if return_url and not _is_allowed_return_url(return_url):
-        return jsonify({"error": "returnUrl must use this site's origin"}), 400
-
-    # Cash on pickup / delivery does not go through PayMongo online checkout.
-    if "cash" in payment_method.lower():
-        async def record_cash(db: Prisma):
-            if entity_type == "booking":
-                booking = await db.cateringbooking.find_first(
-                    where={
-                        "id": str(entity_id),
-                        "OR": [{"customerId": identity["id"]}, {"email": identity["email"]}],
-                    }
-                )
-                if booking is None:
-                    raise ValueError("Booking not found")
-                if booking.confirmedPrice is None or Decimal(str(booking.confirmedPrice)) <= 0:
-                    raise ValueError("A quote must be confirmed by the bakery before payment")
-                await db.cateringbooking.update(
-                    where={"id": booking.id},
-                    data={"paymentMethod": payment_method, "paymentStatus": "pending"},
-                )
-                return {"cashSelected": True, "paymentMethod": payment_method, "paymentStatus": "pending"}
-            order = await db.order.find_first(
-                where={"id": int(entity_id), "customerId": identity["id"]}
-            )
-            if order is None:
-                raise ValueError("Order not found")
-            if str(order.status or "").strip().lower() in {"pending", "cancelled"}:
-                raise ValueError("This order must be confirmed by the bakery before payment")
-            await db.order.update(
-                where={"id": order.id},
-                data={"paymentMethod": payment_method, "paymentStatus": "pending"},
-            )
-            return {"cashSelected": True, "paymentMethod": payment_method, "paymentStatus": "pending"}
-
-        try:
-            res = _run_shared_db(record_cash)
-            return jsonify(res), 200
-        except ValueError as err:
-            return jsonify({"error": str(err)}), 400
-        except Exception:
-            current_app.logger.exception("Could not record cash payment method")
-            return jsonify({"error": "Could not update payment method"}), 500
-
-    async def create_checkout(db: Prisma):
-        mode = _payment_mode()
-        headers = _paymongo_headers(mode)
-        if entity_type == "booking":
-            booking = await db.cateringbooking.find_first(
-                where={
-                    "id": str(entity_id),
-                    "OR": [{"customerId": identity["id"]}, {"email": identity["email"]}],
-                }
-            )
-            if booking is None:
-                raise ValueError("Booking not found")
-            if str(booking.status or "").strip().lower() == "cancelled":
-                raise ValueError("Cancelled bookings cannot be paid")
-            if booking.confirmedPrice is None or Decimal(str(booking.confirmedPrice)) <= 0:
-                raise ValueError("A quote must be confirmed by the bakery before payment")
-            if str(booking.paymentStatus or "").strip().lower() == "paid":
-                return {"alreadyPaid": True}
-            amount = Decimal(str(booking.confirmedPrice))
-            item_name = f"Angeliz Cakes Booking {booking.bookingNumber or booking.id}"
-            description = f"Payment for booking {booking.bookingNumber or booking.id}"
-            billing_name = booking.clientName or "Customer"
-            billing_email = booking.email or identity.get("email") or ""
-            billing_phone = booking.phone or ""
-            meta_id = str(booking.id)
-        else:
-            order = await db.order.find_first(
-                where={"id": int(entity_id), "customerId": identity["id"]},
-                include={"customer": True},
-            )
-            if order is None:
-                raise ValueError("Order not found")
-            st = str(order.status or "").strip().lower()
-            if st == "cancelled":
-                raise ValueError("Cancelled orders cannot be paid")
-            if st == "pending":
-                raise ValueError("This order must be confirmed by the bakery before payment")
-            if str(order.paymentStatus or "").strip().lower() in {"paid", "completed"}:
-                return {"alreadyPaid": True}
-            amount = Decimal(str(order.totalAmount or 0))
-            if not amount.is_finite() or amount <= 0:
-                raise ValueError("Order total must be confirmed before payment")
-            item_name = f"Angeliz Cakes Order {order.orderNumber or order.id}"
-            description = f"Payment for order {order.orderNumber or order.id}"
-            billing_name = (order.customer.name if order.customer else None) or "Customer"
-            billing_email = (order.customer.email if order.customer else None) or identity.get("email") or ""
-            billing_phone = (order.customer.phone if order.customer else None) or ""
-            meta_id = str(order.id)
-
-        amount_centavos = int((amount * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
-        if amount_centavos < 2000:
-            # PayMongo requires minimum PHP 20.00 (2000 centavos) for checkout sessions
-            amount_centavos = max(amount_centavos, 2000)
-
-        base_return = return_url or f"{request.url_root.rstrip('/')}/store-front/"
-        sep = "&" if "?" in base_return else "?"
-        success_url = f"{base_return}{sep}paymongo=success&entityType={entity_type}&entityId={meta_id}#profile"
-        cancel_url = f"{base_return}{sep}paymongo=cancelled&entityType={entity_type}&entityId={meta_id}#profile"
-
-        method_types = _paymongo_method_types_for(payment_method)
-        billing = {"name": billing_name, "email": billing_email}
-        if billing_phone:
-            billing["phone"] = billing_phone
-
-        def _build_payload(methods: list[str]) -> dict[str, Any]:
-            return {
-                "data": {
-                    "attributes": {
-                        "billing": billing,
-                        "send_email_receipt": True,
-                        "show_description": True,
-                        "show_line_items": True,
-                        "description": description,
-                        "line_items": [
-                            {
-                                "currency": "PHP",
-                                "amount": amount_centavos,
-                                "name": item_name,
-                                "quantity": 1,
-                            }
-                        ],
-                        "payment_method_types": methods,
-                        "success_url": success_url,
-                        "cancel_url": cancel_url,
-                        "metadata": {
-                            "entity_type": entity_type,
-                            "entity_id": meta_id,
-                            "customer_id": str(identity["id"]),
-                            "payment_mode": mode,
-                        },
-                    }
-                }
-            }
-
-        response = await asyncio.to_thread(
-            requests.post,
-            PAYMONGO_CHECKOUT_SESSIONS_URL,
-            headers=headers,
-            json=_build_payload(method_types),
-            timeout=30,
-        )
-        if response.status_code == 400 and method_types != ["gcash", "paymaya", "card"]:
-            response = await asyncio.to_thread(
-                requests.post,
-                PAYMONGO_CHECKOUT_SESSIONS_URL,
-                headers=headers,
-                json=_build_payload(["gcash", "paymaya", "card"]),
-                timeout=30,
-            )
-        if response.status_code >= 400:
-            current_app.logger.warning("PayMongo checkout session error %s: %s", response.status_code, response.text[:400])
-            response.raise_for_status()
-
-        body = response.json()
-        cs_data = body.get("data") if isinstance(body, dict) else None
-        cs_attrs = cs_data.get("attributes") if isinstance(cs_data, dict) else None
-        checkout_url = cs_attrs.get("checkout_url") if isinstance(cs_attrs, dict) else None
-        session_id = cs_data.get("id") if isinstance(cs_data, dict) else None
-        pi_obj = cs_attrs.get("payment_intent") if isinstance(cs_attrs, dict) and isinstance(cs_attrs.get("payment_intent"), dict) else {}
-        stored_ref_id = pi_obj.get("id") or session_id
-        if not checkout_url or not stored_ref_id:
-            raise ValueError("PayMongo did not return a checkout URL")
-
-        if entity_type == "booking":
-            await db.cateringbooking.update(
-                where={"id": str(entity_id)},
-                data={
-                    "paymentIntentId": stored_ref_id,
-                    "paymentEnvironment": mode,
-                    "paymentMethod": payment_method,
-                    "paymentStatus": "pending",
-                },
-            )
-        else:
-            await db.order.update(
-                where={"id": int(entity_id)},
-                data={
-                    "paymentIntentId": stored_ref_id,
-                    "paymentEnvironment": mode,
-                    "paymentMethod": payment_method,
-                    "paymentStatus": "pending",
-                },
-            )
-
-        return {
-            "checkoutUrl": checkout_url,
-            "sessionId": session_id,
-            "paymentIntentId": stored_ref_id,
-            "environment": mode,
-        }
-
-    try:
-        result = _run_shared_db(create_checkout)
-        return jsonify(result), 201
-    except ValueError as err:
-        return jsonify({"error": str(err)}), 400
-    except requests.RequestException:
-        current_app.logger.exception("PayMongo checkout session request failed")
-        return jsonify({"error": "Could not connect to PayMongo right now. Please try again."}), 502
-    except RuntimeError as err:
-        current_app.logger.error("PayMongo configuration error: %s", err)
-        return jsonify({"error": "Online payment is not configured for this environment."}), 503
-    except Exception:
-        current_app.logger.exception("Could not create PayMongo checkout session")
-        return jsonify({"error": "Could not start online payment."}), 500
-
-
-@payment_webhook.get("/api/v1/customer/paymongo/verify")
-def customer_paymongo_verify():
-    identity, error = _customer_identity()
-    if error:
-        return error
-    entity_type = str(request.args.get("entityType") or "order").strip().lower()
-    entity_id = str(request.args.get("entityId") or "").strip()
-    if entity_type not in {"order", "booking"} or not entity_id:
-        return jsonify({"error": "entityType and entityId are required"}), 400
-
-    async def verify_payment(db: Prisma):
-        if entity_type == "booking":
-            record = await db.cateringbooking.find_first(
-                where={
-                    "id": entity_id,
-                    "OR": [{"customerId": identity["id"]}, {"email": identity["email"]}],
-                }
-            )
-            if record is None:
-                raise ValueError("Booking not found")
-            if str(record.paymentStatus or "").strip().lower() == "paid":
-                return {"paid": True, "paymentStatus": "paid"}
-            ref_id = record.paymentIntentId
-            mode = record.paymentEnvironment or _payment_mode()
-        else:
-            record = await db.order.find_first(
-                where={"id": int(entity_id), "customerId": identity["id"]}
-            )
-            if record is None:
-                raise ValueError("Order not found")
-            if str(record.paymentStatus or "").strip().lower() in {"paid", "completed"}:
-                return {"paid": True, "paymentStatus": "paid"}
-            ref_id = record.paymentIntentId
-            mode = record.paymentEnvironment or _payment_mode()
-
-        if not ref_id:
-            return {"paid": False, "paymentStatus": str(record.paymentStatus or "unpaid")}
-
-        headers = _paymongo_headers(mode)
-        url = (
-            f"{PAYMONGO_CHECKOUT_SESSIONS_URL}/{ref_id}"
-            if ref_id.startswith("cs_")
-            else f"{PAYMONGO_PAYMENT_INTENTS_URL}/{ref_id}"
-        )
-        response = await asyncio.to_thread(requests.get, url, headers=headers, timeout=30)
-        if response.status_code >= 400:
-            response.raise_for_status()
-        body = response.json()
-        attrs = (body.get("data") or {}).get("attributes") or {}
-        pi_status = str(attrs.get("status") or "").lower()
-        payments = attrs.get("payments") if isinstance(attrs.get("payments"), list) else []
-        any_paid = pi_status == "succeeded" or any(
-            str((p.get("attributes") or {}).get("status") or "").lower() == "paid"
-            for p in payments
-            if isinstance(p, dict)
-        )
-        if any_paid:
-            if entity_type == "booking":
-                await db.cateringbooking.update(
-                    where={"id": record.id},
-                    data={
-                        "paymentStatus": "paid",
-                        "status": "confirmed" if str(record.status or "").strip().lower() == "pending" else record.status,
-                        "bookingStatus": "Confirmed" if str(record.bookingStatus or "").strip().lower() in {"", "booking requested", "pending"} else record.bookingStatus,
-                    },
-                )
-            else:
-                await _mark_order_paid(db, record, identity["id"])
-            return {"paid": True, "paymentStatus": "paid"}
-        return {"paid": False, "paymentStatus": str(record.paymentStatus or "pending")}
-
-    try:
-        res = _run_shared_db(verify_payment)
-        return jsonify(res), 200
-    except ValueError as err:
-        return jsonify({"error": str(err)}), 400
-    except Exception:
-        current_app.logger.exception("Could not verify PayMongo payment")
-        return jsonify({"error": "Could not verify payment status right now."}), 502
-
-
 async def process_payment(
     order_id: int,
     authenticated_customer_id: int,
@@ -1143,328 +819,156 @@ async def process_payment(
             await db.disconnect()
 
 
-def _paymongo_method_types_for(label: str) -> list[str]:
-    norm = str(label or "").strip().lower()
-    if "gcash" in norm:
-        return ["gcash", "qrph", "paymaya", "card"]
-    if "maya" in norm:
-        return ["paymaya", "gcash", "qrph", "card"]
-    if "qrph" in norm or "qr" in norm or "gotyme" in norm or "tonik" in norm or "maribank" in norm:
-        return ["qrph", "gcash", "paymaya", "card"]
-    if "bpi" in norm or "bank" in norm:
-        return ["dob", "qrph", "gcash", "card"]
-    if "card" in norm or "credit" in norm or "debit" in norm:
-        return ["card", "gcash", "paymaya"]
-    return ["gcash", "paymaya", "qrph", "card"]
+def _customer_identity(write: bool = False):
+    identity = session.get("identity")
+    if not isinstance(identity, dict) or identity.get("role") != "customer":
+        return None, (jsonify({"error": "Customer authentication required"}), 401)
+    if write:
+        expected = session.get("csrf_token")
+        provided = request.headers.get("X-CSRF-Token")
+        if (
+            not isinstance(expected, str)
+            or not isinstance(provided, str)
+            or not hmac.compare_digest(expected, provided)
+        ):
+            return None, (jsonify({"error": "Invalid CSRF token"}), 403)
+    return identity, None
 
 
-@payment_webhook.post("/api/v1/customer/paymongo/checkout")
-def customer_paymongo_checkout():
+def _public_payment_intent(payment_intent: dict[str, Any]) -> dict[str, Any]:
+    attributes = payment_intent.get("attributes")
+    if not isinstance(attributes, dict):
+        raise ValueError("PayMongo returned an invalid payment intent")
+    return {
+        "id": payment_intent["id"],
+        "client_key": attributes.get("client_key"),
+        "status": attributes.get("status"),
+        "amount": attributes.get("amount"),
+        "currency": attributes.get("currency"),
+        "next_action": attributes.get("next_action"),
+        "payment_method_allowed": attributes.get("payment_method_allowed"),
+    }
+
+
+@payment_webhook.get("/api/v1/customer/payment-config")
+def customer_payment_config():
+    _, error = _customer_identity()
+    if error:
+        return error
+    try:
+        mode = _payment_mode()
+        return jsonify({
+            "environment": mode,
+            "publicKey": _payment_public_key(mode),
+        })
+    except RuntimeError as error:
+        return jsonify({"error": str(error)}), 503
+
+
+@payment_webhook.post("/api/v1/customer/orders/<int:order_id>/payment-intent")
+def customer_create_payment_intent(order_id: int):
+    identity, error = _customer_identity(write=True)
+    if error:
+        return error
+    try:
+        result = asyncio.run(create_payment_intent(order_id, identity["id"]))
+        payment_intent = result.get("data")
+        if not isinstance(payment_intent, dict):
+            raise ValueError("PayMongo returned an invalid payment intent")
+        attributes = payment_intent.get("attributes")
+        mode = (
+            attributes.get("metadata", {}).get("payment_mode")
+            if isinstance(attributes, dict)
+            and isinstance(attributes.get("metadata"), dict)
+            else None
+        )
+        return jsonify({
+            "paymentIntent": _public_payment_intent(payment_intent),
+            "environment": mode or _payment_mode(),
+        }), 201
+    except ValueError as error:
+        return jsonify({"error": str(error)}), 400
+    except requests.RequestException:
+        current_app.logger.exception("PayMongo could not create the payment intent")
+        return jsonify({"error": "PayMongo could not create the payment intent"}), 502
+    except RuntimeError as error:
+        current_app.logger.error("PayMongo configuration error: %s", error)
+        return jsonify({"error": "PayMongo is not configured for this environment"}), 503
+    except Exception:
+        current_app.logger.exception("Could not save the PayMongo payment intent")
+        return jsonify({"error": "Could not save payment information"}), 500
+
+
+@payment_webhook.post("/api/v1/customer/orders/<int:order_id>/payments")
+def customer_process_payment(order_id: int):
     identity, error = _customer_identity(write=True)
     if error:
         return error
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify({"error": "A JSON object is required"}), 400
-
-    entity_type = str(data.get("entityType") or "order").strip().lower()
-    if entity_type not in {"order", "booking"}:
-        return jsonify({"error": "entityType must be order or booking"}), 400
-    entity_id = data.get("entityId")
-    payment_method = str(data.get("paymentMethod") or "").strip()[:64]
-    if not payment_method:
-        return jsonify({"error": "Please choose a payment method"}), 400
-    return_url = str(data.get("returnUrl") or "").strip()
-    if return_url and not _is_allowed_return_url(return_url):
-        return jsonify({"error": "returnUrl must use this site's origin"}), 400
-
-    # Cash on pickup / delivery does not go through PayMongo online checkout.
-    if "cash" in payment_method.lower():
-        async def record_cash(db: Prisma):
-            if entity_type == "booking":
-                booking = await db.cateringbooking.find_first(
-                    where={
-                        "id": str(entity_id),
-                        "OR": [{"customerId": identity["id"]}, {"email": identity["email"]}],
-                    }
-                )
-                if booking is None:
-                    raise ValueError("Booking not found")
-                if booking.confirmedPrice is None or Decimal(str(booking.confirmedPrice)) <= 0:
-                    raise ValueError("A quote must be confirmed by the bakery before payment")
-                await db.cateringbooking.update(
-                    where={"id": booking.id},
-                    data={"paymentMethod": payment_method, "paymentStatus": "pending"},
-                )
-                return {"cashSelected": True, "paymentMethod": payment_method, "paymentStatus": "pending"}
-            order = await db.order.find_first(
-                where={"id": int(entity_id), "customerId": identity["id"]}
-            )
-            if order is None:
-                raise ValueError("Order not found")
-            if str(order.status or "").strip().lower() in {"pending", "cancelled"}:
-                raise ValueError("This order must be confirmed by the bakery before payment")
-            await db.order.update(
-                where={"id": order.id},
-                data={"paymentMethod": payment_method, "paymentStatus": "pending"},
-            )
-            return {"cashSelected": True, "paymentMethod": payment_method, "paymentStatus": "pending"}
-
-        try:
-            res = _run_shared_db(record_cash)
-            return jsonify(res), 200
-        except ValueError as err:
-            return jsonify({"error": str(err)}), 400
-        except Exception:
-            current_app.logger.exception("Could not record cash payment method")
-            return jsonify({"error": "Could not update payment method"}), 500
-
-    async def create_checkout(db: Prisma):
-        mode = _payment_mode()
-        headers = _paymongo_headers(mode)
-        if entity_type == "booking":
-            booking = await db.cateringbooking.find_first(
-                where={
-                    "id": str(entity_id),
-                    "OR": [{"customerId": identity["id"]}, {"email": identity["email"]}],
-                }
-            )
-            if booking is None:
-                raise ValueError("Booking not found")
-            if str(booking.status or "").strip().lower() == "cancelled":
-                raise ValueError("Cancelled bookings cannot be paid")
-            if booking.confirmedPrice is None or Decimal(str(booking.confirmedPrice)) <= 0:
-                raise ValueError("A quote must be confirmed by the bakery before payment")
-            if str(booking.paymentStatus or "").strip().lower() == "paid":
-                return {"alreadyPaid": True}
-            amount = Decimal(str(booking.confirmedPrice))
-            item_name = f"Angeliz Cakes Booking {booking.bookingNumber or booking.id}"
-            description = f"Payment for booking {booking.bookingNumber or booking.id}"
-            billing_name = booking.clientName or "Customer"
-            billing_email = booking.email or identity.get("email") or ""
-            billing_phone = booking.phone or ""
-            meta_id = str(booking.id)
-        else:
-            order = await db.order.find_first(
-                where={"id": int(entity_id), "customerId": identity["id"]},
-                include={"customer": True},
-            )
-            if order is None:
-                raise ValueError("Order not found")
-            st = str(order.status or "").strip().lower()
-            if st == "cancelled":
-                raise ValueError("Cancelled orders cannot be paid")
-            if st == "pending":
-                raise ValueError("This order must be confirmed by the bakery before payment")
-            if str(order.paymentStatus or "").strip().lower() in {"paid", "completed"}:
-                return {"alreadyPaid": True}
-            amount = Decimal(str(order.totalAmount or 0))
-            if not amount.is_finite() or amount <= 0:
-                raise ValueError("Order total must be confirmed before payment")
-            item_name = f"Angeliz Cakes Order {order.orderNumber or order.id}"
-            description = f"Payment for order {order.orderNumber or order.id}"
-            billing_name = (order.customer.name if order.customer else None) or "Customer"
-            billing_email = (order.customer.email if order.customer else None) or identity.get("email") or ""
-            billing_phone = (order.customer.phone if order.customer else None) or ""
-            meta_id = str(order.id)
-
-        amount_centavos = int((amount * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
-        if amount_centavos < 2000:
-            # PayMongo requires minimum PHP 20.00 (2000 centavos) for checkout sessions
-            amount_centavos = max(amount_centavos, 2000)
-
-        base_return = return_url or f"{request.url_root.rstrip('/')}/store-front/"
-        sep = "&" if "?" in base_return else "?"
-        success_url = f"{base_return}{sep}paymongo=success&entityType={entity_type}&entityId={meta_id}#profile"
-        cancel_url = f"{base_return}{sep}paymongo=cancelled&entityType={entity_type}&entityId={meta_id}#profile"
-
-        method_types = _paymongo_method_types_for(payment_method)
-        billing = {"name": billing_name, "email": billing_email}
-        if billing_phone:
-            billing["phone"] = billing_phone
-
-        def _build_payload(methods: list[str]) -> dict[str, Any]:
-            return {
-                "data": {
-                    "attributes": {
-                        "billing": billing,
-                        "send_email_receipt": True,
-                        "show_description": True,
-                        "show_line_items": True,
-                        "description": description,
-                        "line_items": [
-                            {
-                                "currency": "PHP",
-                                "amount": amount_centavos,
-                                "name": item_name,
-                                "quantity": 1,
-                            }
-                        ],
-                        "payment_method_types": methods,
-                        "success_url": success_url,
-                        "cancel_url": cancel_url,
-                        "metadata": {
-                            "entity_type": entity_type,
-                            "entity_id": meta_id,
-                            "customer_id": str(identity["id"]),
-                            "payment_mode": mode,
-                        },
-                    }
-                }
-            }
-
-        response = await asyncio.to_thread(
-            requests.post,
-            PAYMONGO_CHECKOUT_SESSIONS_URL,
-            headers=headers,
-            json=_build_payload(method_types),
-            timeout=30,
-        )
-        if response.status_code == 400 and method_types != ["gcash", "paymaya", "card"]:
-            response = await asyncio.to_thread(
-                requests.post,
-                PAYMONGO_CHECKOUT_SESSIONS_URL,
-                headers=headers,
-                json=_build_payload(["gcash", "paymaya", "card"]),
-                timeout=30,
-            )
-        if response.status_code >= 400:
-            current_app.logger.warning("PayMongo checkout session error %s: %s", response.status_code, response.text[:400])
-            response.raise_for_status()
-
-        body = response.json()
-        cs_data = body.get("data") if isinstance(body, dict) else None
-        cs_attrs = cs_data.get("attributes") if isinstance(cs_data, dict) else None
-        checkout_url = cs_attrs.get("checkout_url") if isinstance(cs_attrs, dict) else None
-        session_id = cs_data.get("id") if isinstance(cs_data, dict) else None
-        pi_obj = cs_attrs.get("payment_intent") if isinstance(cs_attrs, dict) and isinstance(cs_attrs.get("payment_intent"), dict) else {}
-        stored_ref_id = pi_obj.get("id") or session_id
-        if not checkout_url or not stored_ref_id:
-            raise ValueError("PayMongo did not return a checkout URL")
-
-        if entity_type == "booking":
-            await db.cateringbooking.update(
-                where={"id": str(entity_id)},
-                data={
-                    "paymentIntentId": stored_ref_id,
-                    "paymentEnvironment": mode,
-                    "paymentMethod": payment_method,
-                    "paymentStatus": "pending",
-                },
-            )
-        else:
-            await db.order.update(
-                where={"id": int(entity_id)},
-                data={
-                    "paymentIntentId": stored_ref_id,
-                    "paymentEnvironment": mode,
-                    "paymentMethod": payment_method,
-                    "paymentStatus": "pending",
-                },
-            )
-
-        return {
-            "checkoutUrl": checkout_url,
-            "sessionId": session_id,
-            "paymentIntentId": stored_ref_id,
-            "environment": mode,
-        }
-
+    payment_intent_id = data.get("paymentIntentId")
+    payment_method_id = data.get("paymentMethodId")
+    if not isinstance(payment_intent_id, str) or not isinstance(
+        payment_method_id,
+        str,
+    ):
+        return jsonify({
+            "error": "paymentIntentId and paymentMethodId are required",
+        }), 400
+    return_url = data.get("returnUrl")
+    if return_url is not None and not isinstance(return_url, str):
+        return jsonify({"error": "returnUrl must be a URL"}), 400
+    if return_url:
+        if not _is_allowed_return_url(return_url):
+            return jsonify({"error": "returnUrl must use this site's origin"}), 400
     try:
-        result = _run_shared_db(create_checkout)
-        return jsonify(result), 201
-    except ValueError as err:
-        return jsonify({"error": str(err)}), 400
+        result = asyncio.run(process_payment(
+            order_id,
+            identity["id"],
+            payment_intent_id,
+            payment_method_id,
+            return_url,
+        ))
+        return jsonify(result)
+    except ValueError as error:
+        return jsonify({"error": str(error)}), 400
     except requests.RequestException:
-        current_app.logger.exception("PayMongo checkout session request failed")
-        return jsonify({"error": "Could not connect to PayMongo right now. Please try again."}), 502
-    except RuntimeError as err:
-        current_app.logger.error("PayMongo configuration error: %s", err)
-        return jsonify({"error": "Online payment is not configured for this environment."}), 503
+        current_app.logger.exception("PayMongo could not process the payment")
+        return jsonify({"error": "PayMongo could not process the payment"}), 502
+    except RuntimeError as error:
+        current_app.logger.error("PayMongo configuration error: %s", error)
+        return jsonify({"error": "PayMongo is not configured for this environment"}), 503
     except Exception:
-        current_app.logger.exception("Could not create PayMongo checkout session")
-        return jsonify({"error": "Could not start online payment."}), 500
+        current_app.logger.exception("Could not save PayMongo payment status")
+        return jsonify({"error": "Could not save payment information"}), 500
 
 
-@payment_webhook.get("/api/v1/customer/paymongo/verify")
-def customer_paymongo_verify():
+@payment_webhook.get(
+    "/api/v1/customer/orders/<int:order_id>/payments/<payment_intent_id>"
+)
+def customer_refresh_payment(order_id: int, payment_intent_id: str):
     identity, error = _customer_identity()
     if error:
         return error
-    entity_type = str(request.args.get("entityType") or "order").strip().lower()
-    entity_id = str(request.args.get("entityId") or "").strip()
-    if entity_type not in {"order", "booking"} or not entity_id:
-        return jsonify({"error": "entityType and entityId are required"}), 400
-
-    async def verify_payment(db: Prisma):
-        if entity_type == "booking":
-            record = await db.cateringbooking.find_first(
-                where={
-                    "id": entity_id,
-                    "OR": [{"customerId": identity["id"]}, {"email": identity["email"]}],
-                }
-            )
-            if record is None:
-                raise ValueError("Booking not found")
-            if str(record.paymentStatus or "").strip().lower() == "paid":
-                return {"paid": True, "paymentStatus": "paid"}
-            ref_id = record.paymentIntentId
-            mode = record.paymentEnvironment or _payment_mode()
-        else:
-            record = await db.order.find_first(
-                where={"id": int(entity_id), "customerId": identity["id"]}
-            )
-            if record is None:
-                raise ValueError("Order not found")
-            if str(record.paymentStatus or "").strip().lower() in {"paid", "completed"}:
-                return {"paid": True, "paymentStatus": "paid"}
-            ref_id = record.paymentIntentId
-            mode = record.paymentEnvironment or _payment_mode()
-
-        if not ref_id:
-            return {"paid": False, "paymentStatus": str(record.paymentStatus or "unpaid")}
-
-        headers = _paymongo_headers(mode)
-        url = (
-            f"{PAYMONGO_CHECKOUT_SESSIONS_URL}/{ref_id}"
-            if ref_id.startswith("cs_")
-            else f"{PAYMONGO_PAYMENT_INTENTS_URL}/{ref_id}"
-        )
-        response = await asyncio.to_thread(requests.get, url, headers=headers, timeout=30)
-        if response.status_code >= 400:
-            response.raise_for_status()
-        body = response.json()
-        attrs = (body.get("data") or {}).get("attributes") or {}
-        pi_status = str(attrs.get("status") or "").lower()
-        payments = attrs.get("payments") if isinstance(attrs.get("payments"), list) else []
-        any_paid = pi_status == "succeeded" or any(
-            str((p.get("attributes") or {}).get("status") or "").lower() == "paid"
-            for p in payments
-            if isinstance(p, dict)
-        )
-        if any_paid:
-            if entity_type == "booking":
-                await db.cateringbooking.update(
-                    where={"id": record.id},
-                    data={
-                        "paymentStatus": "paid",
-                        "status": "confirmed" if str(record.status or "").strip().lower() == "pending" else record.status,
-                        "bookingStatus": "Confirmed" if str(record.bookingStatus or "").strip().lower() in {"", "booking requested", "pending"} else record.bookingStatus,
-                    },
-                )
-            else:
-                await _mark_order_paid(db, record, identity["id"])
-            return {"paid": True, "paymentStatus": "paid"}
-        return {"paid": False, "paymentStatus": str(record.paymentStatus or "pending")}
-
     try:
-        res = _run_shared_db(verify_payment)
-        return jsonify(res), 200
-    except ValueError as err:
-        return jsonify({"error": str(err)}), 400
+        result = asyncio.run(validate_payment_and_update_order(
+            order_id,
+            identity["id"],
+            payment_intent_id,
+        ))
+        return jsonify(result)
+    except ValueError as error:
+        return jsonify({"error": str(error)}), 400
+    except requests.RequestException:
+        current_app.logger.exception("Could not refresh PayMongo payment status")
+        return jsonify({"error": "Could not verify payment with PayMongo"}), 502
+    except RuntimeError as error:
+        current_app.logger.error("PayMongo configuration error: %s", error)
+        return jsonify({"error": "PayMongo is not configured for this environment"}), 503
     except Exception:
-        current_app.logger.exception("Could not verify PayMongo payment")
-        return jsonify({"error": "Could not verify payment status right now."}), 502
+        current_app.logger.exception("Could not refresh PayMongo payment status")
+        return jsonify({"error": "Could not refresh payment information"}), 500
 
 
 async def validate_payment_and_update_order(
