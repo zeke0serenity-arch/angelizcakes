@@ -85,6 +85,8 @@ model Branch {
   email                      String?
   isActive                   Boolean @default(true)
   canControlProductionStatus Boolean @default(false)
+  latitude                   Float?
+  longitude                  Float?
 
   branchInventories  BranchInventory[]
   orders             Order[]
@@ -907,7 +909,9 @@ model Notification {
   iconType    String?
   title       String
   message     String
-  isRead      Boolean  @default(false)
+  isRead         Boolean  @default(false)
+  isReadByOwner  Boolean?
+  isReadByBranch Boolean?
   details     Json?
   actions     Json?
   createdAt   DateTime @default(now())
@@ -937,4 +941,28 @@ model TrustedDevice {
   createdAt       DateTime @default(now())
 
   @@index([superAdminId])
+}
+
+model InternalMessage {
+  id             Int      @id @default(autoincrement())
+  branchId       Int
+  senderRole     String
+  senderName     String
+  senderEmail    String
+  body           String
+  isReadByOwner  Boolean  @default(false)
+  isReadByBranch Boolean  @default(false)
+  createdAt      DateTime @default(now()) @db.Timestamptz
+
+  @@index([branchId, createdAt], map: "idx_internal_message_branch_created")
+}
+
+model BranchGeofence {
+  adminId      Int      @id
+  label        String?
+  latitude     Float
+  longitude    Float
+  radiusMeters Int      @default(250)
+  enforced     Boolean  @default(true)
+  updatedAt    DateTime @default(now()) @db.Timestamptz
 }
