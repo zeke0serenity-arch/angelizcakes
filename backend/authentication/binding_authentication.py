@@ -284,6 +284,19 @@ def healthcheck():
     return jsonify({'status': 'ok'})
 
 
+@app.route('/favicon.ico')
+def favicon():
+    logo_path = FRONTEND_FOLDER / 'assets' / 'brand-logo.jpg'
+    if logo_path.is_file():
+        return send_from_directory(FRONTEND_FOLDER / 'assets', 'brand-logo.jpg')
+    return '', 204
+
+
+@app.route('/robots.txt')
+def robots_txt():
+    return 'User-agent: *\nDisallow: /owner-admin/\nDisallow: /branch-admin/\nAllow: /store-front/\n', 200, {'Content-Type': 'text/plain; charset=utf-8'}
+
+
 def oauth_redirect_uri(endpoint: str) -> str:
     if app_environment == 'production':
         return url_for(endpoint, _external=True, _scheme='https')

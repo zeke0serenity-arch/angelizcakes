@@ -293,7 +293,7 @@
         ? p.classification
         : null;
       const clsLabels = [
-        ["canvas", "Canvas / Size"],
+        ["canvas", "Size"],
         ["layers", "Layers"],
         ["flavor", "Flavor"],
         ["frosting", "Frosting"],
@@ -313,8 +313,6 @@
               { label: "Size", value: p.size || "Standard" },
               { label: "Flavor", value: p.flavor || "Signature House Flavor" }
             ];
-      const hasBranchStock = !Array.isArray(p.branchAvailability)
-        || p.branchAvailability.some(b => b && b.available !== false && Number(b.quantity || 0) > 0);
       return {
         id: String(p.sku || p.id),
         dbId: p.id,
@@ -328,7 +326,7 @@
         image: safeImage(firstImageUrl, "signature-cake.jpg"),
         images: allImageUrls,
         description: p.description || `${categoryName} handcrafted cake`,
-        available: p.isActive !== false && p.inStock !== false && hasBranchStock,
+        available: p.isActive !== false,
         soldCount: Number(p.soldCount || 0),
         details: {
           description: p.description || "Handcrafted to order with fresh ingredients.",
@@ -600,7 +598,7 @@
         phone: "",
         email: "",
         hours: "",
-        description: "No branch locations have been added to the database yet.",
+        description: "Branch locations will be listed here soon.",
         image: "location.jpg",
         mapUrl: ""
       };
@@ -698,7 +696,8 @@
           productionStatus: b.bookingStatus || b.status || "Pending",
           paymentStatus: b.paymentStatus || "unpaid",
           paymentMethod: b.paymentMethod || "",
-          received: bStatus === "completed",
+          received: bStatus === "completed" || String(b.bookingStatus || "").trim().toLowerCase() === "completed",
+          hasFeedback: Array.isArray(b.customerFeedback) && b.customerFeedback.length > 0,
           createdAt: b.createdAt,
           deliveryDate: b.eventDate ? String(b.eventDate).slice(0, 10) : "",
           deliveryTime: b.eventTime || "",
@@ -1018,32 +1017,28 @@
     }
 
     if (cleanPath === "/api/storefront/orders/payment") {
-      if (payload.bookingOnly || payload.type === "package") {
-        const bookingId = String(payload.orderId || "").trim();
-        if (!bookingId) throw new Error("Invalid booking ID for payment.");
-        const res = await mutateJson("POST", `${API_BASE}/customer/bookings/${encodeURIComponent(bookingId)}/pay`, {
-          paymentMethod: payload.paymentMethod
-        });
-        return {
-          paymentStatus: "paid",
-          paymentMethod: payload.paymentMethod,
-          status: "confirmed",
-          item: res.item || res
-        };
+      const isBooking = Boolean(payload.bookingOnly || payload.type === "package");
+      const entityId = isBooking ? String(payload.orderId || "").trim() : Number(payload.orderId);
+      if (isBooking ? !entityId : !Number.isInteger(entityId)) {
+        throw new Error("Invalid order ID for payment.");
       }
-      const orderId = Number(payload.orderId);
-      if (!Number.isInteger(orderId)) throw new Error("Invalid order ID for payment.");
-      const res = await mutateJson("POST", `${API_BASE}/customer/orders/${orderId}/pay`, {
-        paymentMethod: payload.paymentMethod
-      });
-      return {
-        paymentStatus: "paid",
+      const res = await mutateJson("POST", `${API_BASE}/customer/paymongo/checkout`, {
+        entityType: isBooking ? "booking" : "order",
+        entityId,
         paymentMethod: payload.paymentMethod,
-        item: res.item || res
-      };
+        returnUrl: `${window.location.origin}/store-front/`
+      });
+      return res;
     }
 
     if (cleanPath === "/api/storefront/orders/received") {
+      const isBooking = Boolean(payload.bookingOnly || payload.type === "package");
+      if (isBooking) {
+        const bookingId = String(payload.orderId || "").trim();
+        if (!bookingId) throw new Error("Invalid booking ID.");
+        const res = await mutateJson("POST", `${API_BASE}/customer/bookings/${encodeURIComponent(bookingId)}/received`, {});
+        return { ...(res.item || res), received: true, status: "completed", productionStatus: "Completed" };
+      }
       const orderId = Number(payload.orderId);
       if (!Number.isInteger(orderId)) throw new Error("Invalid order ID.");
       const res = await mutateJson("POST", `${API_BASE}/customer/orders/${orderId}/received`, {});
@@ -1051,12 +1046,20 @@
     }
 
     if (cleanPath === "/api/storefront/orders/feedback") {
-      const orderId = Number(payload.orderId);
-      if (!Number.isInteger(orderId)) throw new Error("Invalid order ID.");
-      const res = await mutateJson("POST", `${API_BASE}/customer/orders/${orderId}/feedback`, {
+      const isBooking = Boolean(payload.bookingOnly || payload.type === "package");
+      const feedbackBody = {
         rating: Math.max(1, Math.min(5, Number(payload.rating) || 5)),
         message: String(payload.comment || payload.message || "").trim()
-      });
+      };
+      if (isBooking) {
+        const bookingId = String(payload.orderId || "").trim();
+        if (!bookingId) throw new Error("Invalid booking ID.");
+        const res = await mutateJson("POST", `${API_BASE}/customer/bookings/${encodeURIComponent(bookingId)}/feedback`, feedbackBody);
+        return { review: res.item || res, item: res.item || res };
+      }
+      const orderId = Number(payload.orderId);
+      if (!Number.isInteger(orderId)) throw new Error("Invalid order ID.");
+      const res = await mutateJson("POST", `${API_BASE}/customer/orders/${orderId}/feedback`, feedbackBody);
       return { review: res.item || res, item: res.item || res };
     }
 
@@ -1091,6 +1094,9 @@
     },
     getPaymentConfig() {
       return requestJson(`${API_BASE}/customer/payment-config`);
+    },
+    verifyPaymongoReturn(entityType, entityId) {
+      return requestJson(`${API_BASE}/customer/paymongo/verify?entityType=${encodeURIComponent(String(entityType || "order"))}&entityId=${encodeURIComponent(String(entityId || ""))}`);
     },
     shippingAutocomplete(q) {
       return requestJson(`${API_BASE}/public/shipping/autocomplete?q=${encodeURIComponent(String(q || ""))}`);

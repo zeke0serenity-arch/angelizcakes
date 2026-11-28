@@ -670,18 +670,102 @@ async def _write_audit_log(
     })
 
 
+import threading
+
+_DB_LOOP: asyncio.AbstractEventLoop | None = None
+_DB_THREAD: threading.Thread | None = None
+_DB_INIT_LOCK = threading.Lock()
+_DB_CLIENT: Prisma | None = None
+_DB_CLIENT_LOCK: asyncio.Lock | None = None
+
+
+def _ensure_db_loop() -> asyncio.AbstractEventLoop:
+    global _DB_LOOP, _DB_THREAD
+    if _DB_LOOP is not None and _DB_LOOP.is_running():
+        return _DB_LOOP
+    with _DB_INIT_LOCK:
+        if _DB_LOOP is not None and _DB_LOOP.is_running():
+            return _DB_LOOP
+        loop = asyncio.new_event_loop()
+        ready = threading.Event()
+
+        def _runner() -> None:
+            asyncio.set_event_loop(loop)
+            ready.set()
+            loop.run_forever()
+
+        thread = threading.Thread(target=_runner, name="prisma-db-loop", daemon=True)
+        thread.start()
+        ready.wait()
+        _DB_LOOP = loop
+        _DB_THREAD = thread
+        return loop
+
+
+async def _get_shared_client() -> Prisma:
+    global _DB_CLIENT, _DB_CLIENT_LOCK
+    if _DB_CLIENT_LOCK is None:
+        _DB_CLIENT_LOCK = asyncio.Lock()
+    async with _DB_CLIENT_LOCK:
+        if _DB_CLIENT is None or not _DB_CLIENT.is_connected():
+            client = Prisma()
+            await client.connect()
+            _DB_CLIENT = client
+        return _DB_CLIENT
+
+
+async def _reset_shared_client() -> None:
+    global _DB_CLIENT, _DB_CLIENT_LOCK
+    if _DB_CLIENT_LOCK is None:
+        return
+    async with _DB_CLIENT_LOCK:
+        if _DB_CLIENT is not None:
+            try:
+                if _DB_CLIENT.is_connected():
+                    await _DB_CLIENT.disconnect()
+            except Exception:
+                pass
+            _DB_CLIENT = None
+
+
+def _is_transient_db_error(exc: BaseException) -> bool:
+    name = type(exc).__name__.lower()
+    msg = str(exc).lower()
+    return any(
+        token in name or token in msg
+        for token in (
+            "engineconnectionerror",
+            "clientnotconnected",
+            "connecterror",
+            "connection pool",
+            "can't reach database",
+            "closed",
+            "broken pipe",
+            "timed out fetching",
+        )
+    )
+
+
 async def _run_db(operation: Callable[[Prisma], Any]) -> Any:
-    client = Prisma()
-    await client.connect()
-    try:
-        return await operation(client)
-    finally:
-        if client.is_connected():
-            await client.disconnect()
+    last_exc: BaseException | None = None
+    for attempt in range(2):
+        try:
+            client = await _get_shared_client()
+            return await operation(client)
+        except Exception as exc:
+            last_exc = exc
+            if attempt == 0 and _is_transient_db_error(exc):
+                logger.warning("Transient Prisma connection error (%s); reconnecting once", type(exc).__name__)
+                await _reset_shared_client()
+                continue
+            raise
+    assert last_exc is not None
+    raise last_exc
 
 
 def _db(operation: Callable[[Prisma], Any]) -> Any:
-    return asyncio.run(_run_db(operation))
+    loop = _ensure_db_loop()
+    return asyncio.run_coroutine_threadsafe(_run_db(operation), loop).result()
 
 
 def _serialize(value: Any) -> Any:
@@ -7110,7 +7194,7 @@ def customer_orders():
     identity = _current_identity()
 
     async def find_orders(client: Prisma):
-        orders, bookings = await asyncio.gather(
+        orders, bookings, booking_feedbacks = await asyncio.gather(
             client.order.find_many(
                 where={"customerId": identity["id"]},
                 include={
@@ -7135,11 +7219,17 @@ def customer_orders():
                 },
                 order={"createdAt": "desc"},
             ),
+            client.customerfeedback.find_many(
+                where={
+                    "customerId": identity["id"],
+                    "bookingId": {"not": None},
+                },
+            ),
         )
-        return orders, bookings
+        return orders, bookings, booking_feedbacks
 
     try:
-        orders, bookings = _db(find_orders)
+        orders, bookings, booking_feedbacks = _db(find_orders)
         items = _serialize(orders)
         for order in items:
             customer = order.get("customer")
@@ -7151,7 +7241,15 @@ def customer_orders():
                     for img in req["referenceImages"]:
                         if isinstance(img, dict):
                             img.pop("imageData", None)
-        return jsonify({"items": items, "bookings": _serialize(bookings)})
+        fb_by_booking: dict[str, list[dict[str, Any]]] = {}
+        for fb in _serialize(booking_feedbacks):
+            bid = fb.get("bookingId")
+            if bid:
+                fb_by_booking.setdefault(str(bid), []).append(fb)
+        serialized_bookings = _serialize(bookings)
+        for bk in serialized_bookings:
+            bk["customerFeedback"] = fb_by_booking.get(str(bk.get("id")), [])
+        return jsonify({"items": items, "bookings": serialized_bookings})
     except Exception:
         logger.exception("Could not load customer orders")
         return _json_error("Could not load customer orders", 500)
@@ -7169,9 +7267,10 @@ def mark_customer_order_received(order_id: int):
         if order is None:
             return None
         order_status = str(order.status or "").strip().lower()
-        if order_status == "completed":
+        prod_status = str(order.productionStatus or "").strip().lower()
+        if order_status == "completed" or prod_status == "completed":
             return order
-        if order_status != "ready":
+        if order_status != "ready" and prod_status != "ready":
             raise ValueError("Only ready orders can be marked as received")
         return await client.order.update(
             where={"id": order_id},
@@ -7198,6 +7297,105 @@ def mark_customer_order_received(order_id: int):
     if order is None:
         return _json_error("Order not found", 404)
     return jsonify({"item": _serialize(order)})
+
+
+@api.post("/customer/bookings/<string:booking_id>/received")
+@_authenticated({"customer"})
+def mark_customer_booking_received(booking_id: str):
+    identity = _current_identity()
+
+    async def mark_received(client: Prisma):
+        booking = await client.cateringbooking.find_first(
+            where={
+                "id": booking_id,
+                "OR": [
+                    {"customerId": identity["id"]},
+                    {"email": identity["email"]},
+                ],
+            }
+        )
+        if booking is None:
+            return None
+        st = str(booking.status or "").strip().lower()
+        bs = str(booking.bookingStatus or "").strip().lower()
+        if st == "completed" or bs == "completed":
+            return booking
+        if st != "ready" and bs != "ready":
+            raise ValueError("Only ready bookings can be marked as received")
+        return await client.cateringbooking.update(
+            where={"id": booking.id},
+            data={"status": "completed", "bookingStatus": "Completed"},
+        )
+
+    try:
+        booking = _db(mark_received)
+    except ValueError as error:
+        return _json_error(str(error), 409)
+    except Exception:
+        logger.exception("Could not update received status for booking %s", booking_id)
+        return _json_error("Could not update booking status", 500)
+    if booking is None:
+        return _json_error("Booking not found", 404)
+    return jsonify({"item": _serialize(booking)})
+
+
+@api.post("/customer/bookings/<string:booking_id>/feedback")
+@_authenticated({"customer"})
+def create_booking_feedback(booking_id: str):
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or set(data) != {"rating", "message"}:
+        return _json_error("rating and message are required", 400)
+    try:
+        rating = int(data["rating"])
+    except (TypeError, ValueError):
+        return _json_error("rating must be an integer from 1 to 5", 400)
+    message = data.get("message")
+    if rating < 1 or rating > 5 or not isinstance(message, str) or not message.strip():
+        return _json_error("rating must be 1 to 5 and message cannot be empty", 400)
+    identity = _current_identity()
+
+    async def save_feedback(client: Prisma):
+        booking = await client.cateringbooking.find_first(
+            where={
+                "id": booking_id,
+                "OR": [
+                    {"customerId": identity["id"]},
+                    {"email": identity["email"]},
+                ],
+            },
+            include={"customer": True},
+        )
+        if booking is None:
+            return None
+        st = str(booking.status or "").strip().lower()
+        bs = str(booking.bookingStatus or "").strip().lower()
+        if st != "completed" and bs != "completed":
+            raise ValueError("Feedback is available after booking completion")
+        existing = await client.customerfeedback.find_first(
+            where={"bookingId": booking.id, "customerId": identity["id"]}
+        )
+        if existing is not None:
+            raise ValueError("Feedback has already been submitted for this booking")
+        return await client.customerfeedback.create(data=_prepare_model_data("customerfeedback", {
+            "customerId": identity["id"],
+            "bookingId": booking.id,
+            "branchId": booking.branchId,
+            "customerName": booking.customer.name if booking.customer else booking.clientName,
+            "rating": rating,
+            "message": message.strip(),
+            "source": "web",
+        }, creating=True))
+
+    try:
+        feedback = _db(save_feedback)
+    except ValueError as error:
+        return _json_error(str(error), 409)
+    except Exception:
+        logger.exception("Could not save feedback for booking %s", booking_id)
+        return _json_error("Could not save feedback", 500)
+    if feedback is None:
+        return _json_error("Booking not found", 404)
+    return jsonify({"item": _serialize(feedback)}), 201
 
 
 @api.post("/customer/orders/<int:order_id>/feedback")
@@ -7471,23 +7669,10 @@ def create_customer_order():
             products_by_sku = {product.sku: product for product in products}
             if len(products_by_sku) != len(normalized_items):
                 raise ValueError("One or more selected products are unavailable")
-            all_inventory_rows = [
-                inv
-                for product in products
-                for inv in (getattr(product, "branchInventories", None) or [])
-            ]
-            available_product_ids = _order_products_available_at_branch(
-                {product.id for product in products},
-                all_inventory_rows,
-                branch_id,
-            )
             line_items = []
-            inventory_deductions: list[tuple[int, int]] = []
             subtotal = Decimal("0.00")
             for item in normalized_items:
                 product = products_by_sku[item["sku"]]
-                if product.id not in available_product_ids:
-                    raise ValueError(f"{product.name} is not available at the selected branch")
                 branch_inv = next(
                     (
                         inv
@@ -7496,13 +7681,8 @@ def create_customer_order():
                     ),
                     None,
                 )
-                if branch_inv is not None:
-                    if branch_inv.quantity < item["quantity"]:
-                        raise ValueError(f"Insufficient stock for {product.name}")
-                    inventory_deductions.append((branch_inv.id, item["quantity"]))
-                    unit_price = Decimal(
-                        str(branch_inv.price if branch_inv.price is not None else product.basePrice)
-                    )
+                if branch_inv is not None and branch_inv.price is not None:
+                    unit_price = Decimal(str(branch_inv.price))
                 else:
                     unit_price = Decimal(str(product.basePrice))
                 line_total = unit_price * item["quantity"]
@@ -7514,13 +7694,6 @@ def create_customer_order():
                     "subtotal": line_total,
                     "customizations": item["flavor"] or None,
                 })
-            for inv_id, qty in inventory_deductions:
-                updated = await transaction.branchinventory.update_many(
-                    where={"id": inv_id, "quantity": {"gte": qty}},
-                    data={"quantity": {"decrement": qty}},
-                )
-                if updated != 1:
-                    raise ValueError("Stock changed during checkout; please try again")
             active_promos = await transaction.promotion.find_many(where={"isActive": True})
             now_utc = datetime.now(timezone.utc)
             discount_total = Decimal("0.00")
@@ -8040,7 +8213,8 @@ def generate_public_custom_cake_preview():
     if primary_model != "gemini-2.5-flash-image":
         candidate_models.append("gemini-2.5-flash-image")
 
-    last_error = "Could not generate cake preview."
+    last_error = "Could not generate cake preview right now. You can still submit your custom cake request."
+    last_status = 502
     for model_name in candidate_models:
         try:
             mime, b64_img = _call_gemini_image_api(api_key, model_name, parts)
@@ -8055,18 +8229,24 @@ def generate_public_custom_cake_preview():
             except Exception:
                 pass
             logger.warning("Gemini image model %s returned HTTP %s: %s", model_name, http_err.code, err_body)
-            last_error = f"AI preview service returned HTTP {http_err.code}."
+            if http_err.code == 429:
+                last_error = "Preview generation is busy right now. You can still submit your custom cake request."
+                last_status = 429
+            else:
+                last_error = "Preview generation is temporarily unavailable. You can still submit your custom cake request."
+                last_status = 502
             if http_err.code in {400, 403, 404, 429} and model_name != candidate_models[-1]:
                 continue
             break
         except Exception as err:
             logger.warning("Gemini image model %s failed: %s", model_name, err)
-            last_error = "AI preview service is temporarily unavailable."
+            last_error = "Preview generation is temporarily unavailable. You can still submit your custom cake request."
+            last_status = 502
             if model_name != candidate_models[-1]:
                 continue
             break
 
-    return _json_error(last_error, 502)
+    return _json_error(last_error, last_status)
 
 
 @api.post("/public/custom-cake-requests")
@@ -8244,6 +8424,9 @@ def create_public_custom_cake_request():
                 v = data.get(opt_field)
                 if isinstance(v, str) and v.strip():
                     record_data[opt_field] = v.strip()
+        if "tierDimensions" in record_data:
+            raw_td = record_data.get("tierDimensions")
+            record_data["tierDimensions"] = Json(raw_td) if raw_td is not None else None
         record_data["requestNumber"] = secrets.token_urlsafe(18)
         async with client.tx() as transaction:
             cake_request = await transaction.customcakerequest.create(data=_prepare_model_data(

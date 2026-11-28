@@ -213,27 +213,6 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
     itemPrice.textContent = `Price: ${product.price || "To be confirmed"}`;
     meta.append(itemPrice);
 
-    if (editable && selected && packageOffering.allowQuantityChanges) {
-      const quantityLabel = document.createElement("label");
-      quantityLabel.className = "service-package-item-quantity";
-      quantityLabel.append(document.createTextNode("Quantity"));
-      const quantity = document.createElement("input");
-      quantity.type = "number";
-      quantity.min = "1";
-      quantity.max = "99";
-      quantity.step = "1";
-      quantity.value = String(item.quantity);
-      quantity.dataset.packageQuantity = String(index);
-      quantity.dataset.packageProductId = String(product.id);
-      quantity.setAttribute("aria-label", `Quantity for ${product.name}`);
-      quantityLabel.append(quantity);
-      meta.append(quantityLabel);
-    } else {
-      const quantity = document.createElement("span");
-      quantity.textContent = `Quantity: ${item.quantity}`;
-      meta.append(quantity);
-    }
-
     const toggle = document.createElement("button");
     toggle.type = "button";
     toggle.className = selected ? "service-package-selection-toggle is-selected" : "service-package-selection-toggle";
@@ -265,38 +244,13 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
     itemDescription.textContent = "Included in this package";
     copy.append(name, itemDescription);
 
-    const meta = document.createElement("div");
-    meta.className = "service-package-item-meta";
-    if (item.quantityEditable && editable && selected) {
-      const quantityLabel = document.createElement("label");
-      quantityLabel.className = "service-package-item-quantity";
-      quantityLabel.append(document.createTextNode("Quantity"));
-      const quantityInput = document.createElement("input");
-      quantityInput.type = "number";
-      quantityInput.min = "1";
-      quantityInput.max = "999";
-      quantityInput.step = "1";
-      quantityInput.value = String(item.quantityValue);
-      quantityInput.dataset.packageInclusionQuantity = String(index);
-      quantityInput.setAttribute("aria-label", `Quantity for ${item.name}`);
-      quantityLabel.append(quantityInput);
-      if (item.quantityUnit) quantityLabel.append(document.createTextNode(` ${item.quantityUnit}`));
-      meta.append(quantityLabel);
-    } else {
-      const quantity = document.createElement("span");
-      quantity.textContent = item.quantityEditable && selected
-        ? `${formatInclusionQuantity(item)} selected`
-        : item.quantity;
-      meta.append(quantity);
-    }
-
     const toggle = document.createElement("button");
     toggle.type = "button";
     toggle.className = selected ? "service-package-selection-toggle is-selected" : "service-package-selection-toggle";
     toggle.dataset.togglePackageInclusion = key;
     toggle.setAttribute("aria-pressed", String(selected));
     toggle.textContent = selected ? "Remove" : "Add to package";
-    card.append(imageWrap, copy, meta, toggle);
+    card.append(imageWrap, copy, toggle);
     return card;
   }
 
@@ -511,7 +465,7 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
           orderValues.pax = packageOffering.pax || "";
           orderValues.bookingOnly = bookingOnly;
           orderValues.priceStatus = bookingOnly ? "pending-bakery-confirmation" : "fixed-package-price";
-          orderValues.paymentStatus = bookingOnly ? "unpaid-booking" : "unpaid-preview";
+          orderValues.paymentStatus = "unpaid";
           orderValues.packagePrice = bookingOnly ? "" : packageOffering.price || "";
           orderValues.total = bookingOnly ? "Price to be confirmed" : packageOffering.price || "Price to be confirmed";
           Promise.resolve(onOrderPlaced?.({

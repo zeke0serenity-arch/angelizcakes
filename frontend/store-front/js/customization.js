@@ -724,6 +724,7 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
     }
 
     let tierSelection;
+    let tierSizePanel;
     let tierDecisionLabel;
     let tierSizeFields;
     const stepDbOptions = step.form
@@ -735,13 +736,17 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
       tierSelection = document.createElement("div");
       tierSelection.className = "customization-wizard-tier-selection";
 
+      tierSizePanel = document.createElement("div");
+      tierSizePanel.className = "customization-wizard-tier-size-panel";
+      tierSizePanel.hidden = !selections[currentStep];
+
       tierDecisionLabel = document.createElement("label");
       tierDecisionLabel.className = "customization-wizard-bakery-choice";
       const decideCheckbox = document.createElement("input");
       decideCheckbox.type = "checkbox";
       decideCheckbox.checked = letBakeryDecideTierSizes;
       const decideText = document.createElement("span");
-      decideText.textContent = "Let the baker decide";
+      decideText.textContent = "Let the baker decide the sizes";
       tierDecisionLabel.append(decideCheckbox, decideText);
 
       tierSizeFields = document.createElement("div");
@@ -793,22 +798,28 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
     let optionsContainer;
     if (!step.form) {
       optionsContainer = document.createElement("div");
-      optionsContainer.className = "customization-wizard-options-grid";
+      optionsContainer.className = step.tierSizes
+        ? "customization-wizard-options-grid customization-wizard-tier-cards"
+        : "customization-wizard-options-grid";
       optionsContainer.style.display = "grid";
-      optionsContainer.style.gap = "10px";
+      optionsContainer.style.gap = "12px";
+      if (step.tierSizes) {
+        optionsContainer.style.gridTemplateColumns = "repeat(auto-fit, minmax(170px, 1fr))";
+      }
       if (!stepDbOptions.length) {
         const emptyMsg = document.createElement("p");
         emptyMsg.className = "customization-wizard-form-status";
         emptyMsg.setAttribute("role", "status");
-        emptyMsg.textContent = `No options configured for "${step.field}" in the database yet.`;
+        emptyMsg.textContent = `No options available for "${step.field}" yet.`;
         optionsContainer.append(emptyMsg);
       } else {
         stepDbOptions.forEach(opt => {
           const optLabel = getOptionLabel(opt);
-          const optPrice = getOptionPrice(opt);
           const btn = document.createElement("button");
           btn.type = "button";
-          btn.className = "customization-wizard-sample";
+          btn.className = step.tierSizes
+            ? "customization-wizard-sample customization-wizard-tier-card"
+            : "customization-wizard-sample";
           const isSelected = selections[currentStep] === optLabel;
           btn.setAttribute("aria-pressed", String(isSelected));
           if (isSelected) btn.classList.add("is-selected");
@@ -827,6 +838,7 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
             });
             if (step.tierSizes) {
               syncTierDimensionsCount(optLabel);
+              if (tierSizePanel) tierSizePanel.hidden = false;
               tierSelection?.classList.add("is-selected");
               tierSelection?._renderTierInputs?.();
             }
@@ -881,10 +893,8 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
     if (details) stage.append(details);
     if (step.form && finalStepStatus) stage.append(finalStepStatus);
     if (tierSelection) {
-      const tierChoiceRow = document.createElement("div");
-      tierChoiceRow.className = "customization-wizard-tier-choice-row";
-      tierChoiceRow.append(optionsContainer, tierDecisionLabel);
-      tierSelection.append(tierChoiceRow, tierSizeFields);
+      tierSizePanel.append(tierDecisionLabel, tierSizeFields);
+      tierSelection.append(optionsContainer, tierSizePanel);
       stage.append(tierSelection);
     } else if (optionsContainer) {
       stage.append(optionsContainer);
@@ -905,17 +915,17 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360"><rect width="640" height="360" fill="#fff9fa"/><g stroke="#b65272" stroke-width="5"><path d="M225 193h190v100H225z" fill="#f3d9e0"/><path d="M260 128h120v65H260z" fill="#fff"/><path d="M225 215q24 20 48 0t48 0 48 0 46 0" fill="none"/><path d="M280 94v34m40-34v34m40-34v34" fill="none" stroke-linecap="round"/></g><path d="M280 93q0-12 8-12t8 12m24 0q0-12 8-12t8 12m24 0q0-12 8-12t8 12" fill="#e9a43b"/></svg>'
     )}`;
     const DEFAULT_PREVIEW_NOTE =
-      "AI-generated previews are for reference only. The finished cake may differ in colors, proportions, decorations, and details.";
+      "Preview is for reference only; the finished cake may vary slightly.";
     const preview = document.createElement("figure");
     preview.className = "customization-wizard-cake-preview";
     const previewImage = document.createElement("img");
     previewImage.dataset.cakePreview = "";
-    previewImage.alt = "AI-generated custom cake preview";
+    previewImage.alt = "Custom cake preview";
     previewImage.src = window.__angelizGeneratedCakePreview || PLACEHOLDER_PREVIEW_SVG;
     const previewLoader = document.createElement("div");
     previewLoader.className = "customization-wizard-cake-preview-loader";
     previewLoader.hidden = true;
-    previewLoader.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles fa-spin" aria-hidden="true"></i><span>Generating AI cake preview…</span>';
+    previewLoader.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles fa-spin" aria-hidden="true"></i><span>Generating cake preview…</span>';
     const recreateButton = document.createElement("button");
     recreateButton.type = "button";
     recreateButton.className = "customization-wizard-cake-preview-recreate";

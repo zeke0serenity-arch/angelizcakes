@@ -164,7 +164,17 @@ function renderProfileOrders(panel, orders, actions = {}) {
     const detailList = document.createElement("dl");
     const fields = [
       ["Production status", productionStatus],
-      ["Payment status", ({ "pending-preview": "Pending", "paid-preview": "Paid", "unpaid-preview": "Unpaid" }[order.paymentStatus] || order.paymentStatus)],
+      ["Payment status", ({
+        "pending-preview": "Pending",
+        "paid-preview": "Paid",
+        "unpaid-preview": "Unpaid",
+        "unpaid-booking": "Unpaid",
+        "pending": "Pending",
+        "paid": "Paid",
+        "completed": "Paid",
+        "unpaid": "Unpaid",
+        "failed": "Payment Failed"
+      }[String(order.paymentStatus || "").trim().toLowerCase()] || order.paymentStatus)],
       ["Date placed", order.createdAt ? new Date(order.createdAt).toLocaleString() : ""],
       ["Requested for", order.requestedFor || [purchase.deliveryDate, purchase.deliveryTime].filter(Boolean).join(" · ")],
       ["Fulfillment", purchase.fulfillment],
@@ -201,14 +211,13 @@ function renderProfileOrders(panel, orders, actions = {}) {
         const product = (sfOrders.products || []).find(candidate =>
           candidate.id === String(item.productId) || Number(candidate.dbId) === Number(item.productId)
         );
-        const label = item.product?.name || product?.name || item.name || `Item #${item.productId}`;
-        return `${label} × ${item.quantity}`;
+        return item.product?.name || product?.name || item.name || `Item #${item.productId}`;
       });
-      if (items.length) fields.push(["Package items", items.join(", ")]);
+      if (items.length) fields.push(["Items", items.join(", ")]);
     }
     const packageInclusions = order.inclusions || purchase.inclusions;
     if (Array.isArray(packageInclusions) && packageInclusions.length) {
-      fields.push(["Package inclusions", packageInclusions.map(item => `${item.quantity} ${item.name}`.trim()).join(", ")]);
+      fields.push(["Package inclusions", packageInclusions.map(item => String(item.name || item).trim()).filter(Boolean).join(", ")]);
     }
     fields.filter(([, value]) => value !== undefined && value !== null && value !== "").forEach(([label, value]) => {
       const row = document.createElement("div");
@@ -251,6 +260,11 @@ function renderProfileOrders(panel, orders, actions = {}) {
         submit.disabled = true;
         actions.onPayBooking(order, new FormData(paymentForm).get("paymentMethod"))
           .then(async paidOrder => {
+            if (paidOrder && paidOrder.checkoutUrl) {
+              message.textContent = "Redirecting to secure payment…";
+              window.location.href = paidOrder.checkoutUrl;
+              return;
+            }
             Object.assign(order, paidOrder);
             paymentDialog.close();
             await actions.onRefresh?.();
@@ -278,14 +292,15 @@ function renderProfileOrders(panel, orders, actions = {}) {
     }
 
     const canMarkReceived = Boolean(actions.onReceived)
-      && !order.bookingOnly
+      && !order.received
       && (String(order.status || "").trim().toLowerCase() === "ready"
         || String(order.productionStatus || "").trim().toLowerCase() === "ready");
     const canLeaveHistoryReview = !canMarkReceived
       && Boolean(actions.onReview)
-      && !order.bookingOnly
       && !order.hasFeedback
-      && (Boolean(order.received) || String(order.status || "").trim().toLowerCase() === "completed");
+      && (Boolean(order.received)
+        || String(order.status || "").trim().toLowerCase() === "completed"
+        || String(order.productionStatus || "").trim().toLowerCase() === "completed");
     if (!canMarkReceived && !canLeaveHistoryReview) {
       list.append(card);
       return;
@@ -639,11 +654,27 @@ window.initializeProfileFragment = async function initializeProfileFragment(root
   const profileAbort = new AbortController();
   window.__angelizProfileAbort = profileAbort;
 
-  Promise.all([
+  const urlParams = new URLSearchParams(window.location.search);
+  const paymongoStatus = urlParams.get("paymongo");
+  const paymongoEntityType = urlParams.get("entityType");
+  const paymongoEntityId = urlParams.get("entityId");
+  const paymongoVerifyPromise = (paymongoStatus === "success" && paymongoEntityType && paymongoEntityId)
+    ? window.storefrontApi.verifyPaymongoReturn(paymongoEntityType, paymongoEntityId)
+        .then(res => {
+          if (res?.paid) status.textContent = "Thank you! Your payment has been confirmed.";
+        })
+        .catch(() => {})
+        .finally(() => {
+          const cleanUrl = `${window.location.pathname}${window.location.hash || "#profile"}`;
+          window.history.replaceState({}, "", cleanUrl);
+        })
+    : Promise.resolve();
+
+  paymongoVerifyPromise.then(() => Promise.all([
     window.storefrontApi.get("/api/storefront/orders"),
     window.storefrontApi.get("/api/storefront/reviews/customer"),
     window.storefrontApi.get("/api/storefront/saved-designs")
-  ]).then(([orders, reviews, designs]) => {
+  ])).then(([orders, reviews, designs]) => {
     if (profileAbort.signal.aborted || !root.isConnected) return;
     const email = fields.email.value.toLowerCase();
     const customerOrders = orders.filter(order => !order.customerEmail || order.customerEmail.toLowerCase() === email);
@@ -685,9 +716,15 @@ window.initializeProfileFragment = async function initializeProfileFragment(root
         type: order.type,
         paymentMethod
       }),
-      onReceived: order => window.storefrontApi.post("/api/storefront/orders/received", { orderId: order.id }),
+      onReceived: order => window.storefrontApi.post("/api/storefront/orders/received", {
+        orderId: order.id,
+        bookingOnly: Boolean(order.bookingOnly),
+        type: order.type
+      }),
       onReview: (order, feedback) => window.storefrontApi.post("/api/storefront/orders/feedback", {
         orderId: order.id,
+        bookingOnly: Boolean(order.bookingOnly),
+        type: order.type,
         email: fields.email.value,
         name: fields.fullName.value,
         productId: order.productId || order.product?.id || "",
@@ -789,7 +826,7 @@ window.initializeProfileFragment = async function initializeProfileFragment(root
         });
         if (!logoutRes.ok && logoutRes.status !== 401) {
           const errData = await logoutRes.json().catch(() => ({}));
-          throw new Error(errData.error || `Sign out failed (HTTP ${logoutRes.status}).`);
+          throw new Error(errData.error || "Could not sign out. Please try again.");
         }
         window.angelizAuthenticatedCustomer = null;
         window.storefrontApi?.invalidateAuthCache?.();
@@ -869,7 +906,7 @@ window.initializeProfileFragment = async function initializeProfileFragment(root
           fields.phone.disabled = Boolean(formValues.phone);
           saveButton.hidden = true;
           updateCustomerSummary();
-          status.textContent = "Your profile was saved to the database.";
+          status.textContent = "Your profile has been saved.";
           document.dispatchEvent(new CustomEvent("customer:session-changed"));
         })
         .catch(error => {
@@ -882,7 +919,7 @@ window.initializeProfileFragment = async function initializeProfileFragment(root
     } catch (error) {
       saveButton.disabled = false;
       console.error("Could not save the customer profile.", error);
-      status.textContent = "Your profile could not be saved. Check browser storage and try again.";
+      status.textContent = "Your profile could not be saved. Please try again.";
     }
   });
 

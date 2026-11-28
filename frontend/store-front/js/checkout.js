@@ -176,7 +176,7 @@ window.initializeCheckoutFragment = function initializeCheckoutFragment(root, pr
         dateStyle: "medium",
         timeStyle: "short"
       }).format(placedAt);
-      receiptMethod.textContent = `${fulfillmentMethod} · Pay in Profile after owner confirmation`;
+      receiptMethod.textContent = fulfillmentMethod;
       receiptPrice.textContent = orderTotal.textContent.trim();
       checkoutToolbar.hidden = true;
       pageTitle.hidden = true;
@@ -229,8 +229,7 @@ window.initializeCheckoutFragment = function initializeCheckoutFragment(root, pr
       deliveryShippingCtrl?.refresh?.();
     }
     renderShippingAndTotal();
-    priceNote.textContent =
-      "Estimated total only — the bakery will confirm your final price and notify you by email once your quote is ready to pay in your Profile.";
+    priceNote.textContent = "";
   }
 
   function updateRecipientDetails() {

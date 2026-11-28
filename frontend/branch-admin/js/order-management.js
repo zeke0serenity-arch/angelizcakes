@@ -919,13 +919,13 @@
     const activeBranchLabel = window.branchAdminApi?.state?.branchName || 'Assigned Branch';
     const itemNames = placement.items.map(item => {
       const product = window.angelizStorefrontProducts.find(candidate => candidate.id === item.productId);
-      return product ? `${product.name} ×${item.quantity}` : 'Package item';
+      return product ? product.name : 'Package item';
     });
     const packageInclusions = placement.inclusions?.length
       ? placement.inclusions
       : packageOffering.inclusions;
     const includedItems = Array.isArray(packageInclusions)
-      ? packageInclusions.map(item => `${item.quantity} ${item.name}`)
+      ? packageInclusions.map(item => String(item.name || item).trim()).filter(Boolean)
       : [];
     const packageDetails = itemNames.length ? itemNames : includedItems;
     const itemSummary = [packageOffering.title, ...packageDetails].filter(Boolean).join(' · ');
@@ -1248,7 +1248,7 @@
           ? ` · ${item.customizations}`
           : '';
         return {
-          label: `${name} ×${item.quantity}`,
+          label: name,
           value: `${fmtMoney(item.subtotal)}${customText}`
         };
       });
@@ -1560,7 +1560,7 @@
             const amountText = fmtMoney(order.totalAmount);
             const paymentText = order.paymentStatus || 'pending';
             const prodStatus = order.productionStatus || order.status || 'Preparing';
-            const itemSummary = (order.items || []).map(i => `${i.product?.name || (i.customCakeRequest ? `Custom Cake (${i.customCakeRequest.occasion})` : 'Item')} ×${i.quantity}`).join(', ');
+            const itemSummary = (order.items || []).map(i => i.product?.name || (i.customCakeRequest ? `Custom Cake (${i.customCakeRequest.occasion})` : 'Item')).join(', ');
             tr.dataset.type = orderType;
             tr.dataset.status = prodStatus;
             tr.dataset.item = itemSummary || orderType;

@@ -166,11 +166,9 @@
     list.className = "storefront-order-inclusions";
     inclusions.forEach(inclusion => {
       const item = document.createElement("li");
-      const quantity = document.createElement("strong");
-      quantity.textContent = inclusion.quantity;
       const name = document.createElement("span");
-      name.textContent = inclusion.name;
-      item.append(quantity, name);
+      name.textContent = inclusion.name || inclusion;
+      item.append(name);
       list.append(item);
     });
     return list;
@@ -325,7 +323,7 @@
           ? ` · ${item.customizations}`
           : "";
         return {
-          label: `${name} ×${item.quantity}`,
+          label: name,
           value: `${formatMoney(item.subtotal)}${customText}`
         };
       });

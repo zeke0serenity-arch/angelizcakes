@@ -591,6 +591,7 @@ model CustomCakeRequest {
   occasion          String
   size              String
   sizePrice         Decimal                    @db.Decimal(12, 2)
+  tierDimensions    Json?
   selectionBasePrice Decimal                   @default(0) @db.Decimal(12, 2)
   layers            String
   layersCount       Int
@@ -701,6 +702,8 @@ model CateringBooking {
   deposit               Decimal   @default(0) @db.Decimal(12, 2)
   paymentMethod         String?
   paymentStatus         String    @default("unpaid")
+  paymentIntentId       String?   @unique
+  paymentEnvironment    String?
   status                String    @default("pending")
   bookingStatus         String    @default("Booking Requested")
   notes                 String?
@@ -838,6 +841,7 @@ model CustomerFeedback {
   customer     Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
   orderId      Int?
   order        Order?    @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  bookingId    String?
   branchId     Int?
   branch       Branch?   @relation(fields: [branchId], references: [id], onDelete: SetNull)
   customerName String?
@@ -851,6 +855,7 @@ model CustomerFeedback {
 
   @@index([branchId, status, submittedAt])
   @@index([customerId, submittedAt])
+  @@index([bookingId])
 }
 
 model SupportTicket {

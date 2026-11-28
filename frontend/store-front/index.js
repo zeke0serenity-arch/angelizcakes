@@ -333,8 +333,8 @@ function renderHomepage() {
     const details = String(fields.get("details") || "").trim();
     contactStatus.textContent = "Sending your inquiry…";
     window.storefrontApi.post("/api/storefront/inquiries", { name, email, subject, details })
-      .then(inquiry => {
-        contactStatus.textContent = `Thank you! Your inquiry (${inquiry.id || "received"}) has been sent to our team.`;
+      .then(() => {
+        contactStatus.textContent = "Thank you! Your inquiry has been received. Our team will get back to you soon.";
         contactForm.reset();
       })
       .catch(error => {

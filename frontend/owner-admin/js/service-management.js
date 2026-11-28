@@ -542,18 +542,16 @@ function renderInclusions() {
   }
   list.innerHTML = currentInclusions.map((inc, i) => `
     <div class="inclusion-item">
-      <span><span class="qty">${inc.qty ? escapeStepText(inc.qty) : ''}</span>${escapeStepText(inc.name)}</span>
+      <span>${escapeStepText(inc.name)}</span>
       <button type="button" class="btn btn-danger btn-sm" style="padding:2px 6px;" onclick="removeInclusion(${i})"><i class="fa-solid fa-trash"></i></button>
     </div>
   `).join('');
 }
 
 function addInclusion() {
-  const qty = document.getElementById('incQty').value.trim();
   const name = document.getElementById('incName').value.trim();
   if (!name) { alert('Please enter an item name.'); return; }
-  currentInclusions.push({ qty, name });
-  document.getElementById('incQty').value = '';
+  currentInclusions.push({ name });
   document.getElementById('incName').value = '';
   document.getElementById('incName').focus();
   renderInclusions();
@@ -601,7 +599,8 @@ function openPackageModal(type = '', id = null) {
   document.getElementById('packageImage').value = '';
   document.getElementById('packageImgPreview').innerHTML = 'No image selected';
   currentInclusions = [];
-  document.getElementById('incQty').value = '';
+  const incQtyEl = document.getElementById('incQty');
+  if (incQtyEl) incQtyEl.value = '';
   document.getElementById('incName').value = '';
 
   if (id) {
@@ -656,8 +655,8 @@ async function savePackage() {
     pax,
     price: Number(price),
     bookingOnly: type === 'grazing' || type === 'pastry',
-    allowQuantityChanges: true,
-    includes: currentInclusions.map(inc => ({ quantity: inc.qty || '1', name: inc.name })),
+    allowQuantityChanges: false,
+    includes: currentInclusions.map(inc => ({ name: inc.name })),
     priceOptions: [{ label: pax, value: Number(price) }],
     isActive: true
   };
