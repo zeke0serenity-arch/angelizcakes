@@ -14,7 +14,7 @@
     "APP_ENV": "production",
     "PAYMONGO_MODE": "test",
     "DOMAIN": "www.angelizcakes.site",
-    "FRONTEND_ORIGINS": "https://www.angelizcakes.site,https://angelizgourmetbakeshop.up.railway.app",
+    "FRONTEND_ORIGINS": "https://www.angelizcakes.site",
     "ADDITIONAL_TRUSTED_HOSTS": "angelizgourmetbakeshop.up.railway.app",
     "EMAIL_PROVIDER": "resend",
     "EMAIL_FROM": "Angeliz Cakes <no-reply@angelizcakes.site>"
