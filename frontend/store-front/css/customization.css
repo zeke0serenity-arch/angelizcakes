@@ -413,6 +413,85 @@
   gap: 0.5rem;
 }
 
+.customization-wizard-tier-list {
+  display: grid;
+  width: 100%;
+  max-width: 680px;
+  gap: 0.65rem;
+  margin-inline: auto;
+}
+
+.customization-wizard-tier-card {
+  overflow: hidden;
+  border: 1px solid rgba(226, 115, 150, 0.28);
+  border-radius: 12px;
+  background: #fff9fa;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+}
+
+.customization-wizard-tier-card:hover,
+.customization-wizard-tier-card.is-selected {
+  border-color: var(--pink-500, #b65272);
+  background: #fff2f5;
+  box-shadow: 0 5px 18px rgba(182, 82, 114, 0.13);
+}
+
+.customization-wizard-tier-card-header {
+  display: flex;
+  width: 100%;
+  min-height: 54px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.7rem 0.95rem;
+  border: 0;
+  background: transparent;
+  color: var(--text, #2a1a1f);
+  text-align: left;
+  cursor: pointer;
+}
+
+.customization-wizard-tier-card-header:focus-visible {
+  outline: 3px solid rgba(182, 82, 114, 0.35);
+  outline-offset: -3px;
+}
+
+.customization-wizard-tier-chevron {
+  width: 9px;
+  height: 9px;
+  flex: 0 0 auto;
+  border-right: 2px solid var(--pink-500, #b65272);
+  border-bottom: 2px solid var(--pink-500, #b65272);
+  transform: rotate(45deg);
+  transition: transform 0.2s ease;
+}
+
+.customization-wizard-tier-card.is-selected .customization-wizard-tier-chevron {
+  transform: rotate(-135deg);
+}
+
+.customization-wizard-tier-card-body {
+  padding: 0 0.95rem 0.9rem;
+  border-top: 1px solid rgba(226, 115, 150, 0.18);
+}
+
+.customization-wizard-tier-card-body[hidden] {
+  display: none;
+}
+
+.customization-wizard-tier-size-panel {
+  display: grid;
+  gap: 0.55rem;
+  padding-top: 0.7rem;
+}
+
+.customization-wizard-tier-size-panel[hidden] {
+  display: none;
+}
+
+.customization-wizard-tier-size-panel .customization-wizard-bakery-choice {
+  justify-self: start;
+}
+
 .customization-wizard-bakery-choice {
   display: inline-flex;
   min-height: 30px;

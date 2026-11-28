@@ -19,7 +19,7 @@ from functools import wraps
 from typing import Any, Callable
 
 from flask import Blueprint, Response, current_app, jsonify, request, session
-from prisma import Json, Prisma
+from prisma import Json, Prisma, errors as prisma_errors
 from werkzeug.security import check_password_hash, generate_password_hash
 from backend.authentication.email_service import (
     EmailConfigurationError,
@@ -447,7 +447,10 @@ BRANCH_WHERE: dict[str, Callable[[int], dict[str, Any]]] = {
     "supportticketattachment": lambda branch_id: {
         "ticket": {"is": {"branchId": branch_id}},
     },
-    "notification": lambda branch_id: {"branchId": branch_id},
+    "notification": lambda branch_id: {"OR": [
+        {"branchId": branch_id},
+        {"branchId": None},
+    ]},
     "branchdailyreport": lambda branch_id: {"branchId": branch_id},
     "auditlog": lambda branch_id: {"branchId": branch_id},
     "customer": lambda branch_id: {
@@ -5321,6 +5324,10 @@ def collection(resource_name: str):
     if resource["id_type"] is str and not data.get("id"):
         if resource["model"] == "notification":
             data["id"] = f"notif-{secrets.token_hex(6)}"
+        elif resource["model"] == "inquiry":
+            data["id"] = f"inq-{secrets.token_hex(6)}"
+        elif resource["model"] == "staffshift":
+            data["id"] = f"shift-{secrets.token_hex(6)}"
         else:
             return _json_error("id is required for this resource", 400)
     if identity["role"] == "admin" and "branchId" in resource["fields"]:
@@ -7575,6 +7582,7 @@ def create_customer_order():
             delivery_date = datetime.combine(
                 date.fromisoformat(delivery_date_value),
                 datetime.min.time(),
+                tzinfo=timezone.utc,
             )
         except ValueError:
             return _json_error("deliveryDate must be a valid date in YYYY-MM-DD format", 400)
@@ -7588,7 +7596,7 @@ def create_customer_order():
             {
                 "sku": str(item["sku"]).strip(),
                 "quantity": int(item["quantity"]),
-                "flavor": str(item.get("flavor", "")).strip(),
+                "flavor": str(item.get("flavor") or "").strip(),
             }
             for item in items
         ]
@@ -7644,117 +7652,106 @@ def create_customer_order():
         return _json_error("A delivery address is required for delivery orders", 400)
 
     async def create_order(client: Prisma):
+        def _clean_optional_str(value: Any) -> str | None:
+            return value.strip() if isinstance(value, str) and value.strip() else None
+
         payment_method = data.get("paymentMethod")
         if payment_method is not None and (
             not isinstance(payment_method, str) or len(payment_method.strip()) > 64
         ):
             raise ValueError("Invalid payment method")
-        normalized_payment_method = (
-            payment_method.strip() if isinstance(payment_method, str) and payment_method.strip() else None
+        normalized_payment_method = _clean_optional_str(payment_method)
+        branch = await client.branch.find_unique(where={"id": branch_id})
+        if branch is None or not branch.isActive:
+            raise ValueError("Selected branch is unavailable")
+        products = await client.product.find_many(
+            where={
+                "sku": {"in": [item["sku"] for item in normalized_items]},
+                "isActive": True,
+                "showOnline": True,
+            },
+            include={
+                "branchInventories": {"where": {"branchId": branch_id}},
+            },
         )
-        async with client.tx() as transaction:
-            branch = await transaction.branch.find_unique(where={"id": branch_id})
-            if branch is None or not branch.isActive:
-                raise ValueError("Selected branch is unavailable")
-            products = await transaction.product.find_many(
-                where={
-                    "sku": {"in": [item["sku"] for item in normalized_items]},
-                    "isActive": True,
-                    "showOnline": True,
-                },
-                include={
-                    "branchInventories": True,
-                },
+        products_by_sku = {product.sku: product for product in products}
+        if len(products_by_sku) != len(normalized_items):
+            raise ValueError("One or more selected products are unavailable")
+        line_items = []
+        subtotal = Decimal("0.00")
+        for item in normalized_items:
+            product = products_by_sku[item["sku"]]
+            branch_inv = next(
+                (
+                    inv
+                    for inv in (getattr(product, "branchInventories", None) or [])
+                    if inv.branchId == branch_id
+                ),
+                None,
             )
-            products_by_sku = {product.sku: product for product in products}
-            if len(products_by_sku) != len(normalized_items):
-                raise ValueError("One or more selected products are unavailable")
-            line_items = []
-            subtotal = Decimal("0.00")
-            for item in normalized_items:
-                product = products_by_sku[item["sku"]]
-                branch_inv = next(
-                    (
-                        inv
-                        for inv in (getattr(product, "branchInventories", None) or [])
-                        if inv.branchId == branch_id
-                    ),
-                    None,
-                )
-                if branch_inv is not None and branch_inv.price is not None:
-                    unit_price = Decimal(str(branch_inv.price))
-                else:
-                    unit_price = Decimal(str(product.basePrice))
-                line_total = unit_price * item["quantity"]
-                subtotal += line_total
-                line_items.append({
-                    "productId": product.id,
-                    "quantity": item["quantity"],
-                    "pricePerUnit": unit_price,
-                    "subtotal": line_total,
-                    "customizations": item["flavor"] or None,
-                })
-            active_promos = await transaction.promotion.find_many(where={"isActive": True})
-            now_utc = datetime.now(timezone.utc)
-            discount_total = Decimal("0.00")
-            for item, line_item in zip(normalized_items, line_items):
-                product = products_by_sku[item["sku"]]
-                p_targets = [
-                    str(product.subCategory or "").strip(),
-                    str(product.category or "").strip(),
-                ]
-                item_disc = _compute_best_promo_discount(
-                    active_promos,
-                    Decimal(str(line_item["subtotal"])),
-                    p_targets,
-                    now_utc,
-                )
-                discount_total += item_disc
-            final_total = max(Decimal("0.00"), (subtotal - discount_total).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
-            order_data = {
-                "orderNumber": f"W-{secrets.token_hex(3).upper()}",
-                "orderType": "menu",
-                "customerId": identity["id"],
-                "branchId": branch_id,
-                "status": "pending",
-                "productionStatus": "Preparing",
-                "deliveryDate": delivery_date,
-                "deliveryTime": data.get("deliveryTime"),
-                "deliveryAddress": (
-                    delivery_address.strip()
-                    if isinstance(delivery_address, str) and delivery_address.strip()
-                    else None
-                ),
-                "deliveryCity": data.get("deliveryCity"),
-                "deliveryPostalCode": data.get("deliveryPostalCode"),
-                "isPickup": is_pickup,
-                "isForSomeoneElse": is_for_someone_else,
-                "recipientName": recipient_name.strip() if is_for_someone_else else None,
-                "recipientPhone": recipient_phone.strip() if is_for_someone_else else None,
-                "recipientAddress": (
-                    data.get("recipientAddress").strip()
-                    if is_for_someone_else and isinstance(data.get("recipientAddress"), str) and data.get("recipientAddress").strip()
-                    else None
-                ),
-                "giftMessage": (
-                    data.get("giftMessage").strip()
-                    if isinstance(data.get("giftMessage"), str) and data.get("giftMessage").strip()
-                    else None
-                ),
-                "subtotal": subtotal,
-                "discountAmount": discount_total,
-                "totalAmount": final_total,
-                "paymentStatus": "unpaid",
-                "paymentMethod": normalized_payment_method,
-                "specialInstructions": data.get("specialInstructions"),
-                "additionalInformation": (
-                    data.get("additionalInformation").strip()
-                    if isinstance(data.get("additionalInformation"), str) and data.get("additionalInformation").strip()
-                    else None
-                ),
-                "retouches": data.get("retouches") if isinstance(data.get("retouches"), dict) else None,
-                "channel": "web",
-            }
+            if branch_inv is not None and branch_inv.price is not None:
+                unit_price = Decimal(str(branch_inv.price))
+            else:
+                unit_price = Decimal(str(product.basePrice))
+            line_total = unit_price * item["quantity"]
+            subtotal += line_total
+            line_items.append({
+                "productId": product.id,
+                "quantity": item["quantity"],
+                "pricePerUnit": unit_price,
+                "subtotal": line_total,
+                "customizations": item["flavor"] or None,
+            })
+        active_promos = await client.promotion.find_many(where={"isActive": True})
+        now_utc = datetime.now(timezone.utc)
+        discount_total = Decimal("0.00")
+        for item, line_item in zip(normalized_items, line_items):
+            product = products_by_sku[item["sku"]]
+            p_targets = [
+                str(product.subCategory or "").strip(),
+                str(product.category or "").strip(),
+            ]
+            item_disc = _compute_best_promo_discount(
+                active_promos,
+                Decimal(str(line_item["subtotal"])),
+                p_targets,
+                now_utc,
+            )
+            discount_total += item_disc
+        final_total = max(Decimal("0.00"), (subtotal - discount_total).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+        order_data = {
+            "orderNumber": f"W-{secrets.token_hex(3).upper()}",
+            "orderType": "menu",
+            "customerId": identity["id"],
+            "branchId": branch_id,
+            "status": "pending",
+            "productionStatus": "Preparing",
+            "deliveryDate": delivery_date,
+            "deliveryTime": _clean_optional_str(data.get("deliveryTime")),
+            "deliveryAddress": _clean_optional_str(delivery_address),
+            "deliveryCity": _clean_optional_str(data.get("deliveryCity")),
+            "deliveryPostalCode": _clean_optional_str(data.get("deliveryPostalCode")),
+            "isPickup": is_pickup,
+            "isForSomeoneElse": is_for_someone_else,
+            "recipientName": recipient_name.strip() if is_for_someone_else else None,
+            "recipientPhone": recipient_phone.strip() if is_for_someone_else else None,
+            "recipientAddress": (
+                _clean_optional_str(data.get("recipientAddress"))
+                if is_for_someone_else
+                else None
+            ),
+            "giftMessage": _clean_optional_str(data.get("giftMessage")),
+            "subtotal": subtotal,
+            "discountAmount": discount_total,
+            "totalAmount": final_total,
+            "paymentStatus": "unpaid",
+            "paymentMethod": normalized_payment_method,
+            "specialInstructions": _clean_optional_str(data.get("specialInstructions")),
+            "additionalInformation": _clean_optional_str(data.get("additionalInformation")),
+            "retouches": data.get("retouches") if isinstance(data.get("retouches"), dict) else None,
+            "channel": "web",
+        }
+        async with client.tx(max_wait=10_000, timeout=30_000) as transaction:
             order = await transaction.order.create(data=_prepare_model_data(
                 "order",
                 order_data,
@@ -7771,21 +7768,28 @@ def create_customer_order():
                 data={
                     "totalSpent": {"increment": final_total},
                     "orderCount": {"increment": 1},
-                    "lastOrderDate": datetime.now().astimezone(),
+                    "lastOrderDate": datetime.now(timezone.utc),
                 },
             )
-            return await transaction.order.find_unique(
-                where={"id": order.id},
-                include={
-                    "customer": True,
-                    "items": {"include": {"product": True, "customCakeRequest": True}},
-                },
-            )
+        hydrated = await client.order.find_unique(
+            where={"id": order.id},
+            include={
+                "customer": True,
+                "items": {"include": {"product": True, "customCakeRequest": True}},
+            },
+        )
+        return hydrated or order
 
     try:
         order = _db(create_order)
     except ValueError as error:
         return _json_error(str(error), 400)
+    except (prisma_errors.RecordNotFoundError, prisma_errors.ForeignKeyViolationError):
+        logger.exception("Customer order reference error")
+        return _json_error(
+            "Your account or selected branch could not be verified. Please refresh and sign in again.",
+            400,
+        )
     except Exception:
         logger.exception("Could not create customer order")
         return _json_error("Could not place order", 500)
@@ -8428,7 +8432,13 @@ def create_public_custom_cake_request():
             raw_td = record_data.get("tierDimensions")
             record_data["tierDimensions"] = Json(raw_td) if raw_td is not None else None
         record_data["requestNumber"] = secrets.token_urlsafe(18)
-        async with client.tx() as transaction:
+        is_customer_requester = bool(identity and identity.get("role") == "customer")
+        active_promos = (
+            await client.promotion.find_many(where={"isActive": True})
+            if is_customer_requester
+            else []
+        )
+        async with client.tx(max_wait=10_000, timeout=30_000) as transaction:
             cake_request = await transaction.customcakerequest.create(data=_prepare_model_data(
                 "customcakerequest",
                 record_data,
@@ -8443,9 +8453,8 @@ def create_public_custom_cake_request():
                     "imageData": image["imageData"],
                 })
             order = None
-            if identity and identity.get("role") == "customer":
+            if is_customer_requester:
                 subtotal = record_data["selectionBasePrice"] + record_data["fulfillmentFee"]
-                active_promos = await transaction.promotion.find_many(where={"isActive": True})
                 now_utc = datetime.now(timezone.utc)
                 discount_amount = _compute_best_promo_discount(
                     active_promos,

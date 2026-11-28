@@ -657,11 +657,13 @@
     row.append(actionCell);
     if (window.branchAdminApi?.createOrderInquiry) {
       window.branchAdminApi.createOrderInquiry({
-        name: customer,
+        id: `inq-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        customerName: customer,
         email: order.customerEmail || order.email || 'branch-walkin@angelizcakes.site',
         phone: order.customerPhone || order.contactNumber || undefined,
-        subject: `Walk-in Cake Order (${orderNumber}): ${item}`,
-        message: [itemDetails, specifications, `Preferred: ${preferredDate || 'TBD'} ${order.deliveryTime || ''}`].filter(Boolean).join(' | '),
+        type: 'walk-in-cake',
+        summary: `Walk-in Cake Order (${orderNumber}): ${item}`,
+        notes: [itemDetails, specifications, `Preferred: ${preferredDate || 'TBD'} ${order.deliveryTime || ''}`].filter(Boolean).join(' | '),
         status: 'new'
       }).catch(err => {
         console.error('Could not persist cake order inquiry to database:', err);
