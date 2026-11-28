@@ -1,0 +1,492 @@
+/* ============================================================
+   PRODUCT CATALOG — loaded dynamically from PostgreSQL
+   ============================================================ */
+const products = [];
+
+const inventoryStore = window.BranchInventoryStore;
+
+function syncBatchProductStock() {
+  const stockCounts = inventoryStore.getPosStockCounts();
+  products.forEach(product => {
+    if (inventoryStore.hasPosMapping(product.id)) {
+      product.stock = stockCounts[product.id];
+    }
+  });
+}
+
+function refreshPosInventoryStock() {
+  try {
+    syncBatchProductStock();
+    if (document.getElementById('productGrid')) renderProducts();
+  } catch (error) {
+    showToast(`Perishable stock could not be refreshed: ${error.message}`, 'error');
+  }
+}
+
+window.refreshPosInventoryStock = refreshPosInventoryStock;
+
+/* ============================================================
+   STATE
+   ============================================================ */
+let cart = [];
+let searchQuery = '';
+
+/* Transaction persistence */
+const TXN_STORAGE_KEY = 'angeliz_pos_transactions';
+let transactions = [];
+
+function loadTransactions() {
+  try {
+    const raw = localStorage.getItem(TXN_STORAGE_KEY);
+    if (raw) transactions = JSON.parse(raw);
+  } catch (e) { transactions = []; }
+}
+function saveTransactions() {
+  try { localStorage.setItem(TXN_STORAGE_KEY, JSON.stringify(transactions)); } catch (e) {}
+}
+function isToday(iso) {
+  const d = new Date(iso);
+  const n = new Date();
+  return d.getFullYear() === n.getFullYear() &&
+         d.getMonth() === n.getMonth() &&
+         d.getDate() === n.getDate();
+}
+function todayTransactions() {
+  return transactions.filter(t => isToday(t.timestamp));
+}
+
+/* ============================================================
+   HELPERS & LOGIC
+   ============================================================ */
+function productIcon(type) {
+  if (type === 'cake') return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-8a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8"/><path d="M4 16s.5-1 2-1 2.5 2 4 2 2.5-2 4-2 2.5 2 4 2 2-1 2-1"/><path d="M2 21h20"/><path d="M7 8v3"/><path d="M12 5v6"/><path d="M17 8v3"/></svg>';
+  if (type === 'slice') return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 10 20H2L12 2z"/></svg>';
+  if (type === 'pastry') return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M8 12h8"/></svg>';
+  if (type === 'bread') return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11v3a4 4 0 0 0 4 4h8a4 4 0 0 0 4-4v-3a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2z"/><path d="M9 7c1 1 2 2 5 2s4-1 5-2"/></svg>';
+  return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/></svg>';
+}
+
+function showToast(message, type = 'info') {
+  const container = document.getElementById('toastContainer');
+  const toast = document.createElement('div');
+  toast.className = `toast toast-${type} show`;
+  toast.textContent = message;
+  container.appendChild(toast);
+  setTimeout(() => {
+    toast.classList.remove('show');
+    setTimeout(() => toast.remove(), 300);
+  }, 3000);
+}
+
+function renderProducts() {
+  const grid = document.getElementById('productGrid');
+  grid.innerHTML = '';
+
+  const filtered = products.filter(p => {
+    const matchesSearch = p.name.toLowerCase().includes(searchQuery.toLowerCase()) || p.id.toLowerCase().includes(searchQuery.toLowerCase());
+    return matchesSearch;
+  });
+
+  filtered.forEach(p => {
+    const tile = document.createElement('div');
+    tile.className = `product-tile ${p.stock <= 0 ? 'out-of-stock' : ''}`;
+    
+    let stockBadgeClass = 'in-stock';
+    let stockLabel = `${p.stock} in stock`;
+    if (p.stock <= 0) {
+      stockBadgeClass = 'out';
+      stockLabel = 'Out of Stock';
+    } else if (p.stock <= 3) {
+      stockBadgeClass = 'low';
+      stockLabel = `Low: ${p.stock}`;
+    }
+
+    const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+    const safeImg = url => {
+      const s = String(url || '').trim();
+      return /^(https?:\/\/|\/|\.\.\/assets\/|data:image\/)/i.test(s) ? s : '../assets/signature-cake.jpg';
+    };
+    tile.innerHTML = `
+      <div class="tile-image">
+        <div class="tile-svg-fallback" style="background:linear-gradient(135deg, ${esc(p.c1)}, ${esc(p.c2)}); color:#fff">
+          ${productIcon(p.icon)}
+        </div>
+        <img class="tile-photo" src="${esc(safeImg(p.img))}" alt="${esc(p.name)}" loading="lazy" onerror="this.style.display='none'">
+        <span class="stock-badge ${esc(stockBadgeClass)}">${esc(stockLabel)}</span>
+      </div>
+      <div class="tile-body">
+        <span class="tile-name">${esc(p.name)}</span>
+        <span class="tile-price">₱${Number(p.price || 0).toLocaleString()}</span>
+      </div>
+    `;
+
+    if (p.stock > 0) {
+      tile.addEventListener('click', () => addToCart(p));
+    }
+    grid.appendChild(tile);
+  });
+}
+
+function addToCart(product, qty = 1) {
+  const existing = cart.find(item => item.id === product.id);
+  if (existing) {
+    if (existing.quantity >= product.stock) {
+      showToast(`Cannot add more. Stock limit reached (${product.stock}).`, 'error');
+      return;
+    }
+    existing.quantity += qty;
+  } else {
+    cart.push({
+      id: product.id,
+      dbId: product.dbId,
+      productId: product.id,
+      name: product.name,
+      price: product.price,
+      quantity: qty,
+      img: product.img,
+      c1: product.c1,
+      c2: product.c2,
+      icon: product.icon
+    });
+  }
+  renderCart();
+  updateKPIs();
+}
+
+function renderCart() {
+  const list = document.getElementById('cartList');
+  const countSpan = document.getElementById('cartCount');
+  const totalItems = cart.reduce((sum, i) => sum + i.quantity, 0);
+  
+  countSpan.textContent = `${totalItems} item${totalItems === 1 ? '' : 's'}`;
+
+  if (cart.length === 0) {
+    list.innerHTML = `
+      <div class="cart-empty">
+        <svg class="ico" viewBox="0 0 24 24"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg>
+        <h4>Cart is empty</h4>
+        <p>Tap products on the left to add them to this order.</p>
+      </div>
+    `;
+    document.getElementById('chargeBtn').disabled = true;
+    updateTotals();
+    return;
+  }
+
+  document.getElementById('chargeBtn').disabled = false;
+
+  const escCart = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+  const safeCartImg = url => {
+    const s = String(url || '').trim();
+    return /^(https?:\/\/|\/|\.\.\/assets\/|data:image\/)/i.test(s) ? s : '../assets/signature-cake.jpg';
+  };
+  list.innerHTML = '';
+  cart.forEach(item => {
+    const div = document.createElement('div');
+    div.className = 'cart-item';
+    div.innerHTML = `
+      <div class="cart-item-img" style="background:linear-gradient(135deg, ${escCart(item.c1)}, ${escCart(item.c2)}); color:#fff">
+        ${productIcon(item.icon)}
+        <img src="${escCart(safeCartImg(item.img))}" alt="" loading="lazy" onerror="this.style.display='none'">
+      </div>
+      <div class="cart-item-info">
+        <div class="cart-item-name" title="${escCart(item.name)}">${escCart(item.name)}</div>
+        <div class="cart-item-price">₱${(Number(item.price || 0) * Number(item.quantity || 0)).toLocaleString()}</div>
+      </div>
+      <div class="qty-control">
+        <button class="qty-btn" type="button" data-qty-delta="-1">-</button>
+        <span class="qty-num">${Number(item.quantity || 0)}</span>
+        <button class="qty-btn" type="button" data-qty-delta="1">+</button>
+      </div>
+      <button class="cart-item-remove" type="button" title="Remove">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    `;
+    div.querySelector('[data-qty-delta="-1"]').addEventListener('click', () => updateQty(item.id, -1));
+    div.querySelector('[data-qty-delta="1"]').addEventListener('click', () => updateQty(item.id, 1));
+    div.querySelector('.cart-item-remove').addEventListener('click', () => removeFromCart(item.id));
+    list.appendChild(div);
+  });
+
+  updateTotals();
+}
+
+function updateQty(id, delta) {
+  const item = cart.find(i => i.id === id);
+  if (!item) return;
+
+  if (item.productId) {
+    const prod = products.find(p => p.id === item.productId);
+    if (delta > 0 && prod && item.quantity >= prod.stock) {
+      showToast(`Stock limit reached (${prod.stock}).`, 'error');
+      return;
+    }
+  }
+
+  item.quantity += delta;
+  if (item.quantity <= 0) {
+    removeFromCart(id);
+  } else {
+    renderCart();
+    updateKPIs();
+  }
+}
+
+function removeFromCart(id) {
+  cart = cart.filter(i => i.id !== id);
+  renderCart();
+  updateKPIs();
+}
+
+function calcSubtotal() {
+  return cart.reduce((sum, i) => sum + (i.price * i.quantity), 0);
+}
+
+function updateTotals() {
+  const total = calcSubtotal();
+  document.getElementById('totalAmount').textContent = `₱${total.toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2})}`;
+}
+
+async function updateKPIs() {
+  if (window.branchAdminApi?.getPosSummary) {
+    try {
+      const res = await window.branchAdminApi.getPosSummary();
+      const summary = res.summary || res || {};
+      const sales = Number(summary.sales ?? summary.todaySales ?? summary.totalSales ?? 0);
+      const txnCount = Number(summary.transactions ?? summary.todayTransactions ?? summary.transactionCount ?? 0);
+      const itemsSold = Number(summary.itemsSold ?? summary.todayItemsSold ?? 0);
+      document.getElementById('kpiSales').textContent = sales.toLocaleString();
+      document.getElementById('kpiTxn').textContent = String(txnCount);
+      document.getElementById('kpiItems').textContent = String(itemsSold);
+      return;
+    } catch (_err) {
+      // Fall back to in-session counts if summary endpoint temporarily fails
+    }
+  }
+  const todays = todayTransactions();
+  const sales = todays.reduce((sum, t) => sum + t.total, 0);
+  const txnCount = todays.length;
+  const itemsSold = todays.reduce((sum, t) => sum + t.itemsCount, 0);
+  
+  document.getElementById('kpiSales').textContent = sales.toLocaleString();
+  document.getElementById('kpiTxn').textContent = txnCount;
+  document.getElementById('kpiItems').textContent = itemsSold;
+}
+
+/* Modal Helpers */
+function openModal(title, bodyHTML, footerHTML = '') {
+  document.getElementById('modalTitle').textContent = title;
+  document.getElementById('modalBody').innerHTML = bodyHTML;
+  document.getElementById('modalFooter').innerHTML = footerHTML;
+  document.getElementById('modalBackdrop').classList.add('show');
+  document.getElementById('genericModal').classList.add('show');
+}
+
+function closeModal() {
+  document.getElementById('modalBackdrop').classList.remove('show');
+  document.getElementById('genericModal').classList.remove('show');
+}
+
+document.getElementById('modalBackdrop').addEventListener('click', closeModal);
+
+/* Checkout */
+let isCheckingOut = false;
+async function checkoutOrder() {
+  if (cart.length === 0 || isCheckingOut) return;
+  const chargeBtn = document.getElementById('chargeBtn');
+  isCheckingOut = true;
+  if (chargeBtn) chargeBtn.disabled = true;
+
+  try {
+    const sub = calcSubtotal();
+    const total = sub;
+    const itemsCount = cart.reduce((sum, i) => sum + i.quantity, 0);
+    const cartSnapshot = JSON.parse(JSON.stringify(cart));
+
+    let serverOrderNumber = null;
+    if (window.branchAdminApi?.createPosSale) {
+      const apiRes = await window.branchAdminApi.createPosSale({
+        paymentMethod: 'cash',
+        cashierConfirmed: true,
+        discountType: 'none',
+        discountValue: 0,
+        items: cartSnapshot.map(item => ({
+          productId: Number(item.dbId),
+          quantity: Number(item.quantity)
+        }))
+      });
+      serverOrderNumber = apiRes.item?.orderNumber || (apiRes.item?.id ? `POS-${apiRes.item.id}` : null);
+    }
+
+    cart.forEach(item => {
+      const product = products.find(p => p.id === item.productId);
+      if (!product) return;
+      product.stock = Math.max(0, Number(product.stock || 0) - Number(item.quantity || 0));
+    });
+
+    const txn = {
+      id: serverOrderNumber || ('TXN-' + Math.floor(100000 + Math.random() * 900000)),
+      timestamp: new Date().toISOString(),
+      items: cartSnapshot,
+      subtotal: sub,
+      discount: 0,
+      discountType: 'none',
+      total: total,
+      paymentMethod: 'Cash',
+      customer: 'Walk-in Customer',
+      cashier: window.branchAdminApi?.state?.profile?.name || 'Branch Manager',
+      branchName: window.branchAdminApi?.state?.branchName || 'Angeliz Cakes Branch',
+      itemsCount: itemsCount
+    };
+
+    transactions.unshift(txn);
+    saveTransactions();
+
+    showReceiptModal(txn);
+
+    cart = [];
+    renderCart();
+    renderProducts();
+    updateKPIs();
+    showToast(`Transaction ${txn.id} recorded in database!`, 'success');
+  } catch (error) {
+    showToast(`POS sale failed: ${error.message || 'Could not reach database.'}`, 'error');
+  } finally {
+    isCheckingOut = false;
+    if (chargeBtn) chargeBtn.disabled = cart.length === 0;
+  }
+}
+
+function showReceiptModal(txn) {
+  const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+  const dateStr = new Date(txn.timestamp).toLocaleString();
+  let itemsHtml = '';
+  txn.items.forEach(i => {
+    itemsHtml += `
+      <div class="receipt-row">
+        <span class="item">${esc(i.name)} x${Number(i.quantity || 0)}</span>
+        <span>₱${(Number(i.price || 0) * Number(i.quantity || 0)).toLocaleString()}</span>
+      </div>
+    `;
+  });
+
+  const body = `
+    <div class="receipt" id="printableReceipt">
+      <div class="receipt-head">
+        <div class="brand">ANGELIZ CAKES</div>
+        <div class="sub">${esc(txn.branchName || 'Angeliz Cakes Branch')}</div>
+        <div class="sub">TIN: 000-123-456-000</div>
+      </div>
+      <div class="receipt-row"><span>Txn ID:</span><span>${esc(txn.id)}</span></div>
+      <div class="receipt-row"><span>Date:</span><span>${esc(dateStr)}</span></div>
+      <div class="receipt-row"><span>Customer:</span><span>${esc(txn.customer)}</span></div>
+      <div class="receipt-row"><span>Cashier:</span><span>${esc(txn.cashier || 'Branch Manager')}</span></div>
+      <div style="border-bottom:2px dashed var(--pink-300); margin:8px 0"></div>
+      ${itemsHtml}
+      <div style="border-bottom:2px dashed var(--pink-300); margin:8px 0"></div>
+      <div class="receipt-row"><span>Subtotal:</span><span>₱${Number(txn.subtotal || 0).toLocaleString(undefined, {minimumFractionDigits:2})}</span></div>
+      ${txn.discount > 0 ? `<div class="receipt-row"><span>Discount (${esc(txn.discountType)}):</span><span>-₱${Number(txn.discount || 0).toLocaleString(undefined, {minimumFractionDigits:2})}</span></div>` : ''}
+      <div class="receipt-row total-row"><span>TOTAL:</span><span>₱${Number(txn.total || 0).toLocaleString(undefined, {minimumFractionDigits:2})}</span></div>
+      <div class="receipt-row" style="margin-top:6px"><span>Payment (${esc(txn.paymentMethod)}):</span><span>₱${Number(txn.total || 0).toLocaleString(undefined, {minimumFractionDigits:2})}</span></div>
+      <div class="receipt-footer">
+        <p>Thank you for choosing Angeliz Cakes!</p>
+        <p>Please come again.</p>
+      </div>
+    </div>
+  `;
+
+  const footer = `
+    <button class="btn" onclick="closeModal()">Close</button>
+  `;
+
+  openModal('Transaction Receipt', body, footer);
+}
+
+/* Event Handlers & Initialization */
+function initializePosTerminal() {
+  loadTransactions();
+  products.forEach(product => {
+    if (inventoryStore.hasPosMapping(product.id)) product.stock = 0;
+  });
+  async function syncOwnerCatalogProductsToPos() {
+    const grid = document.getElementById('productGrid');
+    try {
+      const payload = window.branchAdminApi?.getPosProducts
+        ? await window.branchAdminApi.getPosProducts()
+        : await fetch('/api/v1/admin/branch-inventory/products', { credentials: 'include' }).then(async r => {
+            if (!r.ok) throw new Error(`Could not load POS products from database (HTTP ${r.status}).`);
+            return r.json();
+          });
+      const apiItems = Array.isArray(payload.items) ? payload.items : [];
+      products.length = 0;
+      apiItems.filter(item => item && item.showPOS === true && !item.allowCustomization && item.isActive !== false).forEach(item => {
+        const sku = item.sku || `P-${item.id}`;
+        const rawImg = Array.isArray(item.imageUrls) && item.imageUrls[0]
+          ? item.imageUrls[0]
+          : item.imageUrl || '../assets/signature-cake.jpg';
+        const resolvedImg = /^\/(product-images|portfolio-images)\//i.test(rawImg)
+          ? `/api/v1${rawImg}`
+          : rawImg;
+        const branchInv = Array.isArray(item.branchInventories) && item.branchInventories[0]
+          ? item.branchInventories[0]
+          : null;
+        const unitPrice = Number(branchInv?.price ?? item.price ?? item.basePrice ?? 0);
+        const stockQty = Number(branchInv?.quantity ?? item.quantity ?? item.stock ?? 0);
+        products.push({
+          id: sku,
+          dbId: Number(item.id),
+          name: item.name,
+          price: unitPrice,
+          stock: stockQty,
+          img: resolvedImg,
+          icon: 'cake',
+          c1: '#ffd1da',
+          c2: '#b65272'
+        });
+      });
+      renderProducts();
+      if (!products.length && grid) {
+        grid.innerHTML = '<div class="cart-empty" style="grid-column:1/-1;padding:32px;text-align:center;"><h4>No POS products in database</h4><p>Add active POS-enabled products from Owner Admin.</p></div>';
+      }
+    } catch (err) {
+      products.length = 0;
+      if (grid) {
+        grid.innerHTML = `<div class="cart-empty" role="alert" style="grid-column:1/-1;padding:32px;text-align:center;color:#a61d24;"><h4>Database Connection Error</h4><p>${String(err.message || 'Could not load POS products from the database.').replace(/[<>&]/g, '')}</p></div>`;
+      }
+      showToast(err.message || 'Could not load POS products from database.', 'error');
+    }
+  }
+
+  window.refreshPosTerminal = async () => {
+    await syncOwnerCatalogProductsToPos();
+    await updateKPIs();
+  };
+  syncOwnerCatalogProductsToPos();
+  renderProducts();
+  renderCart();
+  updateKPIs();
+
+  document.getElementById('posSearch').addEventListener('input', (e) => {
+    searchQuery = e.target.value;
+    renderProducts();
+  });
+
+  document.getElementById('chargeBtn').addEventListener('click', checkoutOrder);
+
+  document.querySelectorAll('.footer-links a').forEach(a => {
+    a.addEventListener('click', e => {
+      if (a.getAttribute('href') && !a.getAttribute('href').startsWith('#')) return;
+      e.preventDefault();
+      const title = a.getAttribute('data-footer') || 'Information';
+      let text = `Information regarding ${title} for Angeliz Cakes. All rights reserved.`;
+      if (title === 'Support') text = 'For system assistance or branch inquiries, contact IT Support or the manager on duty.';
+      openModal(title, `<p>${text}</p>`, `<button class="btn btn-primary" onclick="closeModal()">OK</button>`);
+    });
+  });
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initializePosTerminal, { once: true });
+} else {
+  initializePosTerminal();
+}

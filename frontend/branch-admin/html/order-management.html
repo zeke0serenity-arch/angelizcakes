@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Order &amp; Booking Management · Angeliz Cakes</title>
+
+
+
+  <link rel="stylesheet" href="../css/order-management.css">
+
+</head>
+<body>
+<main class="page page-main">
+
+  <!-- ================= HEAD ================= -->
+  <div class="page-head">
+    <div>
+      <h1 class="page-title">Order &amp; Booking Management</h1>
+      <p class="page-sub">Track incoming booked cake orders and booked package orders for your branch.</p>
+    </div>
+  </div>
+
+  <!-- ================= KPI ================= -->
+  <div class="kpi-row">
+    <div class="kpi-card">
+      <div class="kpi-head">
+        <span class="kpi-label">Pending Orders</span>
+        <div class="kpi-icon"><svg class="ico" viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/></svg></div>
+      </div>
+      <div class="kpi-value"><span id="kpiPending">0</span> <span class="unit">orders</span></div>
+      <div class="kpi-foot">Awaiting production or pickup</div>
+    </div>
+
+    <div class="kpi-card blue">
+      <div class="kpi-head">
+        <span class="kpi-label">Ready for Pickup</span>
+        <div class="kpi-icon"><svg class="ico" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></div>
+      </div>
+      <div class="kpi-value"><span id="kpiReady">0</span> <span class="unit">cakes</span></div>
+      <div class="kpi-foot">Notify customers</div>
+    </div>
+  </div>
+
+  <!-- ================= FILTERS ================= -->
+  <div class="toolbar">
+    <div class="search-wrap">
+      <svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input type="search" id="ordSearch" placeholder="Search by order ID, customer name, or cake...">
+    </div>
+    <select class="filter-select" id="ordStatus">
+      <option value="">All statuses</option>
+      <option value="Booking Requested">Booking Requested</option>
+      <option value="Confirmed">Confirmed</option>
+      <option value="Preparing">Preparing</option>
+      <option value="Baking">Baking</option>
+      <option value="Decorating">Decorating</option>
+      <option value="Ready">Ready</option>
+      <option value="Completed">Completed</option>
+      <option value="Cancelled">Cancelled</option>
+    </select>
+    <select class="filter-select" id="ordType">
+      <option value="">All types</option>
+      <option value="Website">Website</option>
+      <option value="Custom">Custom Cake</option>
+      <option value="Package">Package</option>
+    </select>
+  </div>
+
+  <!-- ================= TABLE ================= -->
+  <section class="orders-list-card">
+    <h2 class="orders-list-title">Booked Cake Orders</h2>
+    <div class="table-container">
+      <table class="data-table" id="ordTable">
+        <thead>
+          <tr>
+            <th>Order #</th>
+            <th>Customer</th>
+            <th>Branch</th>
+            <th>Type</th>
+            <th>Amount</th>
+            <th>Payment</th>
+            <th>Production Status</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td colspan="8" class="table-empty">Loading booked cake orders from database…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="orders-list-card" aria-labelledby="bookingListTitle">
+    <h2 class="orders-list-title" id="bookingListTitle">Booked Package Orders</h2>
+    <div class="table-container">
+      <table class="data-table" id="bookingTable">
+        <thead><tr><th>Booking #</th><th>Customer</th><th>Branch</th><th>Package / Event</th><th>Requested For</th><th>Amount</th><th>Payment</th><th>Booking Status</th><th>Action</th></tr></thead>
+        <tbody id="bookingRows"><tr><td colspan="9" class="table-empty">No booked package orders yet.</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="empty-state" id="ordEmpty">
+    <svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <strong>No orders match your search</strong>
+    <div style="margin-top:6px;">Try a different keyword or filter.</div>
+  </div>
+
+</main>
+
+<div class="modal-overlay" id="orderDetailsModal" role="dialog" aria-modal="true" aria-labelledby="orderDetailsTitle">
+  <section class="modal order-details-modal">
+    <div class="modal-head">
+      <div>
+        <h2 class="modal-title" id="orderDetailsTitle">Order Details</h2>
+        <div class="modal-sub" id="orderDetailsSubtitle"></div>
+      </div>
+      <div class="branch-modal-head-right">
+        <div class="production-status-updater" id="branchStatusUpdaterWrap" hidden>
+          <div id="branchOrderStatusUpdater" hidden>
+            <label for="branchOrderProductionStatus">Production status</label>
+            <div class="production-status-controls">
+              <select id="branchOrderProductionStatus"></select>
+              <button class="btn-status-update" id="updateBranchOrderStatus" type="button">Update</button>
+            </div>
+            <p class="production-status-feedback" id="branchOrderStatusFeedback" role="status" aria-live="polite"></p>
+          </div>
+          <div id="branchBookingStatusUpdater" hidden>
+            <label for="branchBookingStatusSelect">Booking status</label>
+            <div class="production-status-controls">
+              <select id="branchBookingStatusSelect"></select>
+              <button class="btn-status-update" id="updateBranchBookingStatus" type="button">Update</button>
+            </div>
+            <p class="production-status-feedback" id="branchBookingStatusFeedback" role="status" aria-live="polite"></p>
+          </div>
+        </div>
+        <button class="modal-close" id="closeOrderDetailsBtn" type="button" aria-label="Close order details">✕</button>
+      </div>
+    </div>
+    <div class="modal-body">
+      <div class="storefront-order-sections" id="orderDetailsSections"></div>
+    </div>
+    <div class="modal-foot" style="justify-content:flex-end;">
+      <button class="btn-ghost" type="button" data-close>Close</button>
+    </div>
+  </section>
+</div>
+
+<div class="toast-wrap" id="toasts"></div>
+<script src="../js/order-management.js"></script>
+</body>
+</html>

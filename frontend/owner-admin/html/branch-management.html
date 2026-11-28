@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Branch Management · Angeliz Cakes</title>
+<link rel="stylesheet" href="../css/branch-management.css">
+</head>
+<body>
+<main class="page">
+  <header class="page-header">
+    <div>
+      <h1 class="page-title">Branch Management</h1>
+      <p class="page-subtitle">See how each branch is doing and manage branch managers.</p>
+    </div>
+    <div class="flex gap-8">
+      <button class="btn btn-outline" onclick="openAdminModal()">Create Admin Account</button>
+      <button class="btn btn-teal" onclick="openBranchModal()">+ Add Branch</button>
+    </div>
+  </header>
+
+  <!-- SEPARATE KPI CARDS -->
+  <section class="section">
+    <div class="kpi-grid">
+      <div class="card">
+        <div class="kpi-label">Total Branches</div>
+        <div class="kpi-value" id="branchCount">0</div>
+        <div class="kpi-delta" id="branchStatusSummary">Loading branches…</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Combined Sales</div>
+        <div class="kpi-value" id="combinedSalesKpi">₱0</div>
+        <div class="kpi-delta">Across all active branches</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Branch Managers</div>
+        <div class="kpi-value" id="branchManagersKpi">0</div>
+        <div class="kpi-delta">Active in database</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="section-title">Branch List</div>
+    <div class="branch-grid" id="branchList" data-branch-count="0">
+      <p class="branch-empty" id="branchEmptyState" role="status">No branches are currently listed in the database.</p>
+    </div>
+  </section>
+
+  <!-- REPORTS SECTION -->
+  <section class="section">
+    <div class="section-title">Daily Branch Operation Summary</div>
+    <div class="card">
+      <div class="table-wrap">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Branch</th>
+              <th>Total Sales</th>
+              <th>POS Transactions</th>
+              <th>Deliveries</th>
+              <th>Successful Orders</th>
+              <th>Status</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="branchReportRows">
+            <tr><td colspan="8" class="muted">No branch reports have been submitted yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="card">
+      <div class="card-title">Branch User Accounts</div>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th>Name</th><th>Branch</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead>
+          <tbody id="managerRows">
+            <tr><td colspan="5" class="muted">No branch admin accounts found in the database.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- Add Branch Modal -->
+<div class="modal-overlay" id="branchModal">
+  <div class="modal">
+    <div class="modal-header"><div class="modal-title">Add New Branch</div><button class="modal-close" onclick="closeModal('branchModal')">×</button></div>
+    <div class="modal-body">
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">Branch Name *</label><input class="form-input" id="branchName" placeholder="e.g. Branch C — Uptown"></div>
+        <div class="form-group">
+          <label class="form-label" for="branchCode">Branch Code · fixed</label>
+          <input class="form-input" id="branchCode" readonly aria-describedby="branchCodeHint">
+          <small class="field-hint" id="branchCodeHint">Generated automatically and cannot be changed.</small>
+        </div>
+      </div>
+      <div class="form-group"><label class="form-label">Full Address *</label><input class="form-input" id="branchAddress" placeholder="Street, Barangay, City"></div>
+      <div class="form-group"><label class="form-label" for="branchDescription">Short Description (displayed on Storefront)</label><input class="form-input" id="branchDescription" placeholder="e.g. Main bakery & custom cake studio in Legazpi City"></div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">Contact Number *</label><input class="form-input" id="branchPhone" placeholder="09XX XXX XXXX"></div>
+        <div class="form-group"><label class="form-label">Email Address</label><input class="form-input" id="branchEmail" type="email" placeholder="branch@angelizcakes.com"></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">Operating Hours *</label><input class="form-input" id="branchHours" placeholder="e.g. 8:00 AM – 9:00 PM"></div>
+        <div class="form-group"><label class="form-label">Opened Date *</label><input class="form-input" id="branchDate" type="date"></div>
+      </div>
+      <div class="form-group"><label class="form-label" for="branchMapUrl">Google Maps Link (optional — auto-generated from address if blank)</label><input class="form-input" id="branchMapUrl" type="url" placeholder="https://maps.google.com/?q=..."></div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label" for="branchLatitude">Shipping Origin Latitude</label><input class="form-input" id="branchLatitude" type="number" step="any" placeholder="e.g. 13.139053"></div>
+        <div class="form-group"><label class="form-label" for="branchLongitude">Shipping Origin Longitude</label><input class="form-input" id="branchLongitude" type="number" step="any" placeholder="e.g. 123.742628"></div>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="branchPhoto">Branch Photo (displayed on Storefront)</label>
+        <div id="branchPhotoPreview" class="muted" style="font-size:12px;margin-bottom:6px;">No photo selected</div>
+        <input class="form-input" id="branchPhoto" type="file" accept="image/*" onchange="previewBranchPhoto(event, 'branchPhotoPreview', 'create')">
+      </div>
+      <div class="form-group"><label class="form-label">Initial Status</label><select class="form-select" id="branchStatus"><option>Open</option><option>Closed</option><option>Under Construction</option></select></div>
+      <div class="form-group">
+        <label class="branch-modal-toggle" for="branchCanControlProd">
+          <input type="checkbox" id="branchCanControlProd">
+          <span>
+            <strong>Allow Production Status Control</strong>
+            <small class="field-hint" style="margin-top:2px;">When enabled (Yes), this branch can update production status for its booked cake and package orders. When disabled (No), the branch is view-only.</small>
+          </span>
+        </label>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" onclick="closeModal('branchModal')">Cancel</button>
+      <button class="btn btn-teal" onclick="saveBranch()">Save Branch</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="editBranchModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="editBranchTitle">
+    <div class="modal-header">
+      <div class="modal-title" id="editBranchTitle">Edit Branch</div>
+      <button class="modal-close" type="button" onclick="closeModal('editBranchModal')" aria-label="Close">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label" for="editBranchName">Branch Name *</label>
+          <input class="form-input" id="editBranchName" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="editBranchCode">Branch Code · fixed</label>
+          <input class="form-input" id="editBranchCode" readonly>
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="editBranchAddress">Full Address *</label>
+        <input class="form-input" id="editBranchAddress" required>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="editBranchDescription">Short Description (displayed on Storefront)</label>
+        <input class="form-input" id="editBranchDescription" placeholder="e.g. Main bakery & custom cake studio">
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label" for="editBranchPhone">Contact Number</label>
+          <input class="form-input" id="editBranchPhone">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="editBranchEmail">Email Address</label>
+          <input class="form-input" id="editBranchEmail" type="email">
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label" for="editBranchHours">Operating Hours</label>
+          <input class="form-input" id="editBranchHours">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="editBranchDate">Opened Date</label>
+          <input class="form-input" id="editBranchDate" type="date">
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="editBranchMapUrl">Google Maps Link (optional)</label>
+        <input class="form-input" id="editBranchMapUrl" type="url" placeholder="https://maps.google.com/?q=...">
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label" for="editBranchLatitude">Shipping Origin Latitude</label>
+          <input class="form-input" id="editBranchLatitude" type="number" step="any" placeholder="e.g. 13.139053">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="editBranchLongitude">Shipping Origin Longitude</label>
+          <input class="form-input" id="editBranchLongitude" type="number" step="any" placeholder="e.g. 123.742628">
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="editBranchPhoto">Branch Photo (displayed on Storefront)</label>
+        <div id="editBranchPhotoPreview" class="muted" style="font-size:12px;margin-bottom:6px;">No photo selected</div>
+        <input class="form-input" id="editBranchPhoto" type="file" accept="image/*" onchange="previewBranchPhoto(event, 'editBranchPhotoPreview', 'edit')">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="editBranchStatus">Status</label>
+        <select class="form-select" id="editBranchStatus">
+          <option>Open</option>
+          <option>Closed</option>
+          <option>Under Construction</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="branch-modal-toggle" for="editBranchCanControlProd">
+          <input type="checkbox" id="editBranchCanControlProd">
+          <span>
+            <strong>Allow Production Status Control</strong>
+            <small class="field-hint" style="margin-top:2px;">When enabled (Yes), this branch can update production status for its booked cake and package orders. When disabled (No), the branch is view-only.</small>
+          </span>
+        </label>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" type="button" onclick="closeModal('editBranchModal')">Cancel</button>
+      <button class="btn btn-teal" type="button" onclick="saveBranchEdits()">Save Changes</button>
+    </div>
+  </div>
+</div>
+
+<!-- Create Admin Account Modal -->
+<div class="modal-overlay" id="adminModal">
+  <div class="modal">
+    <div class="modal-header"><div class="modal-title">Create Admin Account</div><button class="modal-close" onclick="closeModal('adminModal')">×</button></div>
+    <div class="modal-body">
+      <div class="note-box">Note: The Main Branch is managed directly. Use this form to create a new admin or manager account.</div>
+      
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">First Name *</label><input class="form-input" id="adminFName" placeholder="First name"></div>
+        <div class="form-group"><label class="form-label">Last Name *</label><input class="form-input" id="adminLName" placeholder="Last name"></div>
+      </div>
+      <div class="form-group"><label class="form-label">Email Address *</label><input class="form-input" id="adminEmail" type="email" placeholder="name@angelizcakes.com"></div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">Contact Number *</label><input class="form-input" id="adminPhone" placeholder="09XX XXX XXXX"></div>
+        <div class="form-group"><label class="form-label">Role *</label><select class="form-select" id="adminRole"><option>Branch Manager</option><option>Super Admin</option></select></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">Assigned Branch *</label><select class="form-select" id="adminBranch"><option>Angeliz Cakes Main Branch</option><option>Yashano Mall Branch</option></select></div>
+        <div class="form-group"><label class="form-label">Account Status *</label><select class="form-select" id="adminStatus"><option>Active</option><option>Inactive</option></select></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">Temporary Password *</label><input class="form-input" id="adminPassword" type="password" placeholder="Min. 12 characters"></div>
+        <div class="form-group"><label class="form-label">Confirm Password *</label><input class="form-input" id="adminConfirmPassword" type="password" placeholder="Re-enter password"></div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" onclick="closeModal('adminModal')">Cancel</button>
+      <button class="btn btn-teal" onclick="saveAdmin()">Create Account</button>
+    </div>
+  </div>
+</div>
+
+<!-- Comprehensive Report View Modal -->
+<div class="modal-overlay" id="reportViewModal">
+  <div class="modal" style="max-width:750px;">
+    <div class="modal-header">
+      <div class="modal-title" id="reportViewTitle">Daily Branch Operation Summary</div>
+      <button class="modal-close" onclick="closeModal('reportViewModal')">×</button>
+    </div>
+    <div class="modal-body" id="reportViewContent">
+      <!-- Content will be dynamically injected here based on branch and date -->
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" onclick="closeModal('reportViewModal')">Close</button>
+      <button class="btn btn-teal" id="markReportReviewedBtn" type="button" onclick="markCurrentReportReviewed()">Mark as Reviewed</button>
+    </div>
+  </div>
+</div>
+
+<script src="../js/branch-management.js"></script>
+</body>
+</html>

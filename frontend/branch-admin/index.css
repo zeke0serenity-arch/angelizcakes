@@ -1,0 +1,112 @@
+@import url("../owner-admin/index.css");
+
+#ownerAdminViewMount .page-main {
+  min-width: 0;
+}
+
+#ownerAdminViewMount .page-sub {
+  max-width: 620px;
+  margin: 5px 0 0;
+  color: #8a7780;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+#ownerAdminViewMount [data-admin-view="support-center"] .page-title {
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+}
+
+.ac-link.ac-logout {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: #b91c1c;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.ac-link.ac-logout:hover {
+  background: linear-gradient(135deg, #fee2e2, #fce4ea);
+  color: #b91c1c;
+}
+
+/* Branch Admin Sidebar Logout alignment */
+.ac-link.ac-logout {
+  width: 100%;
+  border: none;
+  background: transparent;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* ============================================================
+   BRANCH ADMIN SKELETON LOADING
+   ============================================================ */
+@keyframes ba-shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+.ba-skel {
+  background: linear-gradient(90deg, #f5e2e8 25%, #fff5f8 50%, #f5e2e8 75%);
+  background-size: 200% 100%;
+  animation: ba-shimmer 1.45s ease-in-out infinite;
+  border-radius: 8px;
+}
+
+.ba-skeleton-page {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 32px;
+  display: grid;
+  gap: 22px;
+}
+
+.ba-skeleton-head {
+  display: grid;
+  gap: 8px;
+}
+
+.ba-skeleton-kpis {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.ba-skeleton-card {
+  display: grid;
+  gap: 12px;
+  padding: 20px;
+  border: 1px solid #f5d5de;
+  border-radius: 18px;
+  background: #ffffff;
+  box-shadow: 0 4px 18px rgba(212, 122, 151, 0.05);
+}
+
+.ba-skeleton-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 0;
+  border-top: 1px solid #fdf0f3;
+}
+
+@media (max-width: 768px) {
+  .ba-skeleton-page {
+    padding: 20px 16px;
+  }
+  .ba-skeleton-kpis {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ba-skel {
+    animation: none;
+  }
+}

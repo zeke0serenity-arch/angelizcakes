@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Explore handcrafted celebration cakes, pastries, cafe favorites, and catering from Angeliz Cakes.">
+  <title>Angeliz Cakes | Handcrafted Celebration Cakes</title>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Cinzel:wght@600;700;800&family=Great+Vibes&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
+  <link rel="stylesheet" href="index.css">
+</head>
+<body class="storefront-page">
+  <header class="navbar">
+    <a class="nav-brand" href="#home" aria-label="Angeliz Cakes home">
+      <img src="../assets/brand-logo.jpg" alt="Angeliz Cakes Logo" class="brand-logo-img">
+      <span class="brand-text">
+        <span class="brand-title">ANGELIZ</span>
+        <span class="brand-subtitle">CAKES</span>
+      </span>
+    </a>
+
+    <nav class="nav-menu" id="navMenu" aria-label="Primary navigation">
+      <a href="#home" class="nav-link active">Home</a>
+      <a href="#menu" class="nav-link">Menu</a>
+      <a href="#customize" class="nav-link">Customize</a>
+      <a href="#services" class="nav-link">Services</a>
+      <a href="#gallery" class="nav-link">Gallery</a>
+      <a href="#locations" class="nav-link">Locations</a>
+      <a href="#about" class="nav-link">About</a>
+      <a href="#contact" class="nav-link">Contact</a>
+    </nav>
+
+    <div class="nav-actions">
+      <div class="nav-search-box" id="navSearchBox">
+        <button class="nav-search-toggle" id="navSearchToggle" type="button" aria-label="Open search" aria-controls="headerSearch" aria-expanded="false">
+          <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+        </button>
+        <input id="headerSearch" type="search" placeholder="Search treats..." aria-label="Search treats">
+        <div class="search-results" id="searchResults" role="list" aria-label="Matching treats" hidden></div>
+      </div>
+      <button class="nav-icon-btn" id="navFavIcon" type="button" aria-label="Open Favorites" aria-controls="favOverlay" aria-expanded="false">
+        <i class="fa-regular fa-heart" aria-hidden="true"></i>
+        <span class="badge" id="favCount">0</span>
+      </button>
+      <button class="nav-icon-btn profile-nav-btn" id="profileIcon" type="button" aria-label="Open customer profile" aria-controls="storefrontBodyMount" aria-expanded="false">
+        <i class="fa-regular fa-user" aria-hidden="true"></i>
+      </button>
+    </div>
+
+    <button class="nav-toggle" id="navToggle" type="button" aria-label="Open navigation menu" aria-controls="navMenu" aria-expanded="false">
+      <i class="fa-solid fa-bars" aria-hidden="true"></i>
+    </button>
+  </header>
+
+  <div class="storefront-connection-banner" id="storefrontConnectionBanner" role="alert" hidden>
+    <span id="storefrontConnectionText">Couldn't load data. Please check your internet connection and try again.</span>
+    <button type="button" class="storefront-retry-btn" id="storefrontRetryBtn">Try Again</button>
+  </div>
+
+  <div id="storefrontBodyMount" aria-busy="true">
+    <div class="sf-skeleton-page" aria-hidden="true">
+      <div class="sf-skeleton-hero">
+        <div class="sf-skeleton-hero-copy">
+          <div class="sf-skel sf-skel-pill" style="width:140px;height:22px;"></div>
+          <div class="sf-skel sf-skel-line" style="width:82%;height:42px;"></div>
+          <div class="sf-skel sf-skel-line" style="width:65%;height:42px;"></div>
+          <div class="sf-skel sf-skel-line" style="width:90%;height:16px;margin-top:8px;"></div>
+          <div class="sf-skel sf-skel-line" style="width:72%;height:16px;"></div>
+          <div class="sf-skeleton-actions">
+            <div class="sf-skel sf-skel-pill" style="width:150px;height:44px;"></div>
+            <div class="sf-skel sf-skel-pill" style="width:140px;height:44px;"></div>
+          </div>
+        </div>
+        <div class="sf-skel sf-skeleton-hero-media"></div>
+      </div>
+      <div class="sf-skeleton-section">
+        <div class="sf-skel sf-skel-line" style="width:220px;height:28px;margin:0 auto 22px;"></div>
+        <div class="sf-skeleton-grid">
+          <div class="sf-skeleton-card"><div class="sf-skel sf-skeleton-card-img"></div><div class="sf-skel sf-skel-line" style="width:72%;height:18px;"></div><div class="sf-skel sf-skel-line" style="width:92%;height:13px;"></div><div class="sf-skel sf-skel-line" style="width:45%;height:16px;"></div></div>
+          <div class="sf-skeleton-card"><div class="sf-skel sf-skeleton-card-img"></div><div class="sf-skel sf-skel-line" style="width:68%;height:18px;"></div><div class="sf-skel sf-skel-line" style="width:88%;height:13px;"></div><div class="sf-skel sf-skel-line" style="width:42%;height:16px;"></div></div>
+          <div class="sf-skeleton-card"><div class="sf-skel sf-skeleton-card-img"></div><div class="sf-skel sf-skel-line" style="width:76%;height:18px;"></div><div class="sf-skel sf-skel-line" style="width:85%;height:13px;"></div><div class="sf-skel sf-skel-line" style="width:48%;height:16px;"></div></div>
+          <div class="sf-skeleton-card"><div class="sf-skel sf-skeleton-card-img"></div><div class="sf-skel sf-skel-line" style="width:64%;height:18px;"></div><div class="sf-skel sf-skel-line" style="width:90%;height:13px;"></div><div class="sf-skel sf-skel-line" style="width:40%;height:16px;"></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <footer class="footer">
+    <div class="footer-container">
+      <div class="footer-col brand-col">
+        <div class="nav-brand white">
+          <img src="../assets/brand-logo.jpg" alt="Angeliz Cakes Logo" class="brand-logo-img">
+          <div class="brand-text">
+            <span class="brand-title">ANGELIZ</span>
+            <span class="brand-subtitle">CAKES</span>
+          </div>
+        </div>
+        <p class="footer-tagline">Handcrafted cakes and sweets for every celebration in Albay.</p>
+      </div>
+      <div class="footer-col">
+        <h4 class="footer-heading">EXPLORE</h4>
+        <ul class="footer-links">
+          <li><a href="#home">Home</a></li>
+          <li><a href="#menu">Menu</a></li>
+          <li><a href="#customize">Customize Cake</a></li>
+          <li><a href="#contact">Contact Us</a></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h4 class="footer-heading">VISIT &amp; CONTACT</h4>
+        <ul class="contact-list">
+          <li>Loading address…</li>
+          <li>Loading hours…</li>
+          <li>Loading contact number…</li>
+          <li>Loading email…</li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h4 class="footer-heading">WE ACCEPT</h4>
+        <div class="payment-badges-grid" aria-label="Available payment methods">
+          <span class="payment-badge"><img src="../assets/payment-gcash.svg" alt=""><span>GCash</span></span>
+          <span class="payment-badge"><img src="../assets/payment-maya.svg" alt=""><span>Maya</span></span>
+          <span class="payment-badge"><img src="../assets/payment-qrph.svg" alt=""><span>QRPh</span></span>
+          <span class="payment-badge"><img src="../assets/payment-tonik.png" alt=""><span>Tonik</span></span>
+          <span class="payment-badge"><img src="../assets/payment-bpi.svg" alt=""><span>BPI</span></span>
+          <span class="payment-badge"><img src="../assets/payment-gotyme.svg" alt=""><span>GoTyme</span></span>
+          <span class="payment-badge"><img src="../assets/payment-maribank.png" alt=""><span>MariBank</span></span>
+        </div>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <p>© 2026 Angeliz Cakes. All Rights Reserved | Sweetness made simple.</p>
+      <div class="footer-legal-links">
+        <a href="../shared/legal/privacy-policy.html" target="_blank" rel="noopener">Privacy Policy</a>
+        <span aria-hidden="true">·</span>
+        <a href="../shared/legal/terms-and-conditions.html" target="_blank" rel="noopener">Terms &amp; Conditions</a>
+      </div>
+    </div>
+  </footer>
+
+  <div class="panel-overlay" id="favOverlay" aria-hidden="true">
+    <aside class="side-panel" role="dialog" aria-modal="true" aria-labelledby="favoritesTitle">
+      <div class="panel-heading">
+        <div>
+          <p class="panel-eyebrow">Saved for later</p>
+          <h2 id="favoritesTitle">Your Favorites</h2>
+        </div>
+        <button class="panel-close" type="button" data-close-panel aria-label="Close favorites">
+          <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+        </button>
+      </div>
+      <div class="favorites-list" id="favItemsList" aria-live="polite"></div>
+      <a class="panel-action" href="#menu">Browse the menu</a>
+    </aside>
+  </div>
+
+  <div class="auth-modal-overlay" id="customerAuthOverlay" aria-hidden="true">
+    <section class="auth-modal-card" role="dialog" aria-modal="true" aria-labelledby="customerAuthTitle">
+      <button class="auth-modal-close" type="button" id="closeCustomerAuthBtn" aria-label="Close sign in dialog">
+        <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+      </button>
+      <div class="auth-modal-header">
+        <p class="panel-eyebrow">Angeliz Cakes</p>
+        <h2 id="customerAuthTitle">Sign In</h2>
+      </div>
+
+      <p class="auth-status-msg" id="customerAuthStatus" role="status" aria-live="polite"></p>
+
+      <form id="customerLoginForm" class="auth-form">
+        <label class="auth-field">
+          <span>Email Address</span>
+          <input type="email" name="email" autocomplete="email" required placeholder="you@example.com">
+        </label>
+        <label class="auth-field">
+          <span>Password</span>
+          <input type="password" name="password" autocomplete="current-password" required placeholder="Enter your password">
+        </label>
+        <button type="submit" class="auth-submit-btn">Sign In</button>
+        <button type="button" class="auth-switch-link" id="openModalResetPasswordBtn" style="background:none;border:0;cursor:pointer;padding:4px 0;text-align:right;width:100%;">Forgot password?</button>
+      </form>
+
+      <form id="customerResetForm" class="auth-form" hidden>
+        <label class="auth-field">
+          <span>Account Email</span>
+          <input type="email" name="resetEmail" autocomplete="email" required placeholder="you@example.com">
+        </label>
+        <div data-modal-reset-confirm hidden>
+          <label class="auth-field">
+            <span>6-Digit Reset Code</span>
+            <input type="text" name="resetCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="Enter 6-digit code" disabled>
+          </label>
+          <label class="auth-field">
+            <span>New Password (min. 12 characters)</span>
+            <input type="password" name="newPassword" minlength="12" autocomplete="new-password" placeholder="At least 12 characters" disabled>
+          </label>
+          <label class="auth-field">
+            <span>Confirm New Password</span>
+            <input type="password" name="confirmPassword" minlength="12" autocomplete="new-password" placeholder="Re-enter new password" disabled>
+          </label>
+        </div>
+        <button type="submit" class="auth-submit-btn" id="customerResetSubmitBtn">Send Reset Code</button>
+        <button type="button" class="auth-switch-link" id="backToModalLoginBtn" style="background:none;border:0;cursor:pointer;padding:4px 0;width:100%;">Back to Sign In</button>
+      </form>
+
+      <div class="auth-divider"><span>or</span></div>
+
+      <a class="auth-google-btn" href="/login/google">
+        <i class="fa-brands fa-google" aria-hidden="true"></i>
+        <span>Continue with Google</span>
+      </a>
+
+      <p class="auth-legal-note">
+        By continuing, you agree to our
+        <a href="../shared/legal/terms-and-conditions.html" target="_blank" rel="noopener">Terms</a>
+        &amp;
+        <a href="../shared/legal/privacy-policy.html" target="_blank" rel="noopener">Privacy Policy</a>.
+      </p>
+
+      <p class="auth-switch-link">
+        Don't have an account? <a href="html/register.html">Create Account</a>
+      </p>
+    </section>
+  </div>
+  <script src="js/storefront-api.js"></script>
+  <script src="storefront-ajax.js"></script>
+</body>
+</html>

@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Order &amp; Booking Management · Angeliz Cakes</title>
+<link rel="stylesheet" href="../css/order-management.css">
+</head>
+<body>
+<main class="page">
+  <header class="page-header">
+    <div>
+      <h1 class="page-title">Order &amp; Booking Management</h1>
+      <p class="page-subtitle">Monitor all orders, walk-in transactions, and customized cakes across branches.</p>
+    </div>
+  </header>
+
+  <!-- SEPARATE KPI CARDS INLINE -->
+  <section class="section">
+    <div class="kpi-grid">
+      <div class="card">
+        <div class="kpi-label">Orders In Progress</div>
+        <div class="kpi-value" id="kpiOrdersInProgress">0</div>
+        <div class="kpi-delta up">Currently in production</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Ready for Pickup / Delivery</div>
+        <div class="kpi-value" id="kpiOrdersReady">0</div>
+        <div class="kpi-delta up">Awaiting handover</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Completed Today</div>
+        <div class="kpi-value" id="kpiOrdersCompleted">0</div>
+        <div class="kpi-delta up">Across branches</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="card">
+      <div class="card-title">Booked Cake Orders <span class="sub">Preset &amp; custom cake bookings — confirm price to unlock customer Pay Now</span></div>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th>Order #</th><th>Customer</th><th>Branch</th><th>Type</th><th>Amount</th><th>Payment</th><th>Production Status</th><th>Action</th></tr></thead>
+          <tbody id="websiteOrderRows"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="card">
+      <div class="card-title">Booked Package Orders <span class="sub">Grazing tables, pastry buffets, party packages &amp; food bundles — confirm price to unlock customer Pay Now</span></div>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th>Booking #</th><th>Customer</th><th>Branch</th><th>Package / Event</th><th>Requested For</th><th>Amount</th><th>Payment</th><th>Booking Status</th><th>Action</th></tr></thead>
+          <tbody id="ownerBookingRows"><tr><td colspan="9">No booked package orders have been submitted.</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <!-- WALK-IN ORDERS (POS) -->
+    <div class="card">
+      <div class="card-title">Walk-in Orders (POS) <span class="sub">From branch POS transactions</span></div>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th>Order / Ref</th><th>Customer</th><th>Branch</th><th>Amount</th><th>Status</th></tr></thead>
+          <tbody id="posOrderRows">
+            <tr><td colspan="5" class="muted">Loading POS orders from database…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div class="modal-overlay" id="websiteOrderModal">
+  <section class="modal order-details-modal" role="dialog" aria-modal="true" aria-labelledby="websiteOrderTitle" aria-describedby="websiteOrderSubtitle">
+    <div class="modal-header">
+      <div>
+        <h2 class="modal-title" id="websiteOrderTitle">Website Order</h2>
+        <div class="order-modal-subtitle" id="websiteOrderSubtitle"></div>
+      </div>
+      <div class="production-status-updater">
+        <div id="orderStatusUpdater">
+          <label for="websiteOrderProductionStatus">Production status</label>
+          <div class="production-status-controls">
+            <select id="websiteOrderProductionStatus"></select>
+            <button class="btn btn-status-update btn-sm" id="updateWebsiteOrderStatus" type="button">Update</button>
+          </div>
+          <label for="orderQuotePrice" style="margin-top:8px;display:block;">Confirm Price (unlocks customer Pay Now)</label>
+          <div class="production-status-controls">
+            <input id="orderQuotePrice" type="number" min="1" step="0.01" placeholder="e.g. 2500" style="width:140px;padding:6px 8px;border:1px solid #e4c5d0;border-radius:8px;">
+            <button class="btn btn-teal btn-sm" id="sendOrderQuoteBtn" type="button">Confirm &amp; Send Price</button>
+          </div>
+          <p class="production-status-feedback" id="websiteOrderStatusFeedback" role="status" aria-live="polite"></p>
+        </div>
+        <div class="booking-status-updater" id="bookingStatusUpdater" hidden>
+          <label for="bookingStatusSelect">Booking status</label>
+          <div class="production-status-controls">
+            <select id="bookingStatusSelect"></select>
+            <button class="btn btn-status-update btn-sm" id="updateBookingStatus" type="button">Update</button>
+          </div>
+          <label for="bookingQuotePrice" style="margin-top:8px;display:block;">Confirm Price (unlocks customer Pay Now)</label>
+          <div class="production-status-controls">
+            <input id="bookingQuotePrice" type="number" min="1" step="0.01" placeholder="e.g. 12500" style="width:140px;padding:6px 8px;border:1px solid #e4c5d0;border-radius:8px;">
+            <button class="btn btn-teal btn-sm" id="sendBookingQuoteBtn" type="button">Confirm &amp; Send Price</button>
+          </div>
+          <p class="production-status-feedback" id="bookingStatusFeedback" role="status" aria-live="polite"></p>
+        </div>
+      </div>
+    </div>
+    <div class="modal-body">
+      <div class="storefront-order-sections" id="websiteOrderDetails"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" type="button" data-close-website-order>Close</button>
+    </div>
+  </section>
+</div>
+
+<script src="../js/order-management.js"></script>
+</body>
+</html>
