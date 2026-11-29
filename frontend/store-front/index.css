@@ -2555,23 +2555,24 @@ a {
 }
 
 .home-theme-content .why-choose-us-banner-box {
-  background: var(--store-ink);
-  border-color: var(--store-rose);
-  box-shadow: 0 8px 30px rgba(58, 40, 48, 0.16);
+  background: #ffffff;
+  border-color: #f5d5de;
+  box-shadow: 0 4px 20px rgba(212, 122, 151, 0.08);
 }
 
-.home-theme-content .why-choose-us-banner-box .trust-text h4 {
-  color: var(--white) !important;
+.home-theme-content .why-choose-us-banner-box .trust-text h4,
+.home-theme-content .why-choose-us-banner-box .trust-text h2 {
+  color: #3a2830 !important;
 }
 
 .home-theme-content .why-choose-us-banner-box .trust-text p {
-  color: var(--store-blush-deep);
+  color: #6b5058 !important;
 }
 
 .home-theme-content .why-choose-us-banner-box .trust-icon {
-  background: rgba(197, 111, 145, 0.18);
-  border-color: rgba(245, 213, 222, 0.45);
-  color: var(--store-blush-deep);
+  background: #fdf0f3;
+  border-color: #f5d5de;
+  color: #9a4560;
 }
 
 .home-theme-content #awards .badge-title-main {
@@ -6864,6 +6865,49 @@ body.storefront-page .ah-fav {
     font-size: 0.68rem;
   }
 }
+
+/* ============================================================
+   CONTRAST FIXES ON LIGHT ADMIN CARDS & BANNERS
+   ============================================================ */
+body.storefront-page .home-theme-content .why-choose-us-banner-box .trust-text h4,
+body.storefront-page .home-theme-content .why-choose-us-banner-box .trust-text h2 {
+  color: #3a2830 !important;
+}
+
+body.storefront-page .home-theme-content .why-choose-us-banner-box .trust-text p {
+  color: #6b5058 !important;
+}
+
+body.storefront-page .home-theme-content .why-choose-us-banner-box .trust-icon {
+  background: #fdf0f3 !important;
+  border: 1px solid #f5d5de !important;
+  color: #9a4560 !important;
+}
+
+body.storefront-page .home-theme-content .angeliz-menu-final .card-title {
+  color: #3a2830 !important;
+}
+
+body.storefront-page .home-theme-content .angeliz-menu-final .card-desc {
+  color: #6b5058 !important;
+}
+
+body.storefront-page .home-theme-content .ah-social-label {
+  color: #9a4560 !important;
+}
+
+body.storefront-page .home-theme-content .wireframe-tag,
+body.storefront-page .home-theme-content .steps-main-label,
+body.storefront-page .home-theme-content .cz-swipe,
+body.storefront-page .home-theme-content .custom-wireframe-container .mod-step-num {
+  color: #0f766e !important;
+}
+
+body.storefront-page .home-theme-content #awards .badge-title-main,
+body.storefront-page .ba-label {
+  color: #ffffff !important;
+}
+
 
 
 
