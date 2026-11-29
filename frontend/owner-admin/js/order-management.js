@@ -27,9 +27,10 @@
   const rows = document.getElementById("websiteOrderRows");
   const bookingRows = document.getElementById("ownerBookingRows");
   const posOrderRows = document.getElementById("posOrderRows");
-  const kpiInProgress = document.getElementById("kpiOrdersInProgress");
-  const kpiReady = document.getElementById("kpiOrdersReady");
-  const kpiCompleted = document.getElementById("kpiOrdersCompleted");
+  const kpiPendingPackageOrders = document.getElementById("kpiPendingPackageOrders");
+  const kpiCakeOrders = document.getElementById("kpiCakeOrders");
+  const kpiCompletedCakeOrders = document.getElementById("kpiCompletedCakeOrders");
+  const kpiPackageOrders = document.getElementById("kpiPackageOrders");
   const orderStatusUpdater = document.getElementById("orderStatusUpdater");
   const bookingStatusUpdater = document.getElementById("bookingStatusUpdater");
   const bookingStatusSelect = document.getElementById("bookingStatusSelect");
@@ -775,29 +776,45 @@
     }));
   }
 
+  function updateOrderAndBookingKpis() {
+    const cakeOrdersList = backendOrders.filter(
+      o => String(o.channel || '').toLowerCase() !== 'pos' && String(o.orderType || '').toLowerCase() !== 'pos'
+    );
+    const completedCakeCount = cakeOrdersList.filter(o => {
+      const st = String(o.status || '').trim().toLowerCase();
+      const prodSt = String(o.productionStatus || '').trim().toLowerCase();
+      return st === 'completed' || prodSt === 'completed';
+    }).length;
+    const pendingPackageCount = backendBookings.filter(b => {
+      const st = String(b.status || '').trim().toLowerCase();
+      const bSt = String(b.bookingStatus || '').trim().toLowerCase();
+      return !['completed', 'cancelled'].includes(st) && !['completed', 'cancelled'].includes(bSt);
+    }).length;
+    if (kpiPendingPackageOrders) kpiPendingPackageOrders.textContent = String(pendingPackageCount);
+    if (kpiCakeOrders) kpiCakeOrders.textContent = String(cakeOrdersList.length);
+    if (kpiCompletedCakeOrders) kpiCompletedCakeOrders.textContent = String(completedCakeCount);
+    if (kpiPackageOrders) kpiPackageOrders.textContent = String(backendBookings.length);
+  }
+
   async function loadFromBackend() {
     try {
       const response = await fetch("/api/v1/admin/orders-and-bookings", { credentials: "include" });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      if (!response.ok) throw new Error('Could not load orders and bookings.');
       const payload = await response.json();
       usingBackendData = true;
       backendOrders = Array.isArray(payload.orders) ? payload.orders : [];
       backendBookings = Array.isArray(payload.bookings) ? payload.bookings : [];
-      if (payload.kpis) {
-        if (kpiInProgress) kpiInProgress.textContent = String(payload.kpis.ordersInProgress ?? 0);
-        if (kpiReady) kpiReady.textContent = String(payload.kpis.readyForHandover ?? 0);
-        if (kpiCompleted) kpiCompleted.textContent = String(payload.kpis.completedToday ?? 0);
-      }
+      updateOrderAndBookingKpis();
       renderBackendTables();
     } catch (error) {
       usingBackendData = false;
-      const errText = String(error.message || 'Could not reach database.').replace(/[<>&]/g, '');
-      rows.innerHTML = `<tr><td colspan="8" role="alert" style="color:#a61d24;text-align:center;padding:18px;">Error loading orders from database: ${errText}</td></tr>`;
+      const errText = String(error.message || 'Could not load records.').replace(/[<>&]/g, '');
+      rows.innerHTML = `<tr><td colspan="8" role="alert" style="color:#a61d24;text-align:center;padding:18px;">Error loading orders: ${errText}</td></tr>`;
       if (bookingRows) {
-        bookingRows.innerHTML = `<tr><td colspan="9" role="alert" style="color:#a61d24;text-align:center;padding:18px;">Error loading bookings from database: ${errText}</td></tr>`;
+        bookingRows.innerHTML = `<tr><td colspan="9" role="alert" style="color:#a61d24;text-align:center;padding:18px;">Error loading bookings: ${errText}</td></tr>`;
       }
       if (posOrderRows) {
-        posOrderRows.innerHTML = `<tr><td colspan="5" role="alert" style="color:#a61d24;text-align:center;padding:18px;">Error loading POS orders from database: ${errText}</td></tr>`;
+        posOrderRows.innerHTML = `<tr><td colspan="5" role="alert" style="color:#a61d24;text-align:center;padding:18px;">Error loading POS orders: ${errText}</td></tr>`;
       }
     }
   }

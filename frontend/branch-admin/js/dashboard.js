@@ -142,7 +142,7 @@
       const kpiPkg = document.getElementById('kpiPackages');
       const kpiPkgFoot = document.getElementById('kpiPackagesFoot');
       if (kpiPkg) kpiPkg.innerHTML = `${bookings.length} <span class="unit">combined</span>`;
-      if (kpiPkgFoot) kpiPkgFoot.textContent = `${bookings.length} branch package booking${bookings.length === 1 ? '' : 's'} in database`;
+      if (kpiPkgFoot) kpiPkgFoot.textContent = `${bookings.length} branch package booking${bookings.length === 1 ? '' : 's'} recorded`;
 
       // Reset comparison buckets
       salesData.weekly.rows.forEach(r => { r.cur = 0; r.prev = 0; });
@@ -295,7 +295,7 @@
       renderCompare(activeRange);
       renderFeedback(reviews);
     } catch (err) {
-      const msg = esc(err.message || 'Database connection failed');
+      const msg = esc(err.message || 'Connection failed');
       if (compareEl) compareEl.innerHTML = `<div role="alert" style="color:#a61d24;padding:12px;">Error loading branch dashboard: ${msg}</div>`;
     }
   }

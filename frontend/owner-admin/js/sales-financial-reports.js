@@ -19,10 +19,10 @@
 
   // KPI data per period (populated from PostgreSQL)
   const kpiData = {
-    today:   { overall:'₱0', overallDelta:'From today\'s DB orders', cakes:'₱0', cakesDelta:'Custom cake orders', packages:'₱0', packagesDelta:'Package bookings', posSales:'₱0', posSalesDelta:'Walk-in POS sales' },
-    weekly:  { overall:'₱0', overallDelta:'Last 7 days in DB', cakes:'₱0', cakesDelta:'Custom cake orders', packages:'₱0', packagesDelta:'Package bookings', posSales:'₱0', posSalesDelta:'Walk-in POS sales' },
-    monthly: { overall:'₱0', overallDelta:'Current month in DB', cakes:'₱0', cakesDelta:'Custom cake orders', packages:'₱0', packagesDelta:'Package bookings', posSales:'₱0', posSalesDelta:'Walk-in POS sales' },
-    yearly:  { overall:'₱0', overallDelta:'Current year in DB', cakes:'₱0', cakesDelta:'Custom cake orders', packages:'₱0', packagesDelta:'Package bookings', posSales:'₱0', posSalesDelta:'Walk-in POS sales' }
+    today:   { overall:'₱0', overallDelta:'From today\'s orders', cakes:'₱0', cakesDelta:'Custom cake orders', packages:'₱0', packagesDelta:'Package bookings', posSales:'₱0', posSalesDelta:'Walk-in POS sales' },
+    weekly:  { overall:'₱0', overallDelta:'Last 7 days', cakes:'₱0', cakesDelta:'Custom cake orders', packages:'₱0', packagesDelta:'Package bookings', posSales:'₱0', posSalesDelta:'Walk-in POS sales' },
+    monthly: { overall:'₱0', overallDelta:'Current month', cakes:'₱0', cakesDelta:'Custom cake orders', packages:'₱0', packagesDelta:'Package bookings', posSales:'₱0', posSalesDelta:'Walk-in POS sales' },
+    yearly:  { overall:'₱0', overallDelta:'Current year', cakes:'₱0', cakesDelta:'Custom cake orders', packages:'₱0', packagesDelta:'Package bookings', posSales:'₱0', posSalesDelta:'Walk-in POS sales' }
   };
 
   // ---------- STATE ----------
@@ -218,7 +218,7 @@
       if (topTableBody) {
         const topList = [...itemStats.values()].sort((a, b) => b.sales - a.sales).slice(0, 10);
         if (!topList.length) {
-          topTableBody.innerHTML = '<tr><td colspan="6" class="muted">No completed sales recorded in the database yet.</td></tr>';
+          topTableBody.innerHTML = '<tr><td colspan="6" class="muted">No completed sales recorded yet.</td></tr>';
         } else {
           topTableBody.replaceChildren(...topList.map((rowItem, idx) => {
             const tr = document.createElement('tr');
@@ -235,7 +235,7 @@
       setPeriod(reportPeriod);
     } catch (err) {
       if (topTableBody) {
-        topTableBody.innerHTML = `<tr><td colspan="6" role="alert" style="color:#a61d24;">Error loading sales report from database: ${String(err.message || 'Connection failed').replace(/[<>&]/g, '')}</td></tr>`;
+        topTableBody.innerHTML = `<tr><td colspan="6" role="alert" style="color:#a61d24;">Error loading sales report: ${String(err.message || 'Connection failed').replace(/[<>&]/g, '')}</td></tr>`;
       }
     }
   }

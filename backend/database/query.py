@@ -7277,6 +7277,9 @@ def mark_customer_order_received(order_id: int):
         prod_status = str(order.productionStatus or "").strip().lower()
         if order_status == "completed" or prod_status == "completed":
             return order
+        pay_status = str(order.paymentStatus or "").strip().lower()
+        if pay_status not in {"paid", "completed"}:
+            raise ValueError("Please complete payment before marking this order as received")
         if order_status != "ready" and prod_status != "ready":
             raise ValueError("Only ready orders can be marked as received")
         return await client.order.update(
@@ -7327,6 +7330,9 @@ def mark_customer_booking_received(booking_id: str):
         bs = str(booking.bookingStatus or "").strip().lower()
         if st == "completed" or bs == "completed":
             return booking
+        pay_status = str(booking.paymentStatus or "").strip().lower()
+        if pay_status not in {"paid", "completed"}:
+            raise ValueError("Please complete payment before marking this booking as received")
         if st != "ready" and bs != "ready":
             raise ValueError("Only ready bookings can be marked as received")
         return await client.cateringbooking.update(

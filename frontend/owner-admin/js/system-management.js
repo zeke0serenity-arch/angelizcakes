@@ -113,7 +113,7 @@
         currentSettings = { ...currentSettings, ...(res.settings || next) };
         applySettingsToDom();
         window.ownerAdminApi.applySystemSettings?.(currentSettings);
-        showToast('System settings saved to database');
+        showToast('System settings saved');
         return true;
       } catch (err) {
         alert(err.message || 'Could not save system settings.');
@@ -156,7 +156,7 @@
         currentSettings = { ...currentSettings, ...(res.settings || { mfaRoles: selectedRoles, sessionTimeoutMinutes: timeoutMinutes }) };
         applySettingsToDom();
         window.ownerAdminApi.applySystemSettings?.(currentSettings);
-        showToast('Security settings saved to database');
+        showToast('Security settings saved');
         return true;
       } catch (err) {
         alert(err.message || 'Could not save security settings.');
@@ -361,7 +361,7 @@
         $('sec-sessions').textContent = `${trustedDevices.length} device${trustedDevices.length === 1 ? '' : 's'}`;
       }
     } catch (err) {
-      showToast(err.message || 'Could not load system settings from database.');
+      showToast(err.message || 'Could not load system settings.');
     }
 
     // 3. Load all Branch Admin accounts with real email, branch, and status
@@ -468,7 +468,7 @@
         const res = await window.ownerAdminApi.getAuditLogs();
         const logs = Array.isArray(res.items) ? res.items : [];
         if (!logs.length) {
-          auditList.innerHTML = '<div class="log-row"><span class="muted">No activity logs recorded in the database yet.</span></div>';
+          auditList.innerHTML = '<div class="log-row"><span class="muted">No activity logs recorded yet.</span></div>';
         } else {
           auditList.replaceChildren(...logs.slice(0, 25).map(log => {
             const row = document.createElement('div');
@@ -487,7 +487,7 @@
           }));
         }
       } catch (err) {
-        auditList.innerHTML = `<div class="log-row"><span role="alert" style="color:#a61d24;">Error loading activity logs from database: ${esc(err.message || 'Connection failed')}</span></div>`;
+        auditList.innerHTML = `<div class="log-row"><span role="alert" style="color:#a61d24;">Error loading activity logs: ${esc(err.message || 'Connection failed')}</span></div>`;
       }
     }
   }

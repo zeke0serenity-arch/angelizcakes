@@ -348,9 +348,9 @@ async function checkoutOrder() {
     renderCart();
     renderProducts();
     updateKPIs();
-    showToast(`Transaction ${txn.id} recorded in database!`, 'success');
+    showToast(`Transaction ${txn.id} recorded!`, 'success');
   } catch (error) {
-    showToast(`POS sale failed: ${error.message || 'Could not reach database.'}`, 'error');
+    showToast(`POS sale failed: ${error.message || 'Please try again.'}`, 'error');
   } finally {
     isCheckingOut = false;
     if (chargeBtn) chargeBtn.disabled = cart.length === 0;
@@ -414,7 +414,7 @@ function initializePosTerminal() {
       const payload = window.branchAdminApi?.getPosProducts
         ? await window.branchAdminApi.getPosProducts()
         : await fetch('/api/v1/admin/branch-inventory/products', { credentials: 'include' }).then(async r => {
-            if (!r.ok) throw new Error(`Could not load POS products from database (HTTP ${r.status}).`);
+            if (!r.ok) throw new Error(`Could not load POS products.`);
             return r.json();
           });
       const apiItems = Array.isArray(payload.items) ? payload.items : [];
@@ -446,14 +446,14 @@ function initializePosTerminal() {
       });
       renderProducts();
       if (!products.length && grid) {
-        grid.innerHTML = '<div class="cart-empty" style="grid-column:1/-1;padding:32px;text-align:center;"><h4>No POS products in database</h4><p>Add active POS-enabled products from Owner Admin.</p></div>';
+        grid.innerHTML = '<div class="cart-empty" style="grid-column:1/-1;padding:32px;text-align:center;"><h4>No POS products available</h4><p>Add active POS-enabled products from Owner Admin.</p></div>';
       }
     } catch (err) {
       products.length = 0;
       if (grid) {
-        grid.innerHTML = `<div class="cart-empty" role="alert" style="grid-column:1/-1;padding:32px;text-align:center;color:#a61d24;"><h4>Database Connection Error</h4><p>${String(err.message || 'Could not load POS products from the database.').replace(/[<>&]/g, '')}</p></div>`;
+        grid.innerHTML = `<div class="cart-empty" role="alert" style="grid-column:1/-1;padding:32px;text-align:center;color:#a61d24;"><h4>Connection Error</h4><p>${String(err.message || 'Could not load POS products.').replace(/[<>&]/g, '')}</p></div>`;
       }
-      showToast(err.message || 'Could not load POS products from database.', 'error');
+      showToast(err.message || 'Could not load POS products.', 'error');
     }
   }
 

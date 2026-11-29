@@ -128,11 +128,11 @@
     const tbody = $('#historyBody');
     if (!tbody) return;
     if (errorMsg) {
-      tbody.innerHTML = '<tr><td colspan="6" role="alert" style="color:#a61d24;text-align:center;padding:16px;">Error loading shift history from database: ' + esc(errorMsg) + '</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="6" role="alert" style="color:#a61d24;text-align:center;padding:16px;">Error loading shift history: ' + esc(errorMsg) + '</td></tr>';
       return;
     }
     if (!historyData.length) {
-      tbody.innerHTML = '<tr><td colspan="6" class="table-empty" style="text-align:center;padding:16px;">No shift records in the database yet.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="6" class="table-empty" style="text-align:center;padding:16px;">No shift records yet.</td></tr>';
       return;
     }
     tbody.innerHTML = historyData.map(h => (
@@ -352,7 +352,7 @@
     const selectedOpt = incomingSel?.options?.[incomingSel.selectedIndex];
     const staffId = String(selectedOpt?.dataset?.staffId || branchStaff[0]?.id || '').trim();
     if (!staffId) {
-      toast('No branch staff member found in the database to assign this shift.', 'warn');
+      toast('No branch staff member found to assign this shift.', 'warn');
       return;
     }
     const submitter = getManagerName();
@@ -395,9 +395,9 @@
       if ($('#hoRemarks')) $('#hoRemarks').value = '';
       await loadStaffShiftsFromDb();
       hideOverlay('#handoverModal');
-      toast('Shift handover saved to database.');
+      toast('Shift handover saved.');
     } catch (err) {
-      toast(err.message || 'Could not save shift handover to database.', 'warn');
+      toast(err.message || 'Could not save shift handover.', 'warn');
     } finally {
       if (btn) btn.disabled = false;
     }
@@ -419,7 +419,7 @@
         }
       });
       await loadStaffShiftsFromDb();
-      toast('Shift handover acknowledged and saved to database.');
+      toast('Shift handover acknowledged and saved.');
     } catch (err) {
       if (ackBtn) ackBtn.disabled = false;
       toast(err.message || 'Could not save handover acknowledgment.', 'warn');

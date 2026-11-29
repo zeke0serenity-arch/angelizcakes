@@ -42,8 +42,6 @@ document.querySelectorAll(".nav-brand .brand-subtitle").forEach(subtitle => {
 });
 if (storefront.settings.brandName) {
   document.title = `${storefront.settings.brandName} | Gourmet Bakeshop`;
-  const authEyebrow = document.querySelector("#customerAuthOverlay .panel-eyebrow");
-  if (authEyebrow) authEyebrow.textContent = storefront.settings.brandName;
   const footerCopy = document.querySelector(".footer-bottom p");
   if (footerCopy) {
     footerCopy.textContent = `© ${new Date().getFullYear()} ${storefront.settings.brandName}. All Rights Reserved | Sweetness made simple.`;
@@ -951,7 +949,7 @@ function closePanel(panel) {
   panel.classList.remove("is-open");
   panel.setAttribute("aria-hidden", "true");
   favoritesTrigger.setAttribute("aria-expanded", "false");
-  if (!document.querySelector(".panel-overlay.is-open") && !document.getElementById("customerAuthOverlay")?.classList.contains("is-open")) {
+  if (!document.querySelector(".panel-overlay.is-open")) {
     document.body.classList.remove("panel-open");
   }
   const triggerToRestore = lastPanelTrigger;
@@ -1019,7 +1017,6 @@ document.addEventListener("header:mock-favorites-updated", event => {
   notifyFavoritesChanged();
 });
 document.addEventListener("keydown", event => {
-  if (document.getElementById("customerAuthOverlay")?.classList.contains("is-open")) return;
   if (event.key === "Tab" && favoritesOverlay.classList.contains("is-open")) {
     const focusables = [...favoritesOverlay.querySelectorAll('a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])')]
       .filter(el => el.offsetParent !== null);

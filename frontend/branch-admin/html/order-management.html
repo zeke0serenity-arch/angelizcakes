@@ -25,20 +25,38 @@
   <div class="kpi-row">
     <div class="kpi-card">
       <div class="kpi-head">
-        <span class="kpi-label">Pending Orders</span>
+        <span class="kpi-label">Pending Package Orders</span>
         <div class="kpi-icon"><svg class="ico" viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/></svg></div>
       </div>
-      <div class="kpi-value"><span id="kpiPending">0</span> <span class="unit">orders</span></div>
-      <div class="kpi-foot">Awaiting production or pickup</div>
+      <div class="kpi-value"><span id="kpiPendingPackageOrders">0</span> <span class="unit">bookings</span></div>
+      <div class="kpi-foot">Awaiting confirmation or completion</div>
+    </div>
+
+    <div class="kpi-card">
+      <div class="kpi-head">
+        <span class="kpi-label">Cake Orders</span>
+        <div class="kpi-icon"><svg class="ico" viewBox="0 0 24 24"><path d="M20 21v-8a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8"/><path d="M4 16s.5-1 2-1 2.5 2 4 2 2.5-2 4-2 2.5 2 4 2 2-1 2-1"/><path d="M2 21h20"/><path d="M7 8v3M12 8v3M17 8v3"/></svg></div>
+      </div>
+      <div class="kpi-value"><span id="kpiCakeOrders">0</span> <span class="unit">orders</span></div>
+      <div class="kpi-foot">Preset &amp; custom cake bookings</div>
+    </div>
+
+    <div class="kpi-card teal">
+      <div class="kpi-head">
+        <span class="kpi-label">Completed Cake Orders</span>
+        <div class="kpi-icon"><svg class="ico" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></div>
+      </div>
+      <div class="kpi-value"><span id="kpiCompletedCakeOrders">0</span> <span class="unit">orders</span></div>
+      <div class="kpi-foot">Delivered or picked up</div>
     </div>
 
     <div class="kpi-card blue">
       <div class="kpi-head">
-        <span class="kpi-label">Ready for Pickup</span>
-        <div class="kpi-icon"><svg class="ico" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></div>
+        <span class="kpi-label">Package Orders</span>
+        <div class="kpi-icon"><svg class="ico" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="M3.27 6.96 12 12.01l8.73-5.05M12 22.08V12"/></svg></div>
       </div>
-      <div class="kpi-value"><span id="kpiReady">0</span> <span class="unit">cakes</span></div>
-      <div class="kpi-foot">Notify customers</div>
+      <div class="kpi-value"><span id="kpiPackageOrders">0</span> <span class="unit">bookings</span></div>
+      <div class="kpi-foot">All package &amp; catering bookings</div>
     </div>
   </div>
 
@@ -85,7 +103,7 @@
           </tr>
         </thead>
         <tbody>
-          <tr><td colspan="8" class="table-empty">Loading booked cake orders from database…</td></tr>
+          <tr><td colspan="8" class="table-empty">Loading booked cake orders…</td></tr>
         </tbody>
       </table>
     </div>

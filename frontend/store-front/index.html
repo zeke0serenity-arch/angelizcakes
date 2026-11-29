@@ -154,73 +154,7 @@
     </aside>
   </div>
 
-  <div class="auth-modal-overlay" id="customerAuthOverlay" aria-hidden="true">
-    <section class="auth-modal-card" role="dialog" aria-modal="true" aria-labelledby="customerAuthTitle">
-      <button class="auth-modal-close" type="button" id="closeCustomerAuthBtn" aria-label="Close sign in dialog">
-        <i class="fa-solid fa-xmark" aria-hidden="true"></i>
-      </button>
-      <div class="auth-modal-header">
-        <p class="panel-eyebrow">Angeliz Cakes</p>
-        <h2 id="customerAuthTitle">Sign In</h2>
-      </div>
-
-      <p class="auth-status-msg" id="customerAuthStatus" role="status" aria-live="polite"></p>
-
-      <form id="customerLoginForm" class="auth-form">
-        <label class="auth-field">
-          <span>Email Address</span>
-          <input type="email" name="email" autocomplete="email" required placeholder="you@example.com">
-        </label>
-        <label class="auth-field">
-          <span>Password</span>
-          <input type="password" name="password" autocomplete="current-password" required placeholder="Enter your password">
-        </label>
-        <button type="submit" class="auth-submit-btn">Sign In</button>
-        <button type="button" class="auth-switch-link" id="openModalResetPasswordBtn" style="background:none;border:0;cursor:pointer;padding:4px 0;text-align:right;width:100%;">Forgot password?</button>
-      </form>
-
-      <form id="customerResetForm" class="auth-form" hidden>
-        <label class="auth-field">
-          <span>Account Email</span>
-          <input type="email" name="resetEmail" autocomplete="email" required placeholder="you@example.com">
-        </label>
-        <div data-modal-reset-confirm hidden>
-          <label class="auth-field">
-            <span>6-Digit Reset Code</span>
-            <input type="text" name="resetCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="Enter 6-digit code" disabled>
-          </label>
-          <label class="auth-field">
-            <span>New Password (min. 12 characters)</span>
-            <input type="password" name="newPassword" minlength="12" autocomplete="new-password" placeholder="At least 12 characters" disabled>
-          </label>
-          <label class="auth-field">
-            <span>Confirm New Password</span>
-            <input type="password" name="confirmPassword" minlength="12" autocomplete="new-password" placeholder="Re-enter new password" disabled>
-          </label>
-        </div>
-        <button type="submit" class="auth-submit-btn" id="customerResetSubmitBtn">Send Reset Code</button>
-        <button type="button" class="auth-switch-link" id="backToModalLoginBtn" style="background:none;border:0;cursor:pointer;padding:4px 0;width:100%;">Back to Sign In</button>
-      </form>
-
-      <div class="auth-divider"><span>or</span></div>
-
-      <a class="auth-google-btn" href="/login/google">
-        <i class="fa-brands fa-google" aria-hidden="true"></i>
-        <span>Continue with Google</span>
-      </a>
-
-      <p class="auth-legal-note">
-        By continuing, you agree to our
-        <a href="../shared/legal/terms-and-conditions.html" target="_blank" rel="noopener">Terms</a>
-        &amp;
-        <a href="../shared/legal/privacy-policy.html" target="_blank" rel="noopener">Privacy Policy</a>.
-      </p>
-
-      <p class="auth-switch-link">
-        Don't have an account? <a href="html/register.html">Create Account</a>
-      </p>
-    </section>
-  </div>
+  <script src="../shared/mutation-overlay.js"></script>
   <script src="js/storefront-api.js"></script>
   <script src="storefront-ajax.js"></script>
 </body>

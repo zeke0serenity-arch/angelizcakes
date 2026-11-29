@@ -65,7 +65,7 @@
         document.getElementById('posTxnCount').textContent = '—';
         document.getElementById('posSalesTotal').textContent = '—';
         if (box) {
-          box.innerHTML = `<div class="auto-label" role="alert" style="color:#a61d24;">Could not load daily summary from database: ${String(err.message || 'Connection failed').replace(/[<>&]/g, '')}</div>`;
+          box.innerHTML = `<div class="auto-label" role="alert" style="color:#a61d24;">Could not load daily summary: ${String(err.message || 'Connection failed').replace(/[<>&]/g, '')}</div>`;
         }
         return;
       }
@@ -80,7 +80,7 @@
     if (!deliveries.length) {
       const empty = document.createElement('div');
       empty.className = 'auto-label';
-      empty.textContent = 'No delivery receipts were recorded in the database for this date.';
+      empty.textContent = 'No delivery receipts were recorded for this date.';
       box.appendChild(empty);
       return;
     }
@@ -161,7 +161,7 @@
       : Promise.reject(new Error('Branch Admin API is unavailable.'));
 
     persistReport.then(() => {
-      showToast('Daily report submitted to database for Owner Admin review.', 'success');
+      showToast('Daily report submitted for Owner Admin review.', 'success');
       form.reset();
       numberFields.forEach(id => { document.getElementById(id).value = '0'; });
       document.getElementById('totalSales').value = '0.00';
@@ -171,7 +171,7 @@
       updateCashVariance();
     }).catch(error => {
       console.error('Could not submit the branch report.', error);
-      showToast(error.message || 'Report could not be saved to database. Please try again.', 'error');
+      showToast(error.message || 'Report could not be saved. Please try again.', 'error');
     }).finally(() => {
       if (submitBtn) submitBtn.disabled = false;
     });

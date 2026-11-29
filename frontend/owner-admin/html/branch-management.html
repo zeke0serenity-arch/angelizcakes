@@ -35,7 +35,7 @@
       <div class="card">
         <div class="kpi-label">Branch Managers</div>
         <div class="kpi-value" id="branchManagersKpi">0</div>
-        <div class="kpi-delta">Active in database</div>
+        <div class="kpi-delta">Active</div>
       </div>
     </div>
   </section>
@@ -43,7 +43,7 @@
   <section class="section">
     <div class="section-title">Branch List</div>
     <div class="branch-grid" id="branchList" data-branch-count="0">
-      <p class="branch-empty" id="branchEmptyState" role="status">No branches are currently listed in the database.</p>
+      <p class="branch-empty" id="branchEmptyState" role="status">No branches are currently listed.</p>
     </div>
   </section>
 
@@ -80,7 +80,7 @@
         <table class="table">
           <thead><tr><th>Name</th><th>Branch</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead>
           <tbody id="managerRows">
-            <tr><td colspan="5" class="muted">No branch admin accounts found in the database.</td></tr>
+            <tr><td colspan="5" class="muted">No branch admin accounts found.</td></tr>
           </tbody>
         </table>
       </div>
@@ -245,7 +245,7 @@
         <div class="form-group"><label class="form-label">Role *</label><select class="form-select" id="adminRole"><option>Branch Manager</option><option>Super Admin</option></select></div>
       </div>
       <div class="form-row">
-        <div class="form-group"><label class="form-label">Assigned Branch *</label><select class="form-select" id="adminBranch"><option>Angeliz Cakes Main Branch</option><option>Yashano Mall Branch</option></select></div>
+        <div class="form-group"><label class="form-label">Assigned Branch *</label><select class="form-select" id="adminBranch"><option value="">Select branch…</option></select></div>
         <div class="form-group"><label class="form-label">Account Status *</label><select class="form-select" id="adminStatus"><option>Active</option><option>Inactive</option></select></div>
       </div>
       <div class="form-row">

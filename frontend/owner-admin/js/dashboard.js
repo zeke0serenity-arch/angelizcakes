@@ -1,31 +1,39 @@
 
-/* Sales data — "today" filter removed; only weekly, monthly, yearly. Populated from PostgreSQL. */
+/* Sales data — weekly, monthly, yearly buckets keyed dynamically by created branch ID. */
 const _zeroArr = len => Array.from({ length: len }, () => 0);
 const salesData = {
   weekly: {
     labels: ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],
     visibleCount: 5,
-    main:    { website:_zeroArr(7), pos:_zeroArr(7), grabfood:_zeroArr(7) },
-    yashano: { website:_zeroArr(7), pos:_zeroArr(7), grabfood:_zeroArr(7) }
+    byBranch: {}
   },
   monthly: {
     labels: ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],
     visibleCount: 5,
-    main:    { website:_zeroArr(12), pos:_zeroArr(12), grabfood:_zeroArr(12) },
-    yashano: { website:_zeroArr(12), pos:_zeroArr(12), grabfood:_zeroArr(12) }
+    byBranch: {}
   },
   yearly: {
     labels: Array.from({length:10}, (_, index) => String(new Date().getFullYear() - 9 + index)),
     visibleCount: 5,
-    main:    { website:_zeroArr(10), pos:_zeroArr(10), grabfood:_zeroArr(10) },
-    yashano: { website:_zeroArr(10), pos:_zeroArr(10), grabfood:_zeroArr(10) }
+    byBranch: {}
   }
 };
 const channelColors = {website:'#2DD4BF', pos:'#D47A97', grabfood:'#A8C8E8'};
 const channelLabels = {website:'Website', pos:'POS', grabfood:'GrabFood'};
 
+let dashboardBranches = [];
 let currentPeriod = 'weekly';
-let activeBranch = null; // null = show all branches; 'main' or 'yashano' = filter to that branch
+let activeBranch = null; // null = show all created branches; string branch ID = filter to that branch
+
+function escSalesText(value) {
+  return String(value ?? '').replace(/[&<>"']/g, ch => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  }[ch]));
+}
 
 function fmt(n){
   const sym = window.angelizCurrencySymbol || '₱';
@@ -38,36 +46,47 @@ function sum(arr){return arr.reduce((a,b)=>a+b,0);}
 function renderSales(key){
   const d = salesData[key];
   const n = d.labels.length;
+  const emptySeries = () => ({ website: _zeroArr(n), pos: _zeroArr(n), grabfood: _zeroArr(n) });
 
-  /* ----- Summary tiles per branch, each with 3-channel breakdown ----- */
-  const totals = {
-    main:    {website:sum(d.main.website), pos:sum(d.main.pos), grabfood:sum(d.main.grabfood)},
-    yashano: {website:sum(d.yashano.website), pos:sum(d.yashano.pos), grabfood:sum(d.yashano.grabfood)}
-  };
-  totals.main.total    = totals.main.website    + totals.main.pos    + totals.main.grabfood;
-  totals.yashano.total = totals.yashano.website + totals.yashano.pos + totals.yashano.grabfood;
-  const grand = totals.main.total + totals.yashano.total;
+  const branchSummaries = dashboardBranches.map(branch => {
+    const series = d.byBranch[branch.id] || emptySeries();
+    const website = sum(series.website);
+    const pos = sum(series.pos);
+    const grabfood = sum(series.grabfood);
+    return {
+      id: branch.id,
+      name: branch.name,
+      series,
+      website,
+      pos,
+      grabfood,
+      total: website + pos + grabfood
+    };
+  });
 
-  /* Branch name + channels on the SAME row — channels positioned at the right side */
-  const tile = (cls, name, t) => `
-    <div class="summary-tile ${cls} ${activeBranch === cls ? 'active-filter' : ''}" onclick="toggleBranch('${cls}')" role="button" tabindex="0" aria-pressed="${activeBranch === cls}">
-      <div class="summary-header">
-        <div class="summary-left">
-          <div class="summary-branch">${name}</div>
-          <div class="summary-value">${fmt(t.total)}</div>
-          <div class="summary-share">${grand > 0 ? ((t.total/grand)*100).toFixed(1) : '0.0'}% of total</div>
-        </div>
-        <div class="summary-channels">
-          <span><span class="summary-dot" style="background:${channelColors.website};"></span><span class="summary-channel-name">Website</span><strong>${fmt(t.website)}</strong></span>
-          <span><span class="summary-dot" style="background:${channelColors.pos};"></span><span class="summary-channel-name">POS</span><strong>${fmt(t.pos)}</strong></span>
-          <span><span class="summary-dot" style="background:${channelColors.grabfood};"></span><span class="summary-channel-name">GrabFood</span><strong>${fmt(t.grabfood)}</strong></span>
-        </div>
-      </div>
-    </div>`;
-
-  document.getElementById('salesSummary').innerHTML =
-    tile('main','Main Branch', totals.main) +
-    tile('yashano','Yashano Mall Branch', totals.yashano);
+  const grand = branchSummaries.reduce((acc, item) => acc + item.total, 0);
+  const summaryContainer = document.getElementById('salesSummary');
+  if (summaryContainer) {
+    if (!branchSummaries.length) {
+      summaryContainer.innerHTML = '<div class="muted" style="padding:14px 4px;">No branches created yet.</div>';
+    } else {
+      summaryContainer.innerHTML = branchSummaries.map(item => `
+        <div class="summary-tile ${activeBranch === item.id ? 'active-filter' : ''}" onclick="toggleBranch('${escSalesText(item.id)}')" role="button" tabindex="0" aria-pressed="${activeBranch === item.id}">
+          <div class="summary-header">
+            <div class="summary-left">
+              <div class="summary-branch">${escSalesText(item.name)}</div>
+              <div class="summary-value">${fmt(item.total)}</div>
+              <div class="summary-share">${grand > 0 ? ((item.total / grand) * 100).toFixed(1) : '0.0'}% of total</div>
+            </div>
+            <div class="summary-channels">
+              <span><span class="summary-dot" style="background:${channelColors.website};"></span><span class="summary-channel-name">Website</span><strong>${fmt(item.website)}</strong></span>
+              <span><span class="summary-dot" style="background:${channelColors.pos};"></span><span class="summary-channel-name">POS</span><strong>${fmt(item.pos)}</strong></span>
+              <span><span class="summary-dot" style="background:${channelColors.grabfood};"></span><span class="summary-channel-name">GrabFood</span><strong>${fmt(item.grabfood)}</strong></span>
+            </div>
+          </div>
+        </div>`).join('');
+    }
+  }
 
   /* ----- Line chart ----- */
   const svg = document.getElementById('salesLineChart');
@@ -77,12 +96,14 @@ function renderSales(key){
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
 
-  const source = activeBranch === 'main' ? d.main : activeBranch === 'yashano' ? d.yashano
-    : {
-      website: d.main.website.map((v,i) => v + d.yashano.website[i]),
-      pos: d.main.pos.map((v,i) => v + d.yashano.pos[i]),
-      grabfood: d.main.grabfood.map((v,i) => v + d.yashano.grabfood[i])
-    };
+  const selectedBranch = activeBranch ? branchSummaries.find(b => b.id === activeBranch) : null;
+  const source = selectedBranch
+    ? selectedBranch.series
+    : branchSummaries.reduce((acc, item) => ({
+        website: acc.website.map((v, i) => v + (item.series.website[i] || 0)),
+        pos: acc.pos.map((v, i) => v + (item.series.pos[i] || 0)),
+        grabfood: acc.grabfood.map((v, i) => v + (item.series.grabfood[i] || 0))
+      }), emptySeries());
   const channelKeys = ['website','pos','grabfood'];
   const allValues = channelKeys.flatMap(key => source[key]);
   const rawMax = Math.max(...allValues, 1);
@@ -123,6 +144,14 @@ function renderSales(key){
   });
   parts.push('</defs>');
 
+  const branchLabel = selectedBranch
+    ? selectedBranch.name
+    : branchSummaries.length === 1
+      ? branchSummaries[0].name
+      : branchSummaries.length > 1
+        ? 'All Branches'
+        : 'Storefront';
+
   channelKeys.forEach(key => {
     const values = source[key];
     const points = values.map((v,i) => `${xFor(i)},${yFor(v)}`).join(' ');
@@ -133,10 +162,7 @@ function renderSales(key){
     values.forEach((v,i) => {
       const x = xFor(i);
       const y = yFor(v);
-      const branchLabel = activeBranch === 'main' ? 'Main Branch'
-        : activeBranch === 'yashano' ? 'Yashano Mall Branch'
-        : 'Both Branches';
-      const label = `${channelLabels[key]} — ${branchLabel}`;
+      const label = escSalesText(`${channelLabels[key]} — ${branchLabel}`);
       parts.push(`<circle class="chart-point" tabindex="0" role="button" aria-label="${label}: ${fmt(v)}" data-label="${label}" data-value="${fmt(v)}" data-x="${x}" data-y="${y}" cx="${x}" cy="${y}" r="6" fill="#FFFFFF" stroke="${channelColors[key]}" stroke-width="3"/>`);
     });
   });
@@ -183,7 +209,8 @@ function bindSalesChartTooltips(svg, viewWidth, viewHeight) {
 
 function toggleBranch(branch){
   // Clicking the active branch clears the filter; clicking a different one sets it.
-  activeBranch = (activeBranch === branch) ? null : branch;
+  const branchId = String(branch);
+  activeBranch = (activeBranch === branchId) ? null : branchId;
   renderSales(currentPeriod);
 }
 
@@ -208,7 +235,7 @@ document.querySelectorAll('.fb-bar').forEach(bar => {
     const reviews = feedbackSamples[rating] || [];
     feedbackDialogTitle.textContent = `${rating}-star feedback`;
     feedbackDialogSummary.textContent = reviews.length
-      ? `Showing ${reviews.length} review${reviews.length === 1 ? '' : 's'} from PostgreSQL.`
+      ? `Showing ${reviews.length} review${reviews.length === 1 ? '' : 's'} received.`
       : `No ${rating}-star reviews recorded yet.`;
     if (!reviews.length) {
       feedbackDialogList.innerHTML = '<p class="muted">No customer feedback for this rating yet.</p>';
@@ -303,7 +330,7 @@ function renderPortfolioGallery(images) {
     deleteBtn.textContent = 'Delete';
     deleteBtn.style.marginTop = '6px';
     deleteBtn.addEventListener('click', async () => {
-      if (!confirm('Delete this portfolio photo from the database and storefront?')) return;
+      if (!confirm('Delete this portfolio photo from the storefront?')) return;
       deleteBtn.disabled = true;
       try {
         await window.ownerAdminApi.deletePortfolioImage(img.id);
@@ -349,7 +376,7 @@ galleryDialogSave.addEventListener('click', async () => {
   }
 
   galleryDialogSave.disabled = true;
-  galleryFormStatus.textContent = 'Uploading photo to database…';
+  galleryFormStatus.textContent = 'Uploading photo…';
   try {
     const formData = new FormData();
     formData.append('title', title);
@@ -358,7 +385,7 @@ galleryDialogSave.addEventListener('click', async () => {
     galleryDialog.close();
     await loadDashboardFromDb();
   } catch (err) {
-    galleryFormStatus.textContent = err.message || 'Could not upload photo to database.';
+    galleryFormStatus.textContent = err.message || 'Could not upload photo.';
   } finally {
     galleryDialogSave.disabled = false;
   }
@@ -445,7 +472,7 @@ async function loadDashboardFromDb() {
     });
     const fbSub = document.getElementById('dashFeedbackSub');
     const fbAvg = document.getElementById('dashFeedbackAvg');
-    if (fbSub) fbSub.textContent = `Based on ${feedback.length} review${feedback.length === 1 ? '' : 's'} in database`;
+    if (fbSub) fbSub.textContent = `Based on ${feedback.length} review${feedback.length === 1 ? '' : 's'} received`;
     if (fbAvg) fbAvg.textContent = feedback.length ? `${(ratingSum / feedback.length).toFixed(1)} / 5.0` : '0.0 / 5.0';
 
     // Hydrate Expiring Soon table from InventoryLot
@@ -489,14 +516,30 @@ async function loadDashboardFromDb() {
     // Hydrate Portfolio Gallery from DB
     renderPortfolioGallery(portfolio);
 
-    // Zero out salesData and populate from real DB orders
+    // Sync salesData strictly to created branches and populate from orders/bookings
     const emptyArr = len => Array.from({ length: len }, () => 0);
+    dashboardBranches = branches.map(b => ({
+      id: String(b.id),
+      name: b.name || `Branch #${b.id}`
+    }));
+    if (activeBranch && !dashboardBranches.some(b => b.id === activeBranch)) {
+      activeBranch = null;
+    }
+    const branchIdSet = new Set(dashboardBranches.map(b => b.id));
     Object.keys(salesData).forEach(period => {
       const len = salesData[period].labels.length;
-      salesData[period].main = { website: emptyArr(len), pos: emptyArr(len), grabfood: emptyArr(len) };
-      salesData[period].yashano = { website: emptyArr(len), pos: emptyArr(len), grabfood: emptyArr(len) };
+      const nextByBranch = {};
+      dashboardBranches.forEach(b => {
+        nextByBranch[b.id] = { website: emptyArr(len), pos: emptyArr(len), grabfood: emptyArr(len) };
+      });
+      salesData[period].byBranch = nextByBranch;
     });
-    const firstBranchId = branches[0]?.id;
+    const fallbackBranchId = dashboardBranches[0]?.id || null;
+    const resolveBranchBucket = rawBranchId => {
+      const idStr = rawBranchId != null ? String(rawBranchId) : '';
+      if (idStr && branchIdSet.has(idStr)) return idStr;
+      return fallbackBranchId;
+    };
     const nowDate = new Date();
     const todayStartMs = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate()).getTime();
     const weekStartMs = todayStartMs - ((nowDate.getDay() + 6) % 7) * 86400000;
@@ -504,54 +547,56 @@ async function loadDashboardFromDb() {
     receivedOrders.forEach(o => {
       const d = new Date(o.createdAt || o.orderDate || Date.now());
       if (Number.isNaN(d.getTime())) return;
+      const bucket = resolveBranchBucket(o.branchId);
+      if (!bucket) return;
       const amt = Number(o.totalAmount) || 0;
       const chRaw = String(o.channel || 'website').toLowerCase();
       const ch = chRaw === 'pos' ? 'pos' : chRaw.includes('grab') ? 'grabfood' : 'website';
-      const bucket = (!firstBranchId || o.branchId === firstBranchId) ? 'main' : 'yashano';
       if (d.getTime() >= weekStartMs) {
         const dow = (d.getDay() + 6) % 7;
-        salesData.weekly[bucket][ch][dow] += amt;
+        salesData.weekly.byBranch[bucket][ch][dow] += amt;
       }
       if (d.getFullYear() === curYear) {
         const monthIdx = d.getMonth();
-        if (salesData.monthly[bucket][ch][monthIdx] !== undefined) {
-          salesData.monthly[bucket][ch][monthIdx] += amt;
+        if (salesData.monthly.byBranch[bucket][ch][monthIdx] !== undefined) {
+          salesData.monthly.byBranch[bucket][ch][monthIdx] += amt;
         }
       }
       const yearIdx = salesData.yearly.labels.indexOf(String(d.getFullYear()));
-      if (yearIdx >= 0 && salesData.yearly[bucket][ch][yearIdx] !== undefined) {
-        salesData.yearly[bucket][ch][yearIdx] += amt;
+      if (yearIdx >= 0 && salesData.yearly.byBranch[bucket][ch][yearIdx] !== undefined) {
+        salesData.yearly.byBranch[bucket][ch][yearIdx] += amt;
       }
     });
     receivedBookings.forEach(b => {
       const d = new Date(b.createdAt || b.eventDate || Date.now());
       if (Number.isNaN(d.getTime())) return;
+      const bucket = resolveBranchBucket(b.branchId);
+      if (!bucket) return;
       const amt = Number(b.confirmedPrice ?? b.total ?? 0) || 0;
-      const bucket = (!firstBranchId || b.branchId === firstBranchId) ? 'main' : 'yashano';
       if (d.getTime() >= weekStartMs) {
         const dow = (d.getDay() + 6) % 7;
-        salesData.weekly[bucket].website[dow] += amt;
+        salesData.weekly.byBranch[bucket].website[dow] += amt;
       }
       if (d.getFullYear() === curYear) {
         const monthIdx = d.getMonth();
-        if (salesData.monthly[bucket].website[monthIdx] !== undefined) {
-          salesData.monthly[bucket].website[monthIdx] += amt;
+        if (salesData.monthly.byBranch[bucket].website[monthIdx] !== undefined) {
+          salesData.monthly.byBranch[bucket].website[monthIdx] += amt;
         }
       }
       const yearIdx = salesData.yearly.labels.indexOf(String(d.getFullYear()));
-      if (yearIdx >= 0 && salesData.yearly[bucket].website[yearIdx] !== undefined) {
-        salesData.yearly[bucket].website[yearIdx] += amt;
+      if (yearIdx >= 0 && salesData.yearly.byBranch[bucket].website[yearIdx] !== undefined) {
+        salesData.yearly.byBranch[bucket].website[yearIdx] += amt;
       }
     });
     renderSales(currentPeriod);
   } catch (err) {
     const expBody = document.getElementById('expiringSoonRows');
     if (expBody) {
-      expBody.innerHTML = `<tr><td colspan="4" role="alert" style="color:#a61d24;">Error loading dashboard data from database: ${String(err.message || 'Connection failed').replace(/[<>&]/g, '')}</td></tr>`;
+      expBody.innerHTML = `<tr><td colspan="4" role="alert" style="color:#a61d24;">Error loading dashboard data: ${String(err.message || 'Connection failed').replace(/[<>&]/g, '')}</td></tr>`;
     }
     const grid = document.getElementById('galleryGrid');
     if (grid) {
-      grid.innerHTML = `<p role="alert" style="color:#a61d24;">Error loading portfolio images from database: ${String(err.message || 'Connection failed').replace(/[<>&]/g, '')}</p>`;
+      grid.innerHTML = `<p role="alert" style="color:#a61d24;">Error loading portfolio images: ${String(err.message || 'Connection failed').replace(/[<>&]/g, '')}</p>`;
     }
   }
 }
@@ -652,7 +697,7 @@ if (exportDashboardBtn) {
 
       downloadCsvFile(`angeliz-dashboard-report-${new Date().toISOString().slice(0, 10)}.csv`, rows);
     } catch (err) {
-      alert(err.message || 'Could not export dashboard report from database.');
+      alert(err.message || 'Could not export dashboard report.');
     } finally {
       exportDashboardBtn.disabled = false;
     }

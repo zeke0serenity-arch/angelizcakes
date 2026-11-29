@@ -60,7 +60,7 @@
       console.error('Could not load branch customers from database:', error);
       accountRows.querySelectorAll('tr[data-account-row]').forEach(tr => tr.remove());
       emptyRow.hidden = false;
-      emptyRow.innerHTML = `<td colspan="5" role="alert" style="color:#a61d24;">Error loading customers from database: ${String(error.message || 'Connection failed').replace(/[<>&]/g, '')}</td>`;
+      emptyRow.innerHTML = `<td colspan="5" role="alert" style="color:#a61d24;">Error loading customers: ${String(error.message || 'Connection failed').replace(/[<>&]/g, '')}</td>`;
     }
   }
 

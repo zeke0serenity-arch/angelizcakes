@@ -6,9 +6,6 @@
   const profileTrigger = document.getElementById("profileIcon");
   if (!mount || !profileTrigger) throw new Error("The storefront body mount or profile button is missing.");
 
-  const customerAuthOverlay = document.getElementById("customerAuthOverlay");
-  const customerAuthStatus = document.getElementById("customerAuthStatus");
-  const customerLoginForm = document.getElementById("customerLoginForm");
   const connectionBanner = document.getElementById("storefrontConnectionBanner");
   const connectionText = document.getElementById("storefrontConnectionText");
 
@@ -48,314 +45,22 @@
     }
   }
 
-  async function getCsrfToken() {
-    const res = await fetch("/api/v1/auth/csrf", { credentials: "include" });
-    if (!res.ok) throw new Error("Couldn't connect to the server. Please check your internet connection and try again.");
-    const data = await res.json();
-    return data.csrfToken;
+  function openCustomerAuthPage(mode = "login", options = {}) {
+    const basePage = mode === "register" ? "html/register.html" : "html/login.html";
+    const params = new URLSearchParams();
+    if (!options?.stayOnView) {
+      params.set("next", "profile");
+    } else if (window.location.hash && /^#[A-Za-z0-9_-]+$/.test(window.location.hash)) {
+      params.set("next", window.location.hash);
+    }
+    if (options?.statusMessage) {
+      params.set("status", String(options.statusMessage));
+    }
+    const queryStr = params.toString();
+    window.location.href = queryStr ? `${basePage}?${queryStr}` : basePage;
   }
 
-  let stayOnViewAfterLogin = false;
-  let lastAuthTrigger = null;
-
-  function resetModalMfaStep() {
-    const mfaStep = customerLoginForm?.querySelector("[data-mfa-step]");
-    if (mfaStep) {
-      mfaStep.hidden = true;
-      const mfaInput = mfaStep.querySelector("input");
-      if (mfaInput) {
-        mfaInput.value = "";
-        mfaInput.required = false;
-        mfaInput.disabled = true;
-      }
-    }
-    const submitBtn = customerLoginForm?.querySelector('button[type="submit"]');
-    if (submitBtn) {
-      submitBtn.disabled = false;
-      submitBtn.textContent = "Sign In";
-    }
-  }
-
-  function openCustomerAuthModal(mode = "login", options = {}) {
-    if (mode === "register") {
-      window.location.href = "html/register.html";
-      return;
-    }
-    if (!customerAuthOverlay) {
-      window.location.href = "html/login.html";
-      return;
-    }
-    lastAuthTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const favOverlay = document.getElementById("favOverlay");
-    if (favOverlay?.classList.contains("is-open")) {
-      favOverlay.classList.remove("is-open");
-      favOverlay.setAttribute("aria-hidden", "true");
-      document.getElementById("navFavIcon")?.setAttribute("aria-expanded", "false");
-    }
-    stayOnViewAfterLogin = Boolean(options?.stayOnView);
-    resetModalMfaStep();
-    showModalResetForm(false);
-    customerAuthOverlay.classList.add("is-open");
-    customerAuthOverlay.setAttribute("aria-hidden", "false");
-    document.body.classList.add("panel-open");
-    if (customerAuthStatus) customerAuthStatus.textContent = options?.statusMessage || "";
-    const firstInput = customerLoginForm?.querySelector('input[name="email"]') || customerAuthOverlay.querySelector("button, input");
-    setTimeout(() => firstInput?.focus(), 0);
-  }
-
-  const customerResetForm = document.getElementById("customerResetForm");
-  const customerAuthTitle = document.getElementById("customerAuthTitle");
-  let modalResetConfirmStep = false;
-
-  function showModalResetForm(show) {
-    if (!customerResetForm || !customerLoginForm) return;
-    modalResetConfirmStep = false;
-    customerResetForm.hidden = !show;
-    customerLoginForm.hidden = show;
-    if (customerAuthTitle) customerAuthTitle.textContent = show ? "Reset Password" : "Sign In";
-    const confirmFields = customerResetForm.querySelector("[data-modal-reset-confirm]");
-    const resetSubmitBtn = document.getElementById("customerResetSubmitBtn");
-    if (confirmFields) {
-      confirmFields.hidden = true;
-      confirmFields.querySelectorAll("input").forEach(inp => {
-        inp.value = "";
-        inp.required = false;
-        inp.disabled = true;
-      });
-    }
-    if (resetSubmitBtn) {
-      resetSubmitBtn.disabled = false;
-      resetSubmitBtn.textContent = "Send Reset Code";
-    }
-    const resetEmailInput = customerResetForm.querySelector('input[name="resetEmail"]');
-    if (show && resetEmailInput) {
-      resetEmailInput.value = customerLoginForm.querySelector('input[name="email"]')?.value?.trim() || "";
-      resetEmailInput.readOnly = false;
-      resetEmailInput.focus();
-      if (customerAuthStatus) customerAuthStatus.textContent = "Enter your email to receive a 6-digit reset code.";
-    }
-  }
-
-  function closeCustomerAuthModal() {
-    if (!customerAuthOverlay) return;
-    customerAuthOverlay.classList.remove("is-open");
-    customerAuthOverlay.setAttribute("aria-hidden", "true");
-    if (!document.querySelector(".panel-overlay.is-open")) {
-      document.body.classList.remove("panel-open");
-    }
-    resetModalMfaStep();
-    showModalResetForm(false);
-    if (customerAuthStatus) customerAuthStatus.textContent = "";
-    if (lastAuthTrigger && lastAuthTrigger.isConnected) {
-      lastAuthTrigger.focus();
-    }
-    lastAuthTrigger = null;
-  }
-
-  if (customerAuthOverlay) {
-    document.getElementById("openModalResetPasswordBtn")?.addEventListener("click", () => {
-      resetModalMfaStep();
-      showModalResetForm(true);
-    });
-    document.getElementById("backToModalLoginBtn")?.addEventListener("click", () => {
-      showModalResetForm(false);
-      if (customerAuthStatus) customerAuthStatus.textContent = "";
-    });
-    customerResetForm?.addEventListener("submit", async event => {
-      event.preventDefault();
-      const resetSubmitBtn = document.getElementById("customerResetSubmitBtn");
-      const emailInput = customerResetForm.querySelector('input[name="resetEmail"]');
-      const codeInput = customerResetForm.querySelector('input[name="resetCode"]');
-      const newPassInput = customerResetForm.querySelector('input[name="newPassword"]');
-      const confirmPassInput = customerResetForm.querySelector('input[name="confirmPassword"]');
-      const confirmFields = customerResetForm.querySelector("[data-modal-reset-confirm]");
-      const email = String(emailInput?.value || "").trim();
-      if (!email) return;
-      if (resetSubmitBtn) resetSubmitBtn.disabled = true;
-      try {
-        if (!modalResetConfirmStep) {
-          if (customerAuthStatus) customerAuthStatus.textContent = "Sending reset code…";
-          const res = await window.storefrontApi.sendPasswordReset(email);
-          modalResetConfirmStep = true;
-          if (emailInput) emailInput.readOnly = true;
-          if (confirmFields) {
-            confirmFields.hidden = false;
-            confirmFields.querySelectorAll("input").forEach(inp => {
-              inp.disabled = false;
-              inp.required = true;
-            });
-          }
-          if (resetSubmitBtn) resetSubmitBtn.textContent = "Update Password";
-          if (customerAuthStatus) customerAuthStatus.textContent = res?.message || "Reset code sent. Check your email and enter your new password below.";
-          codeInput?.focus();
-        } else {
-          const code = String(codeInput?.value || "").trim();
-          const newPassword = String(newPassInput?.value || "");
-          const confirmPassword = String(confirmPassInput?.value || "");
-          if (newPassword.length < 12) {
-            if (customerAuthStatus) customerAuthStatus.textContent = "Password must be at least 12 characters long.";
-            newPassInput?.focus();
-            return;
-          }
-          if (newPassword !== confirmPassword) {
-            if (customerAuthStatus) customerAuthStatus.textContent = "Passwords do not match.";
-            confirmPassInput?.focus();
-            return;
-          }
-          if (customerAuthStatus) customerAuthStatus.textContent = "Updating password…";
-          await window.storefrontApi.confirmPasswordReset({ email, code, newPassword });
-          showModalResetForm(false);
-          const loginEmailField = customerLoginForm?.querySelector('input[name="email"]');
-          if (loginEmailField) loginEmailField.value = email;
-          if (customerAuthStatus) customerAuthStatus.textContent = "Password updated! You can now sign in with your new password.";
-        }
-      } catch (err) {
-        if (customerAuthStatus) customerAuthStatus.textContent = err?.message || "Could not complete password reset.";
-      } finally {
-        if (resetSubmitBtn) resetSubmitBtn.disabled = false;
-      }
-    });
-    document.getElementById("closeCustomerAuthBtn")?.addEventListener("click", closeCustomerAuthModal);
-    customerAuthOverlay.addEventListener("click", event => {
-      if (event.target === customerAuthOverlay) closeCustomerAuthModal();
-    });
-    document.addEventListener("keydown", event => {
-      if (!customerAuthOverlay.classList.contains("is-open")) return;
-      if (event.key === "Escape") {
-        event.stopImmediatePropagation();
-        closeCustomerAuthModal();
-        return;
-      }
-      if (event.key === "Tab") {
-        const focusables = [...customerAuthOverlay.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]
-          .filter(el => el.offsetParent !== null);
-        if (!focusables.length) return;
-        const first = focusables[0];
-        const last = focusables[focusables.length - 1];
-        if (event.shiftKey && document.activeElement === first) {
-          event.preventDefault();
-          last.focus();
-        } else if (!event.shiftKey && document.activeElement === last) {
-          event.preventDefault();
-          first.focus();
-        }
-      }
-    });
-
-    function readLoginLocation(timeoutMs = 4500) {
-      if (!navigator.geolocation) return Promise.resolve(null);
-      return new Promise(resolve => {
-        let settled = false;
-        const done = val => {
-          if (settled) return;
-          settled = true;
-          resolve(val);
-        };
-        const timer = setTimeout(() => done(null), timeoutMs);
-        navigator.geolocation.getCurrentPosition(
-          pos => {
-            clearTimeout(timer);
-            done({
-              latitude: pos.coords.latitude,
-              longitude: pos.coords.longitude,
-              accuracy: pos.coords.accuracy
-            });
-          },
-          () => {
-            clearTimeout(timer);
-            done(null);
-          },
-          { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 60000 }
-        );
-      });
-    }
-
-    customerLoginForm?.addEventListener("submit", async event => {
-      event.preventDefault();
-      const submitBtn = customerLoginForm.querySelector('button[type="submit"]');
-      if (submitBtn) submitBtn.disabled = true;
-      if (customerAuthStatus) customerAuthStatus.textContent = "Signing in...";
-      try {
-        const formData = new FormData(customerLoginForm);
-        const mfaInput = customerLoginForm.querySelector('input[name="mfaCode"]');
-        const isMfaStep = Boolean(mfaInput && !mfaInput.closest('[data-mfa-step]')?.hidden);
-        const [csrfToken, browserLocation] = await Promise.all([
-          getCsrfToken(),
-          isMfaStep ? Promise.resolve(null) : readLoginLocation()
-        ]);
-        const res = await fetch(isMfaStep ? "/api/v1/auth/mfa/verify" : "/api/v1/auth/login", {
-          method: "POST",
-          credentials: "include",
-          headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
-          body: JSON.stringify(isMfaStep
-            ? { code: String(mfaInput.value || "").trim() }
-            : {
-                email: String(formData.get("email") || "").trim(),
-                password: String(formData.get("password") || ""),
-                ...(browserLocation ? { location: browserLocation } : {})
-              })
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          if (isMfaStep && (res.status === 400 || String(data.error || "").toLowerCase().includes("too many"))) {
-            resetModalMfaStep();
-          }
-          if (customerAuthStatus) customerAuthStatus.textContent = data.error || "Sign in failed.";
-          return;
-        }
-        if (data.mfaRequired) {
-          let mfaStep = customerLoginForm.querySelector('[data-mfa-step]');
-          if (!mfaStep) {
-            mfaStep = document.createElement('label');
-            mfaStep.className = 'auth-field';
-            mfaStep.setAttribute('data-mfa-step', 'true');
-            mfaStep.innerHTML = '<span>6-Digit Verification Code</span><input type="text" name="mfaCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" required placeholder="Enter 6-digit code">';
-            customerLoginForm.insertBefore(mfaStep, submitBtn);
-          }
-          mfaStep.hidden = false;
-          const mfaField = mfaStep.querySelector('input');
-          if (mfaField) {
-            mfaField.disabled = false;
-            mfaField.required = true;
-            mfaField.value = "";
-            mfaField.focus();
-          }
-          if (submitBtn) submitBtn.textContent = "Verify Code";
-          if (customerAuthStatus) customerAuthStatus.textContent = data.message || "Enter the 6-digit code sent to your email.";
-          return;
-        }
-        const userRole = data.user?.role;
-        if (userRole === "super_admin") {
-          window.location.replace("/owner-admin/");
-          return;
-        }
-        if (userRole === "admin") {
-          window.location.replace("/branch-admin/");
-          return;
-        }
-        window.angelizAuthenticatedCustomer = data.user;
-        window.storefrontApi?.invalidateAuthCache?.();
-        localStorage.removeItem("angeliz_static_customer_signed_out");
-        const shouldStay = stayOnViewAfterLogin;
-        stayOnViewAfterLogin = false;
-        closeCustomerAuthModal();
-        document.dispatchEvent(new CustomEvent("storefront:auth-changed", { detail: { user: data.user } }));
-        window.storefrontApi?.get("/api/storefront/favorites").then(favs => {
-          localStorage.setItem("angeliz_header_favorites", JSON.stringify(Array.isArray(favs) ? favs : []));
-          document.dispatchEvent(new CustomEvent("header:mock-favorites-updated", { detail: { favorites: favs || [] } }));
-        }).catch(() => {});
-        if (!shouldStay) {
-          document.dispatchEvent(new CustomEvent("storefront:show-profile"));
-        }
-      } catch (err) {
-        if (customerAuthStatus) customerAuthStatus.textContent = err.message || "Unable to sign in right now.";
-      } finally {
-        if (submitBtn) submitBtn.disabled = false;
-      }
-    });
-  }
-
-  window.angelizOpenCustomerAuth = openCustomerAuthModal;
+  window.angelizOpenCustomerAuth = openCustomerAuthPage;
   window.angelizFetchCustomerSession = fetchCustomerSession;
 
   // Bind core header controls immediately so nav, search, favorites, and profile always work
@@ -495,7 +200,6 @@
 
     document.addEventListener("keydown", event => {
       if (event.key !== "Escape") return;
-      if (document.getElementById("customerAuthOverlay")?.classList.contains("is-open")) return;
       if (favoritesOverlay?.classList.contains("is-open")) {
         closeFavPanel();
         favoritesTrigger?.focus();
@@ -920,9 +624,9 @@
         const authUser = await fetchCustomerSession();
         if (token !== navToken) return;
         window.angelizAuthenticatedCustomer = authUser;
-        if (!authUser && customerAuthOverlay && !event.detail?.allowPreview) {
+        if (!authUser && !event.detail?.allowPreview) {
           viewRequest = null;
-          openCustomerAuthModal("login", { statusMessage: lastSessionError || "" });
+          openCustomerAuthPage("login", { statusMessage: lastSessionError || "" });
           return;
         }
         viewRequest = null;
@@ -1043,6 +747,9 @@
       script.addEventListener("error", () => reject(new Error(`Could not load ${homepageInteractions.path}.`)), { once: true });
       document.body.append(script);
     });
+    if (window.location.hash === "#profile") {
+      document.dispatchEvent(new CustomEvent("storefront:show-profile"));
+    }
   } catch (error) {
     console.error("Could not initialize storefront interactions.", error);
     showConnectionBanner(error?.message || "Couldn't load data. Please check your internet connection and try again.");

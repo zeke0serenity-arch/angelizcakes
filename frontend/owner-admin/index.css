@@ -385,6 +385,8 @@ body {
 
 .ac-profile-text {
   display: flex;
+  width: 100%;
+  max-width: 100%;
   max-height: 0;
   flex-direction: column;
   align-items: center;
@@ -394,17 +396,24 @@ body {
 }
 
 .ac-sidebar.pinned .ac-profile-text {
-  max-height: 80px;
+  max-height: 150px;
   margin-top: 14px;
   opacity: 1;
 }
 
 .ac-name {
-  margin: 0 0 4px;
+  width: 100%;
+  max-width: 100%;
+  margin: 0 0 6px;
   color: #3a2830;
   font-size: 16px;
   font-weight: 800;
-  white-space: nowrap;
+  line-height: 1.25;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: break-word;
+  word-break: break-word;
+  text-wrap: balance;
 }
 
 .ac-role {

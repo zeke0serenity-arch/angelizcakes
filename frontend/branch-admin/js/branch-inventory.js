@@ -249,9 +249,9 @@
     } catch (err) {
       const tbody = $('#productBody');
       if (tbody) {
-        tbody.innerHTML = '<tr><td colspan="6" role="alert" style="color:#a61d24;text-align:center;padding:18px;">Error loading branch inventory from database: ' + esc(err.message || 'Connection failed') + '</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="6" role="alert" style="color:#a61d24;text-align:center;padding:18px;">Error loading branch inventory: ' + esc(err.message || 'Connection failed') + '</td></tr>';
       }
-      toast('Could not load branch inventory from database.', 'warn');
+      toast('Could not load branch inventory.', 'warn');
     }
   }
 
@@ -445,11 +445,11 @@
       deliverySeq++;
       hideOverlay('#deliveryModal');
       await loadInventoryFromDb();
-      toast('Delivery saved to database. ' + totalUnits + ' units added.');
+      toast('Delivery saved. ' + totalUnits + ' units added.');
     } catch (error) {
       renderDeliveryItems();
       await loadInventoryFromDb().catch(() => {});
-      toast('Delivery could not be saved to database: ' + (error.message || 'Connection failed'), 'warn');
+      toast('Delivery could not be saved: ' + (error.message || 'Connection failed'), 'warn');
     } finally {
       if (confirmBtn) confirmBtn.disabled = false;
     }
@@ -520,7 +520,7 @@
       requests.unshift(reqPayload);
       requestSeq++;
       hideOverlay('#requestModal');
-      toast('Stock request saved to database and sent to the owner.');
+      toast('Stock request sent to the owner.');
     } catch (err) {
       toast(err.message || 'Could not submit stock request.', 'warn');
     } finally {

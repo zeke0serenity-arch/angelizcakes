@@ -456,7 +456,7 @@
     } catch (err) {
       SALES = [];
       refresh();
-      toast('Could not load branch sales from database: ' + (err.message || 'Connection failed'), 'warn');
+      toast('Could not load branch sales: ' + (err.message || 'Connection failed'), 'warn');
     }
   }
 

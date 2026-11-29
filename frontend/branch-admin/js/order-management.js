@@ -456,7 +456,7 @@
             }
           });
           await loadBranchOrdersAndBookings();
-          toast(`Preset cake order ${saved.orderNumber || ''} saved to database.`);
+          toast(`Preset cake order ${saved.orderNumber || ''} saved.`);
           return {
             orderNumber: saved.orderNumber || saved.item?.orderNumber,
             referenceNumber: saved.referenceNumber || saved.item?.referenceNumber
@@ -560,7 +560,7 @@
           });
           await loadBranchOrdersAndBookings();
           const sym = window.angelizCurrencySymbol || '₱';
-          toast(`Custom cake order ${saved.orderNumber || ''} saved to database.`);
+          toast(`Custom cake order ${saved.orderNumber || ''} saved.`);
           return {
             orderNumber: saved.orderNumber || saved.item?.orderNumber,
             referenceNumber: saved.referenceNumber || saved.item?.referenceNumber,
@@ -667,11 +667,12 @@
         status: 'new'
       }).catch(err => {
         console.error('Could not persist cake order inquiry to database:', err);
-        toast(err.message || 'Could not save cake order to database.', 'warn');
+        toast(err.message || 'Could not save cake order.', 'warn');
       });
     }
     $('#ordTable tbody').prepend(row);
-    $('#kpiPending').textContent = String(Number($('#kpiPending').textContent || 0) + 1);
+    const cakeKpiEl = $('#kpiCakeOrders');
+    if (cakeKpiEl) cakeKpiEl.textContent = String(Number(cakeKpiEl.textContent || 0) + 1);
     applyFilters();
     return orderNumber;
   }
@@ -797,7 +798,7 @@
         window.angelizStorefrontServices = [];
       }
       if (!Array.isArray(window.angelizStorefrontServices) || window.angelizStorefrontServices.length === 0) {
-        throw new TypeError('No on-time paid packages (Party Packages / Food Bundles) are available in the database yet.');
+        throw new TypeError('No packages (Party Packages / Food Bundles) are available yet.');
       }
       $('#packageSelection').hidden = false;
       $('#packageWizardMount').hidden = true;
@@ -905,7 +906,7 @@
     });
     await loadBranchOrdersAndBookings();
     const booking = res.item || {};
-    toast(`Package order ${booking.bookingNumber || ''} saved to database.`);
+    toast(`Package order ${booking.bookingNumber || ''} saved.`);
     return {
       orderNumber: booking.bookingNumber || `PKG-${booking.id || Date.now()}`,
       referenceNumber: booking.referenceNumber || booking.bookingNumber || `BK-${booking.id || Date.now()}`
@@ -1065,9 +1066,14 @@
       bookingAction.append(bookingView);
       bookingRow.append(bookingAction);
       bookingRows.prepend(bookingRow);
+      const pendingPkgEl = $('#kpiPendingPackageOrders');
+      const totalPkgEl = $('#kpiPackageOrders');
+      if (pendingPkgEl) pendingPkgEl.textContent = String(Number(pendingPkgEl.textContent || 0) + 1);
+      if (totalPkgEl) totalPkgEl.textContent = String(Number(totalPkgEl.textContent || 0) + 1);
     } else {
       $('#ordTable tbody').prepend(row);
-      $('#kpiPending').textContent = String(Number($('#kpiPending').textContent || 0) + 1);
+      const cakeKpiEl = $('#kpiCakeOrders');
+      if (cakeKpiEl) cakeKpiEl.textContent = String(Number(cakeKpiEl.textContent || 0) + 1);
     }
     applyFilters();
     toast(`${id} created as ${orderNumber}.`);
@@ -1533,7 +1539,7 @@
       const payload = window.branchAdminApi?.getOrdersAndBookings
         ? await window.branchAdminApi.getOrdersAndBookings()
         : await fetch('/api/v1/admin/orders-and-bookings', { credentials: 'include' }).then(async r => {
-            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            if (!r.ok) throw new Error('Could not load orders and bookings.');
             return r.json();
           });
       const allOrders = Array.isArray(payload.orders) ? payload.orders : [];
@@ -1660,25 +1666,40 @@
           }));
         }
       }
-      if (payload.kpis && $('#kpiPending')) {
-        $('#kpiPending').textContent = String(payload.kpis.ordersInProgress ?? 0);
-      }
-      const readyCount = orders.filter(o => String(o.productionStatus || o.status || '').toLowerCase().includes('ready')).length;
-      const kpiReady = $('#kpiReady');
-      if (kpiReady) kpiReady.textContent = String(readyCount);
+      const cakeOrdersList = orders.filter(
+        o => String(o.channel || '').toLowerCase() !== 'pos' && String(o.orderType || '').toLowerCase() !== 'pos'
+      );
+      const completedCakeCount = cakeOrdersList.filter(o => {
+        const st = String(o.status || '').trim().toLowerCase();
+        const prodSt = String(o.productionStatus || '').trim().toLowerCase();
+        return st === 'completed' || prodSt === 'completed';
+      }).length;
+      const pendingPackageCount = bookings.filter(b => {
+        const st = String(b.status || '').trim().toLowerCase();
+        const bSt = String(b.bookingStatus || '').trim().toLowerCase();
+        return !['completed', 'cancelled'].includes(st) && !['completed', 'cancelled'].includes(bSt);
+      }).length;
+      const elPendingPkg = $('#kpiPendingPackageOrders');
+      const elCake = $('#kpiCakeOrders');
+      const elCompletedCake = $('#kpiCompletedCakeOrders');
+      const elPkg = $('#kpiPackageOrders');
+      if (elPendingPkg) elPendingPkg.textContent = String(pendingPackageCount);
+      if (elCake) elCake.textContent = String(cakeOrdersList.length);
+      if (elCompletedCake) elCompletedCake.textContent = String(completedCakeCount);
+      if (elPkg) elPkg.textContent = String(bookings.length);
       applyFilters();
     } catch (error) {
       console.error('Could not load branch orders and bookings from database:', error);
-      const errText = String(error.message || 'Could not connect to database.').replace(/[<>&]/g, '');
+      const errText = String(error.message || 'Could not load records.').replace(/[<>&]/g, '');
       const ordBody = $('#ordTable tbody');
       if (ordBody) {
-        ordBody.innerHTML = `<tr><td colspan="8" role="alert" style="color:#a61d24;text-align:center;padding:18px;">Error loading orders from database: ${errText}</td></tr>`;
+        ordBody.innerHTML = `<tr><td colspan="8" role="alert" style="color:#a61d24;text-align:center;padding:18px;">Error loading orders: ${errText}</td></tr>`;
       }
       const bookingBody = $('#bookingRows');
       if (bookingBody) {
-        bookingBody.innerHTML = `<tr><td colspan="9" role="alert" style="color:#a61d24;text-align:center;padding:18px;">Error loading bookings from database: ${errText}</td></tr>`;
+        bookingBody.innerHTML = `<tr><td colspan="9" role="alert" style="color:#a61d24;text-align:center;padding:18px;">Error loading bookings: ${errText}</td></tr>`;
       }
-      toast('Could not load orders and bookings from database.', 'warn');
+      toast('Could not load orders and bookings.', 'warn');
     }
   }
 

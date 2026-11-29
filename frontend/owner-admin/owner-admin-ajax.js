@@ -184,7 +184,7 @@
   async function fetchDocument(path) {
     const response = await fetch(path);
     if (!response.ok) {
-      throw new Error(`Could not load ${path} (HTTP ${response.status}).`);
+      throw new Error(`Could not load this view. Please try again.`);
     }
     return new DOMParser().parseFromString(await response.text(), "text/html");
   }

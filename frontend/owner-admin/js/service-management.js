@@ -231,7 +231,7 @@ async function saveStepOptions() {
     renderSteps();
     closeModal('manageStepsModal');
   } catch (err) {
-    alert(err.message || 'Could not save customization options to database.');
+    alert(err.message || 'Could not save customization options.');
   } finally {
     isSavingStepOptions = false;
   }
@@ -260,7 +260,7 @@ async function loadCustomizationOptionsFromDb() {
   } catch (err) {
     const container = document.getElementById('stepRows');
     if (container) {
-      container.innerHTML = `<p role="alert" style="color:#a61d24;">Error loading customization steps from database: ${escapeStepText(err.message || 'Connection failed')}</p>`;
+      container.innerHTML = `<p role="alert" style="color:#a61d24;">Error loading customization steps: ${escapeStepText(err.message || 'Connection failed')}</p>`;
     }
   }
 }
@@ -282,7 +282,7 @@ function renderCakeTable() {
   const tbody = document.getElementById('cakeSelectionRows');
   if (!tbody) return;
   if (!cakes.length) {
-    tbody.innerHTML = '<tr><td colspan="5" class="muted">No custom cake presets found in database.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="5" class="muted">No custom cake presets found.</td></tr>';
     document.getElementById('kpiCakes').textContent = '0';
     return;
   }
@@ -305,13 +305,13 @@ function renderCakeTable() {
 }
 
 async function deleteCake(id) {
-  if (!confirm('Are you sure you want to delete this cake preset selection from the database?')) return;
+  if (!confirm('Are you sure you want to delete this cake preset selection?')) return;
   try {
     await window.ownerAdminApi.deleteProduct(id);
     cakes = cakes.filter(c => c.id !== id);
     renderCakeTable();
   } catch (err) {
-    alert(err.message || 'Could not delete cake preset from database.');
+    alert(err.message || 'Could not delete cake preset.');
   }
 }
 
@@ -414,7 +414,7 @@ async function saveCake() {
       await window.refreshOwnerServiceManagement();
     }
   } catch (err) {
-    alert(err.message || 'Could not save custom cake preset to database.');
+    alert(err.message || 'Could not save custom cake preset.');
   }
 }
 
@@ -503,7 +503,7 @@ async function loadPackagesFromBackend() {
     ['grazing', 'pastry', 'party', 'bundle'].forEach(type => {
       const tbody = document.getElementById(`${type}Rows`);
       if (tbody) {
-        tbody.innerHTML = `<tr><td colspan="4" role="alert" style="color:#a61d24;">Error loading packages from database: ${escapeStepText(err.message || 'Connection failed')}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="4" role="alert" style="color:#a61d24;">Error loading packages: ${escapeStepText(err.message || 'Connection failed')}</td></tr>`;
       }
     });
   }
@@ -522,12 +522,12 @@ async function deleteOffering(type, id) {
         credentials: 'include',
         headers: { 'X-CSRF-Token': csrf }
       });
-      if (!res.ok) throw new Error('Could not delete package from database.');
+      if (!res.ok) throw new Error('Could not delete package.');
     }
     offerings[type] = offerings[type].filter(p => String(p.id) !== targetId);
     renderOfferings();
   } catch (err) {
-    alert(err.message || 'Could not delete package from database.');
+    alert(err.message || 'Could not delete package.');
   }
 }
 
@@ -686,12 +686,12 @@ async function savePackage() {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      alert(data.error || `Could not save package to database (HTTP ${res.status}).`);
+      alert(data.error || `Could not save package.`);
       return;
     }
     await loadPackagesFromBackend();
   } catch (err) {
-    alert(err.message || 'Could not save package to database. Check your connection and try again.');
+    alert(err.message || 'Could not save package. Check your connection and try again.');
     return;
   }
 
@@ -714,7 +714,7 @@ function renderPromotions() {
   const tbody = document.getElementById('promoRows');
   if (!tbody) return;
   if (!promotions.length) {
-    tbody.innerHTML = '<tr><td colspan="6" class="muted">No promotions configured in the database yet.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="6" class="muted">No promotions configured yet.</td></tr>';
     document.getElementById('kpiPromos').textContent = '0';
     return;
   }
@@ -746,7 +746,7 @@ async function deletePromotion(id) {
     promotions = promotions.filter(p => Number(p.id) !== Number(id));
     renderPromotions();
   } catch (err) {
-    alert(err.message || 'Could not delete promotion from database.');
+    alert(err.message || 'Could not delete promotion.');
   }
 }
 
@@ -817,7 +817,7 @@ async function loadPromotionsFromBackend() {
   } catch (err) {
     const tbody = document.getElementById('promoRows');
     if (tbody) {
-      tbody.innerHTML = `<tr><td colspan="5" role="alert" style="color:#a61d24;">Error loading promotions from database: ${escapeStepText(err.message || 'Connection failed')}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="5" role="alert" style="color:#a61d24;">Error loading promotions: ${escapeStepText(err.message || 'Connection failed')}</td></tr>`;
     }
   }
 }
@@ -882,7 +882,7 @@ async function savePromo() {
     await loadPromotionsFromBackend();
     closeModal('promoModal');
   } catch (err) {
-    alert(err.message || 'Could not save promotion to database.');
+    alert(err.message || 'Could not save promotion.');
   } finally {
     window.__savingOwnerPromo = false;
   }
@@ -1096,7 +1096,7 @@ renderPromotions();
       await loadCatalogProductsFromBackend();
       hideProductModal();
     } catch (err) {
-      alert(err.message || 'Could not save product to database. Please check your connection.');
+      alert(err.message || 'Could not save product. Please check your connection.');
     } finally {
       isPublishingProduct = false;
       if (publishBtn) publishBtn.disabled = false;
@@ -1106,7 +1106,7 @@ renderPromotions();
   async function loadCatalogProductsFromBackend() {
     try {
       const res = await fetch('/api/v1/admin/products', { credentials: 'include' });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw new Error('Could not load products.');
       const payload = await res.json();
       const items = Array.isArray(payload.items) ? payload.items : [];
       const presetItems = items.filter(p => p.allowCustomization);
@@ -1138,7 +1138,7 @@ renderPromotions();
     } catch (err) {
       const tbody = document.getElementById('productRows');
       if (tbody) {
-        tbody.innerHTML = `<tr><td colspan="5" role="alert" style="color:#a61d24;">Error loading products from database: ${escapeStepText(err.message || 'Connection failed')}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="5" role="alert" style="color:#a61d24;">Error loading products: ${escapeStepText(err.message || 'Connection failed')}</td></tr>`;
       }
     }
   }

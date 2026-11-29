@@ -278,7 +278,7 @@ async function saveBranchEdits(){
     editingBranchId = null;
     await loadBranchesFromDb();
   } catch (err) {
-    alert(err.message || 'Could not update branch in database.');
+    alert(err.message || 'Could not update branch.');
   } finally {
     isSavingBranchEdits = false;
   }
@@ -287,7 +287,7 @@ async function saveBranchEdits(){
 async function removeBranch(card){
   const name = card.querySelector('.branch-name').textContent;
   const branchId = card.dataset.branchId;
-  if(!confirm(`Remove ${name} from the database?`)) return;
+  if(!confirm(`Remove ${name}?`)) return;
   try {
     await window.ownerAdminApi.deleteBranch(branchId);
     if(editingBranchId === branchId){
@@ -296,7 +296,7 @@ async function removeBranch(card){
     }
     await loadBranchesFromDb();
   } catch (err) {
-    alert(err.message || 'Could not remove branch from database.');
+    alert(err.message || 'Could not remove branch.');
   }
 }
 
@@ -391,9 +391,9 @@ async function saveBranch(){
     });
     closeModal('branchModal');
     await loadBranchesFromDb();
-    alert('Branch saved to database!');
+    alert('Branch saved!');
   } catch (err) {
-    alert(err.message || 'Could not save branch to database.');
+    alert(err.message || 'Could not save branch.');
   } finally {
     isSavingBranch = false;
   }
@@ -445,7 +445,7 @@ async function loadBranchesFromDb() {
     updateBranchListLayout();
   } catch (err) {
     branchEmptyState.hidden = false;
-    branchEmptyState.textContent = `Error loading branches from database: ${err.message || 'Connection failed'}`;
+    branchEmptyState.textContent = `Error loading branches: ${err.message || 'Connection failed'}`;
     branchEmptyState.style.color = '#a61d24';
   }
 }
@@ -504,18 +504,18 @@ async function loadBranchAdmins() {
   if (!tbody) return;
   try {
     const res = await fetch('/api/v1/admin/branch-admins', { credentials: 'include' });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) throw new Error('Could not load branch admin accounts.');
     const payload = await res.json();
     const items = Array.isArray(payload.items) ? payload.items : [];
     const mgrKpi = document.getElementById('branchManagersKpi');
     if (mgrKpi) mgrKpi.textContent = String(items.length);
     if (!items.length) {
-      tbody.innerHTML = '<tr><td colspan="5" class="muted">No branch admin accounts found in the database.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="5" class="muted">No branch admin accounts found.</td></tr>';
       return;
     }
     tbody.replaceChildren(...items.map(renderAdminManagerRow));
   } catch (err) {
-    tbody.innerHTML = `<tr><td colspan="5" role="alert" style="color:#a61d24;">Error loading branch admins from database: ${String(err.message || 'Connection failed').replace(/[<>&]/g, '')}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="5" role="alert" style="color:#a61d24;">Error loading branch admins: ${String(err.message || 'Connection failed').replace(/[<>&]/g, '')}</td></tr>`;
   }
 }
 
@@ -589,13 +589,13 @@ async function saveAdmin(){
         })();
     if (payload.item) savedItem = payload.item;
   } catch (err) {
-    alert(err.message || 'Could not save branch admin account to database.');
+    alert(err.message || 'Could not save branch admin account.');
     return;
   }
 
   await loadBranchAdmins();
   closeModal('adminModal');
-  alert('Branch admin account saved to database with hashed credentials!');
+  alert('Branch admin account saved!');
 }
 
 let dbBranchReportsCache = [];
@@ -629,7 +629,7 @@ async function loadBranchReportsFromDb() {
     renderBranchReports();
   } catch (err) {
     if (tbody) {
-      tbody.innerHTML = `<tr><td colspan="8" role="alert" style="color:#a61d24;">Error loading daily branch reports from database: ${String(err.message || 'Connection failed').replace(/[<>&]/g, '')}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="8" role="alert" style="color:#a61d24;">Error loading daily branch reports: ${String(err.message || 'Connection failed').replace(/[<>&]/g, '')}</td></tr>`;
     }
   }
 }
@@ -800,6 +800,6 @@ async function markCurrentReportReviewed() {
     openReportView(report.id);
   } catch (error) {
     console.error('Could not update report review status.', error);
-    alert(error.message || 'The review status could not be saved to the database.');
+    alert(error.message || 'The review status could not be saved.');
   }
 }

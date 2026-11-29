@@ -5,6 +5,7 @@ import hmac
 import json
 import os
 import re
+import secrets
 import time
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any
@@ -178,7 +179,7 @@ async def _mark_order_paid(
         where={
             "id": order.id,
             "customerId": authenticated_customer_id,
-            "paymentStatus": {"in": ["pending", "failed"]},
+            "paymentStatus": {"in": ["unpaid", "pending", "failed"]},
             "status": {"not": "cancelled"},
         },
         data={"paymentStatus": "completed"},
@@ -1109,7 +1110,6 @@ def customer_paymongo_checkout():
 
     async def create_checkout(db: Prisma):
         mode = _payment_mode()
-        headers = _paymongo_headers(mode)
         if entity_type == "booking":
             booking = await db.cateringbooking.find_first(
                 where={
@@ -1155,6 +1155,48 @@ def customer_paymongo_checkout():
             billing_email = (order.customer.email if order.customer else None) or identity.get("email") or ""
             billing_phone = (order.customer.phone if order.customer else None) or ""
             meta_id = str(order.id)
+
+        if mode == "test":
+            test_ref_id = f"test_{entity_type}_{meta_id}_{secrets.token_hex(6)}"
+            if entity_type == "booking":
+                await db.cateringbooking.update(
+                    where={"id": booking.id},
+                    data={
+                        "paymentIntentId": test_ref_id,
+                        "paymentEnvironment": "test",
+                        "paymentMethod": payment_method,
+                        "paymentStatus": "paid",
+                        "status": "confirmed" if str(booking.status or "").strip().lower() == "pending" else booking.status,
+                        "bookingStatus": "Confirmed" if str(booking.bookingStatus or "").strip().lower() in {"", "booking requested", "pending"} else booking.bookingStatus,
+                    },
+                )
+                return {
+                    "paid": True,
+                    "testMode": True,
+                    "paymentStatus": "paid",
+                    "paymentMethod": payment_method,
+                    "paymentIntentId": test_ref_id,
+                    "environment": "test",
+                }
+            await db.order.update(
+                where={"id": order.id},
+                data={
+                    "paymentIntentId": test_ref_id,
+                    "paymentEnvironment": "test",
+                    "paymentMethod": payment_method,
+                    "paymentStatus": "completed",
+                },
+            )
+            return {
+                "paid": True,
+                "testMode": True,
+                "paymentStatus": "completed",
+                "paymentMethod": payment_method,
+                "paymentIntentId": test_ref_id,
+                "environment": "test",
+            }
+
+        headers = _paymongo_headers(mode)
 
         amount_centavos = int((amount * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
         if amount_centavos < 2000:

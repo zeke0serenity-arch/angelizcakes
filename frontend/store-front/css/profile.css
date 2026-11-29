@@ -22,9 +22,14 @@
 }
 
 .profile-logout-action {
-  border-color: rgba(224, 191, 184, 0.45);
-  background: transparent;
-  color: #e0bfb8;
+  border-color: #f5d5de;
+  background: #ffffff;
+  color: #9a4560;
+}
+
+.profile-logout-action:hover {
+  background: #fdf0f3;
+  border-color: #e8a0b5;
 }
 
 .profile-view-action:hover,

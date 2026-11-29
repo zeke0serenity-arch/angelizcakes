@@ -72,6 +72,24 @@
     }
   }
 
+  function fitSidebarAdminName(nameEl) {
+    if (!nameEl) return;
+    const rawW = nameEl.parentElement?.clientWidth || 0;
+    const availableWidth = rawW > 40 ? rawW : 216;
+    nameEl.style.whiteSpace = "nowrap";
+    for (const size of [16, 15, 14, 13, 12]) {
+      nameEl.style.fontSize = `${size}px`;
+      if (nameEl.scrollWidth <= availableWidth) {
+        return;
+      }
+    }
+    nameEl.style.whiteSpace = "normal";
+    nameEl.style.fontSize = "13.5px";
+    if (nameEl.scrollHeight > 72) {
+      nameEl.style.fontSize = "12.5px";
+    }
+  }
+
   function applyProfileToShell() {
     const displayName = authState.profile?.name || authState.user?.name || authState.user?.email || "Branch Manager";
     const branchLabel = authState.branchName || "Angeliz Cakes";
@@ -85,7 +103,11 @@
     const nameEl = document.querySelector(".ac-name");
     const initialsEl = document.querySelector(".ac-avatar-initials");
     const headerNameEl = document.querySelector(".owner-admin-profile-name");
-    if (nameEl) nameEl.textContent = displayName;
+    if (nameEl) {
+      nameEl.textContent = displayName;
+      fitSidebarAdminName(nameEl);
+      requestAnimationFrame(() => fitSidebarAdminName(nameEl));
+    }
     if (initialsEl) initialsEl.textContent = initials;
     if (headerNameEl) {
       headerNameEl.textContent = branchLabel;

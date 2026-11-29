@@ -66,9 +66,19 @@
     if (updateHistory && window.history?.replaceState) {
       const targetFile = isRegister ? "register.html" : "login.html";
       if (!window.location.pathname.endsWith(targetFile)) {
-        window.history.replaceState({ mode }, "", targetFile);
+        window.history.replaceState({ mode }, "", `${targetFile}${window.location.search || ""}`);
       }
     }
+  }
+
+  function getCustomerRedirectUrl() {
+    const params = new URLSearchParams(window.location.search);
+    const next = String(params.get("next") || "").trim();
+    if (next === "profile") return "../index.html#profile";
+    if (next.startsWith("#") && /^#[A-Za-z0-9_-]+$/.test(next)) {
+      return `../index.html${next}`;
+    }
+    return "../index.html";
   }
 
   document.querySelectorAll("[data-switch-mode]").forEach(trigger => {
@@ -319,7 +329,7 @@
       } else if (userRole === "admin") {
         window.location.replace("/branch-admin/");
       } else {
-        window.location.replace("../index.html");
+        window.location.replace(getCustomerRedirectUrl());
       }
     } catch (_err) {
       if (loginStatus) loginStatus.textContent = "";
@@ -401,7 +411,7 @@
         return;
       }
       localStorage.removeItem("angeliz_static_customer_signed_out");
-      window.location.href = "../index.html";
+      window.location.href = getCustomerRedirectUrl();
     } catch (_err) {
       if (registerStatus) registerStatus.textContent = "";
       showConnectionError();
@@ -411,4 +421,8 @@
   });
 
   setMode(stage?.dataset.initialMode || "login", false);
+  const initialStatus = new URLSearchParams(window.location.search).get("status");
+  if (initialStatus && loginStatus) {
+    loginStatus.textContent = initialStatus;
+  }
 })();

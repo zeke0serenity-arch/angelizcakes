@@ -105,7 +105,7 @@
       console.error('Could not load customers from database:', error);
       accountRowsBody.querySelectorAll('[data-account-row]').forEach(tr => tr.remove());
       accountSearchEmpty.hidden = false;
-      accountSearchEmpty.innerHTML = `<td colspan="10" role="alert" style="color:#a61d24;">Error loading customers from database: ${String(error.message || 'Connection failed').replace(/[<>&]/g, '')}</td>`;
+      accountSearchEmpty.innerHTML = `<td colspan="10" role="alert" style="color:#a61d24;">Error loading customers: ${String(error.message || 'Connection failed').replace(/[<>&]/g, '')}</td>`;
     }
   }
 
@@ -118,7 +118,7 @@
       const data = await window.ownerAdminApi.getLoginHistory();
       const items = Array.isArray(data.items) ? data.items : [];
       if (!items.length) {
-        loginBody.innerHTML = '<tr><td colspan="5" class="muted">No login or logout events recorded in the database yet.</td></tr>';
+        loginBody.innerHTML = '<tr><td colspan="5" class="muted">No login or logout events recorded yet.</td></tr>';
         return;
       }
       loginBody.replaceChildren(...items.map(item => {
@@ -142,7 +142,7 @@
         return tr;
       }));
     } catch (err) {
-      loginBody.innerHTML = `<tr><td colspan="5" role="alert" style="color:#a61d24;">Error loading login/logout history from database: ${String(err.message || 'Connection failed').replace(/[<>&]/g, '')}</td></tr>`;
+      loginBody.innerHTML = `<tr><td colspan="5" role="alert" style="color:#a61d24;">Error loading login/logout history: ${String(err.message || 'Connection failed').replace(/[<>&]/g, '')}</td></tr>`;
     }
   }
 

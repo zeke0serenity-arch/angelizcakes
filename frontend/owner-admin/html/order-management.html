@@ -19,19 +19,24 @@
   <section class="section">
     <div class="kpi-grid">
       <div class="card">
-        <div class="kpi-label">Orders In Progress</div>
-        <div class="kpi-value" id="kpiOrdersInProgress">0</div>
-        <div class="kpi-delta up">Currently in production</div>
+        <div class="kpi-label">Pending Package Orders</div>
+        <div class="kpi-value" id="kpiPendingPackageOrders">0</div>
+        <div class="kpi-delta up">Awaiting confirmation or completion</div>
       </div>
       <div class="card">
-        <div class="kpi-label">Ready for Pickup / Delivery</div>
-        <div class="kpi-value" id="kpiOrdersReady">0</div>
-        <div class="kpi-delta up">Awaiting handover</div>
+        <div class="kpi-label">Cake Orders</div>
+        <div class="kpi-value" id="kpiCakeOrders">0</div>
+        <div class="kpi-delta up">Preset &amp; custom cake bookings</div>
       </div>
       <div class="card">
-        <div class="kpi-label">Completed Today</div>
-        <div class="kpi-value" id="kpiOrdersCompleted">0</div>
-        <div class="kpi-delta up">Across branches</div>
+        <div class="kpi-label">Completed Cake Orders</div>
+        <div class="kpi-value" id="kpiCompletedCakeOrders">0</div>
+        <div class="kpi-delta up">Delivered or picked up</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Package Orders</div>
+        <div class="kpi-value" id="kpiPackageOrders">0</div>
+        <div class="kpi-delta up">All package &amp; catering bookings</div>
       </div>
     </div>
   </section>
@@ -68,7 +73,7 @@
         <table class="table">
           <thead><tr><th>Order / Ref</th><th>Customer</th><th>Branch</th><th>Amount</th><th>Status</th></tr></thead>
           <tbody id="posOrderRows">
-            <tr><td colspan="5" class="muted">Loading POS orders from database…</td></tr>
+            <tr><td colspan="5" class="muted">Loading POS orders…</td></tr>
           </tbody>
         </table>
       </div>

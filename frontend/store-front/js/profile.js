@@ -234,6 +234,7 @@ function renderProfileOrders(panel, orders, actions = {}) {
 
     const orderStatusLc = String(order.status || "").trim().toLowerCase();
     const payStatusLc = String(order.paymentStatus || "").trim().toLowerCase();
+    const isPaid = payStatusLc === "paid" || payStatusLc === "completed";
     const isOrderConfirmed = order.bookingOnly
       ? Boolean(order.confirmedPrice)
       : (["confirmed", "processing", "ready", "completed"].includes(orderStatusLc) && Number(order.totalAmount || 0) > 0);
@@ -241,8 +242,7 @@ function renderProfileOrders(panel, orders, actions = {}) {
     const canPayBooking = Boolean(actions.onPayBooking)
       && isOrderConfirmed
       && Boolean(payableAmountText)
-      && payStatusLc !== "paid"
-      && payStatusLc !== "completed"
+      && !isPaid
       && orderStatusLc !== "cancelled";
     if (canPayBooking) {
       const paymentDialog = document.createElement("dialog");
@@ -292,6 +292,7 @@ function renderProfileOrders(panel, orders, actions = {}) {
     }
 
     const canMarkReceived = Boolean(actions.onReceived)
+      && isPaid
       && !order.received
       && (String(order.status || "").trim().toLowerCase() === "ready"
         || String(order.productionStatus || "").trim().toLowerCase() === "ready");

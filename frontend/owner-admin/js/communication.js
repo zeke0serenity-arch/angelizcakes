@@ -86,7 +86,7 @@
       inquiries = [...mappedConvs, ...mappedInqs];
     } catch (err) {
       inquiries = [];
-      lastLoadError = `Error loading messages from database: ${err.message || "Connection failed"}`;
+      lastLoadError = `Error loading messages: ${err.message || "Connection failed"}`;
     }
     renderInbox();
   }
@@ -196,7 +196,7 @@
           activeFolder = "archived";
           selectedInquiryId = inquiry.id;
           await loadConversationsFromDb();
-          status.textContent = "Reply sent, saved to database, and message archived.";
+          status.textContent = "Reply sent and message archived.";
         } catch (error) {
           console.error("Could not save reply and archive storefront inquiry:", error);
           status.textContent = error.message || "Could not send reply. Please try again.";
