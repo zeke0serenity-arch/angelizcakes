@@ -108,7 +108,7 @@ body {
 .ac-toggle:hover {
   background: #fff8fa;
   box-shadow: 0 6px 16px rgba(212, 122, 151, 0.2);
-  color: #0f766e;
+  color: #0284c7;
 }
 
 .owner-admin-icon-button svg,
@@ -237,7 +237,7 @@ body {
   height: 100vh;
   overflow: hidden;
   border-right: 1px solid #f5d5de;
-  background: linear-gradient(180deg, #fff8fa, #fdf0f3 60%, #f0f7f8);
+  background: linear-gradient(180deg, #fff8fa, #fdf0f3 60%, #f0f9ff);
   box-shadow: 2px 0 24px rgba(212, 122, 151, 0.08);
   color: #3a2830;
   font-family: "Inter", "Segoe UI", system-ui, sans-serif;
@@ -333,7 +333,7 @@ body {
   height: 64px;
   padding: 3px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #e8a0b5, #2dd4bf);
+  background: linear-gradient(135deg, #e8a0b5, #38bdf8);
   box-shadow: 0 4px 14px rgba(212, 122, 151, 0.2);
   transition: width 0.28s ease, height 0.28s ease;
 }
@@ -372,7 +372,7 @@ body {
   height: 100%;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, #fdf0f3, #e8f5f3);
+  background: linear-gradient(135deg, #fdf0f3, #e0f2fe);
   color: #9a4560;
   font-size: 22px;
   font-weight: 800;
@@ -495,13 +495,13 @@ body {
 }
 
 .ac-link:hover {
-  background: linear-gradient(135deg, #e8f5f3, #fce4ea);
+  background: linear-gradient(135deg, #e0f2fe, #fce4ea);
   box-shadow: 0 4px 14px rgba(212, 122, 151, 0.16);
   color: #9a4560;
 }
 
 .ac-link.active {
-  background: linear-gradient(90deg, #fce4ea, #e8f5f3);
+  background: linear-gradient(90deg, #fce4ea, #e0f2fe);
   box-shadow: 0 2px 8px rgba(212, 122, 151, 0.12);
   color: #9a4560;
   font-weight: 600;
@@ -514,7 +514,7 @@ body {
   left: 0;
   width: 3px;
   border-radius: 0 4px 4px 0;
-  background: linear-gradient(180deg, #2dd4bf, #d47a97);
+  background: linear-gradient(180deg, #38bdf8, #d47a97);
   content: "";
 }
 
@@ -543,7 +543,7 @@ body {
   padding: 11px 10px;
   border: 1px solid #f5d5de;
   border-radius: 12px;
-  background: linear-gradient(135deg, #fce4ea, #e8f5f3);
+  background: linear-gradient(135deg, #fce4ea, #e0f2fe);
   color: #9a4560;
   cursor: pointer;
   font-family: inherit;
@@ -553,7 +553,7 @@ body {
 }
 
 .ac-quick-btn:hover {
-  background: linear-gradient(135deg, #e8f5f3, #fce4ea);
+  background: linear-gradient(135deg, #e0f2fe, #fce4ea);
   box-shadow: 0 4px 14px rgba(212, 122, 151, 0.16);
 }
 

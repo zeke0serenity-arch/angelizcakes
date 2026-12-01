@@ -3,10 +3,10 @@
   // Specialty offerings shown in the chart
   const channels = [
     { key:'cakes', label:'Custom Cakes', color:'#E8A0B5' },
-    { key:'grazing', label:'Grazing Tables', color:'#5EEAD4' },
+    { key:'grazing', label:'Grazing Tables', color:'#7dd3fc' },
     { key:'pastry', label:'Pastry Buffets', color:'#A8C8E8' },
     { key:'party', label:'Party Packages', color:'#D47A97' },
-    { key:'bundles', label:'Food Bundles', color:'#0F766E' }
+    { key:'bundles', label:'Food Bundles', color:'#0284c7' }
   ];
 
   // Values per period: [custom cakes, grazing tables, pastry buffets, party packages, food bundles]
@@ -74,7 +74,7 @@
 
       parts.push(`<text x="${center}" y="${H-14}" text-anchor="middle" font-size="11" fill="#8B6B78" font-family="Inter,sans-serif">${item.label}</text>`);
       parts.push(`<rect x="${x}" y="${y}" width="${barWidth}" height="${height}" rx="7" fill="${item.color}"/>`);
-      parts.push(`<text x="${center}" y="${y-9}" text-anchor="middle" font-size="10" font-weight="700" fill="#0F766E" font-family="Inter,sans-serif">${fmtFull(item.value)}</text>`);
+      parts.push(`<text x="${center}" y="${y-9}" text-anchor="middle" font-size="10" font-weight="700" fill="#0284c7" font-family="Inter,sans-serif">${fmtFull(item.value)}</text>`);
     });
 
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`);

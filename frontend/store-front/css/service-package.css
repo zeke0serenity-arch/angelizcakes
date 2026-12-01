@@ -282,7 +282,7 @@
 #storefrontServicePackage .service-package-status {
   min-height: 1.4rem;
   margin: 14px auto 0;
-  color: var(--store-teal, #0f766e);
+  color: var(--store-teal, #0284c7);
   font-size: 12px;
   text-align: center;
 }
@@ -724,8 +724,8 @@
   margin: 0 auto 12px;
   place-items: center;
   border-radius: 50%;
-  background: var(--store-teal-soft, #e5f4f1);
-  color: var(--store-teal, #0f766e);
+  background: var(--store-teal-soft, #e0f2fe);
+  color: var(--store-teal, #0284c7);
   font-size: 20px;
 }
 

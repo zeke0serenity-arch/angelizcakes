@@ -1,12 +1,12 @@
 :root {
   --pink-bg: #fce4ea;
   --pink-deep: #9a4560;
-  --pink-deep-hover: #0f766e;
+  --pink-deep-hover: #0284c7;
   --input-bg: #ffffff;
   --ink: #3a2830;
   --muted-ink: #6b5058;
   --white: #ffffff;
-  --rose-link: #0f766e;
+  --rose-link: #0284c7;
   --card-border: #f5d5de;
   --slide-ease: cubic-bezier(0.65, 0, 0.35, 1);
   --slide-dur: 0.65s;
@@ -22,7 +22,7 @@ html,
 body {
   height: 100%;
   font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-  background: linear-gradient(135deg, #fdf0f3 0%, #fce4ea 40%, #eaf3f5 100%);
+  background: linear-gradient(135deg, #fdf0f3 0%, #fce4ea 40%, #e0f2fe 100%);
   color: var(--ink);
   overflow-x: hidden;
   -webkit-text-size-adjust: 100%;
@@ -99,7 +99,7 @@ body {
 
 .auth-back-pill:hover {
   background: #ffffff;
-  color: #0f766e;
+  color: #0284c7;
   transform: translateY(-1px);
 }
 
@@ -109,7 +109,7 @@ body {
   width: 100vw;
   min-height: 100dvh;
   overflow: hidden;
-  background: linear-gradient(135deg, #fdf0f3 0%, #fce4ea 40%, #eaf3f5 100%);
+  background: linear-gradient(135deg, #fdf0f3 0%, #fce4ea 40%, #e0f2fe 100%);
 }
 
 .auth-backdrop-photo {
@@ -297,9 +297,9 @@ body {
 
 .auth-field input:focus {
   outline: none;
-  border-color: #0f766e;
+  border-color: #0284c7;
   background: #fff;
-  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.14);
+  box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.14);
 }
 
 .auth-submit-btn {
@@ -322,8 +322,8 @@ body {
 }
 
 .auth-submit-btn:hover {
-  background: linear-gradient(135deg, #2dd4bf, #0f766e);
-  box-shadow: 0 8px 20px rgba(15, 118, 110, 0.25);
+  background: linear-gradient(135deg, #38bdf8, #0284c7);
+  box-shadow: 0 8px 20px rgba(2, 132, 199, 0.25);
   transform: translateY(-1px);
 }
 
@@ -427,9 +427,9 @@ body {
 
 .auth-google-circle:hover {
   transform: translateY(-2px) scale(1.05);
-  color: #0f766e;
-  border-color: #0f766e;
-  box-shadow: 0 10px 22px rgba(15, 118, 110, 0.2);
+  color: #0284c7;
+  border-color: #0284c7;
+  box-shadow: 0 10px 22px rgba(2, 132, 199, 0.2);
 }
 
 /* Tablet (769px - 1024px): keep wave stack wide enough so 56% safe zone fits comfortably */
@@ -463,20 +463,20 @@ body {
   }
 
   .auth-panel {
-    width: 100vw;
-    top: 175px;
+    width: 100%;
+    top: 165px;
     bottom: 0;
-    height: calc(100dvh - 175px);
-    background: linear-gradient(180deg, #fff8fa 0%, #fdf0f3 60%, #eaf3f5 100%);
-    border-top-left-radius: 28px;
-    border-top-right-radius: 28px;
+    height: calc(100dvh - 165px);
+    background: linear-gradient(180deg, #fff8fa 0%, #fdf0f3 60%, #e0f2fe 100%);
+    border-top-left-radius: 26px;
+    border-top-right-radius: 26px;
     box-shadow: 0 -10px 28px rgba(58, 40, 48, 0.16);
-    align-items: stretch;
+    align-items: flex-start;
   }
 
   .auth-panel-login,
   .auth-panel-register {
-    padding: 26px 22px 36px;
+    padding: 20px 16px 28px;
   }
 
   /* Subtle organic pink wave accents clipped cleanly inside the rounded mobile sheet */
@@ -486,13 +486,38 @@ body {
   }
 
   .auth-pane {
-    max-width: 440px;
+    width: 100%;
+    max-width: 500px;
     margin: 0 auto;
-    padding: 2px;
+    padding: 22px 18px;
+    border-radius: 20px;
+  }
+
+  .auth-form,
+  .auth-field,
+  .auth-field input,
+  .auth-submit-btn,
+  .auth-links-row {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
   }
 
   .auth-row-2 {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 420px) {
+  .auth-panel-login,
+  .auth-panel-register {
+    padding: 16px 12px 24px;
+  }
+
+  .auth-pane {
+    max-width: 100%;
+    padding: 18px 14px;
+    border-radius: 18px;
   }
 }
 

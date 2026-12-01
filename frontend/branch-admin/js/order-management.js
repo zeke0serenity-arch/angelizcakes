@@ -522,14 +522,23 @@
             });
             return found?.value || 'Standard';
           };
-          const tierSel = sels.find(s => {
-            const lbl = String(s.key || s.label || '').toLowerCase();
-            return lbl.includes('tier') && !lbl.includes('layer');
-          });
-          const tierSizesSummary = Array.isArray(tierSel?.sizes) && tierSel.sizes.length
-            ? tierSel.sizes.map(t => `Tier ${t.tier}: ${[t.height && `H ${t.height}in`, t.width && `W ${t.width}in`].filter(Boolean).join(' x ')}`).filter(s => !s.endsWith(': ')).join('; ')
+          const structureType = String(order.structureType || pick('structure') || 'Tier').trim();
+          const isLayerMode = structureType.toLowerCase() === 'layer';
+          const sizeSel = sels.find(s => Array.isArray(s.sizes) || s.letBakerDecideSizes !== undefined);
+          const tierSizesSummary = Array.isArray(sizeSel?.sizes) && sizeSel.sizes.length
+            ? (isLayerMode
+                ? [
+                    sizeSel.sizes[0]?.width ? `Shared W ${sizeSel.sizes[0].width}in` : '',
+                    sizeSel.sizes.map(t => (t.height ? `Layer ${t.tier}: H ${t.height}in` : '')).filter(Boolean).join('; ')
+                  ].filter(Boolean).join(' · ')
+                : sizeSel.sizes.map(t => `Tier ${t.tier}: ${[t.height && `H ${t.height}in`, t.width && `W ${t.width}in`].filter(Boolean).join(' x ')}`).filter(s => !s.endsWith(': ')).join('; '))
             : '';
-          const sizeText = tierSel?.letBakerDecideSizes ? 'Baker decides sizes' : (tierSizesSummary || 'Standard');
+          const sizeText = sizeSel?.letBakerDecideSizes ? 'Baker decides sizes' : (tierSizesSummary || 'Standard');
+          const outerSel = sels.find(s => String(s.key || s.label || '').toLowerCase().includes('outer'));
+          const addOnsSel = sels.find(s => String(s.key || s.label || '').toLowerCase().includes('add_on') || String(s.label || '').toLowerCase().includes('add-on'));
+          const addOnsList = Array.isArray(addOnsSel?.values)
+            ? addOnsSel.values
+            : (addOnsSel?.value ? String(addOnsSel.value).split(',').map(v => v.trim()).filter(Boolean) : []);
           const saved = await window.branchAdminApi.createWalkInCakeOrder({
             orderType: 'custom-cake',
             customerName: order.customerName,
@@ -537,13 +546,16 @@
             customerPhone: order.contactNumber,
             occasion: pick('occasion'),
             theme: pick('theme'),
-            color: pick('color'),
-            layers: pick('layer'),
-            tiers: tierSel?.value || '1 Tier',
+            structureType,
+            layers: isLayerMode ? (sizeSel?.value || pick('layer')) : undefined,
+            tiers: isLayerMode ? undefined : (sizeSel?.value || pick('tier', 'layer')),
             size: sizeText,
-            tierDimensions: tierSel?.letBakerDecideSizes ? [] : (Array.isArray(tierSel?.sizes) ? tierSel.sizes : []),
+            tierDimensions: sizeSel?.letBakerDecideSizes ? [] : (Array.isArray(sizeSel?.sizes) ? sizeSel.sizes : []),
             flavor: pick('flavor'),
-            frosting: pick('frosting'),
+            baseFrosting: pick('frosting'),
+            outerFinish: String(outerSel?.value || '').trim() || undefined,
+            addOns: addOnsList.length ? addOnsList : undefined,
+            stepNotes: order.stepNotes || undefined,
             dedication: order.dedication,
             deliveryDate: order.dateNeeded,
             deliveryTime: order.timeNeeded,
@@ -1264,19 +1276,24 @@
 
       const customItem = items.find(i => i.customCakeRequest)?.customCakeRequest;
       if (customItem) {
+        const stepNotesText = customItem.stepNotes && typeof customItem.stepNotes === 'object'
+          ? Object.entries(customItem.stepNotes).map(([k, v]) => `${k}: ${v}`).join(' | ')
+          : '';
         orderDetailsSections.append(createOrderDetailCard('Custom Cake Details', [
           { label: 'Occasion', value: customItem.occasion },
+          { label: 'Theme & Color', value: customItem.theme },
+          { label: 'Structure', value: customItem.structureType || 'Tier' },
+          ...(customItem.layers ? [{ label: 'Layers', value: customItem.layers }] : []),
+          ...(customItem.tiers ? [{ label: 'Tiers', value: customItem.tiers }] : []),
           { label: 'Size / Dimensions', value: customItem.size },
-          { label: 'Layers', value: customItem.layers },
-          { label: 'Tiers', value: customItem.tiers },
           { label: 'Flavor', value: customItem.flavor },
-          { label: 'Frosting', value: customItem.frosting },
-          { label: 'Theme', value: customItem.theme },
-          { label: 'Color', value: customItem.color },
-          { label: 'Size Pricing (Per Inch)', value: fmtMoney(customItem.sizePrice) },
-          { label: 'Selection Base Pricing', value: fmtMoney(customItem.selectionBasePrice) },
+          { label: 'Base Frosting', value: customItem.baseFrosting || customItem.frosting || 'Standard' },
+          { label: 'Outer Finish', value: customItem.outerFinish || 'Standard' },
+          { label: 'Add-ons', value: customItem.addOns || 'None' },
+          { label: 'Total Base Pricing', value: fmtMoney(customItem.selectionBasePrice) },
           { label: 'Fulfillment Fee', value: fmtMoney(customItem.fulfillmentFee) },
           { label: 'Dedication', value: customItem.dedication || 'None' },
+          ...(stepNotesText ? [{ label: 'Step Notes', value: stepNotesText }] : []),
           { label: 'Notes', value: customItem.notes || 'None' }
         ]));
 

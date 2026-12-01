@@ -438,7 +438,7 @@
               link.href = `https://maps.google.com/?q=${encodeURIComponent(`${item.latitude},${item.longitude}`)}`;
               link.target = '_blank';
               link.rel = 'noopener noreferrer';
-              link.style.color = '#0F766E';
+              link.style.color = '#0284c7';
               link.style.fontWeight = '600';
               link.textContent = item.location || `${item.latitude}, ${item.longitude}`;
               tdLoc.append(link);

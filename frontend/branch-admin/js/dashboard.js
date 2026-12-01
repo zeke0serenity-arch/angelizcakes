@@ -91,7 +91,7 @@
     }
 
     const ratings = [
-      { stars:5, count:counts[5], color:'linear-gradient(90deg,#5EEAD4,#0F766E)' },
+      { stars:5, count:counts[5], color:'linear-gradient(90deg,#7dd3fc,#0284c7)' },
       { stars:4, count:counts[4], color:'linear-gradient(90deg,#B9D7EA,#3E7C9E)' },
       { stars:3, count:counts[3], color:'linear-gradient(90deg,#FCD34D,#D97706)' },
       { stars:2, count:counts[2], color:'linear-gradient(90deg,#FCA5A5,#DC2626)' },

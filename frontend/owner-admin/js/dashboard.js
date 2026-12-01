@@ -18,7 +18,7 @@ const salesData = {
     byBranch: {}
   }
 };
-const channelColors = {website:'#2DD4BF', pos:'#D47A97', grabfood:'#A8C8E8'};
+const channelColors = {website:'#38bdf8', pos:'#D47A97', grabfood:'#A8C8E8'};
 const channelLabels = {website:'Website', pos:'POS', grabfood:'GrabFood'};
 
 let dashboardBranches = [];
@@ -130,7 +130,7 @@ function renderSales(key){
   });
 
   const fillColors = {
-    website: ['#2DD4BF', 'rgb(45, 212, 191)'],
+    website: ['#38bdf8', 'rgb(56, 189, 248)'],
     pos: ['#D47A97', 'rgb(212, 122, 151)'],
     grabfood: ['#A8C8E8', 'rgb(168, 200, 232)']
   };

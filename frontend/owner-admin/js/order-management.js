@@ -332,19 +332,24 @@
 
       const customItem = items.find(i => i.customCakeRequest)?.customCakeRequest;
       if (customItem) {
+        const stepNotesText = customItem.stepNotes && typeof customItem.stepNotes === "object"
+          ? Object.entries(customItem.stepNotes).map(([k, v]) => `${k}: ${v}`).join(" | ")
+          : "";
         details.append(createOrderCard("Custom Cake Details", [
           { label: "Occasion", value: customItem.occasion },
+          { label: "Theme & Color", value: customItem.theme },
+          { label: "Structure", value: customItem.structureType || "Tier" },
+          ...(customItem.layers ? [{ label: "Layers", value: customItem.layers }] : []),
+          ...(customItem.tiers ? [{ label: "Tiers", value: customItem.tiers }] : []),
           { label: "Size / Dimensions", value: customItem.size },
-          { label: "Layers", value: customItem.layers },
-          { label: "Tiers", value: customItem.tiers },
           { label: "Flavor", value: customItem.flavor },
-          { label: "Frosting", value: customItem.frosting },
-          { label: "Theme", value: customItem.theme },
-          { label: "Color", value: customItem.color },
-          { label: "Size Pricing (Per Inch)", value: formatMoney(customItem.sizePrice) },
-          { label: "Selection Base Pricing", value: formatMoney(customItem.selectionBasePrice) },
+          { label: "Base Frosting", value: customItem.baseFrosting || customItem.frosting || "Standard" },
+          { label: "Outer Finish", value: customItem.outerFinish || "Standard" },
+          { label: "Add-ons", value: customItem.addOns || "None" },
+          { label: "Total Base Pricing", value: formatMoney(customItem.selectionBasePrice) },
           { label: "Fulfillment Fee", value: formatMoney(customItem.fulfillmentFee) },
           { label: "Dedication", value: customItem.dedication || "None" },
+          ...(stepNotesText ? [{ label: "Step Notes", value: stepNotesText }] : []),
           { label: "Notes", value: customItem.notes || "None" }
         ]));
 

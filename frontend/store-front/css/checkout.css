@@ -552,8 +552,8 @@
   height: 52px;
   place-items: center;
   border-radius: 50%;
-  background: var(--store-teal-soft, #e5f4f1);
-  color: var(--store-teal, #0f766e);
+  background: var(--store-teal-soft, #e0f2fe);
+  color: var(--store-teal, #0284c7);
   font-size: 20px;
 }
 

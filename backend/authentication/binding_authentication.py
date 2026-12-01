@@ -155,9 +155,10 @@ app.config.update(
 )
 if app_environment == 'production':
     trusted_hosts = {os.environ['DOMAIN'].strip().lower()}
-    railway_domain = os.getenv('RAILWAY_PUBLIC_DOMAIN', '').strip().lower()
-    if railway_domain:
-        trusted_hosts.add(railway_domain)
+    for vercel_env in ('VERCEL_URL', 'VERCEL_BRANCH_URL', 'VERCEL_PROJECT_PRODUCTION_URL'):
+        vercel_host = os.getenv(vercel_env, '').strip().lower()
+        if vercel_host:
+            trusted_hosts.add(vercel_host.removeprefix('https://').removeprefix('http://').rstrip('/'))
     trusted_hosts.update(
         host.strip().lower()
         for host in os.getenv('ADDITIONAL_TRUSTED_HOSTS', '').split(',')
@@ -180,6 +181,11 @@ frontend_origins = {
     ).split(',')
     if origin.strip()
 }
+if app_environment == 'production':
+    for vercel_env in ('VERCEL_URL', 'VERCEL_BRANCH_URL', 'VERCEL_PROJECT_PRODUCTION_URL'):
+        vercel_host = os.getenv(vercel_env, '').strip().removeprefix('https://').removeprefix('http://').rstrip('/')
+        if vercel_host:
+            frontend_origins.add(f'https://{vercel_host}')
 
 
 @app.after_request

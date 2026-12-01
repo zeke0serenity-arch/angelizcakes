@@ -63,7 +63,7 @@
         height: 44px;
         border-radius: 50%;
         border: 3.5px solid #fdf0f3;
-        border-top-color: #0f766e;
+        border-top-color: #0284c7;
         animation: amoSpin 0.8s linear infinite;
       }
       #${OVERLAY_ID} .amo-icon {
@@ -76,8 +76,8 @@
         font-weight: 800;
       }
       #${OVERLAY_ID} .amo-icon.is-success {
-        background: rgba(45, 212, 191, 0.16);
-        color: #0f766e;
+        background: rgba(56, 189, 248, 0.16);
+        color: #0284c7;
       }
       #${OVERLAY_ID} .amo-icon.is-error {
         background: #fdebec;
@@ -108,7 +108,7 @@
         cursor: pointer;
       }
       #${OVERLAY_ID} .amo-dismiss:hover {
-        background: linear-gradient(135deg, #2dd4bf, #0f766e);
+        background: linear-gradient(135deg, #38bdf8, #0284c7);
       }
       @keyframes amoSpin {
         to { transform: rotate(360deg); }

@@ -1,49 +1,104 @@
 "use strict";
 
-// Step definitions — options & pricing are loaded strictly from PostgreSQL (window.storefrontData.customizationOptions).
+// Step definitions — options & pricing are loaded from the bakery catalog (window.storefrontData.customizationOptions).
 const customizationSamples = [
   {
     stepNum: 1,
     field: "Occasion",
     stepKey: "occasion",
-    title: "What's the occasion?"
+    title: "What's the occasion?",
+    optionalInput: {
+      label: "Custom occasion or extra detail (optional)",
+      placeholder: "e.g., 50th Golden Anniversary, Baby Shower, Baptism…"
+    }
   },
   {
     stepNum: 2,
     field: "Theme & Color",
     stepKey: "theme",
-    title: "Pick your theme & color"
+    title: "Pick your theme & color",
+    optionalInput: {
+      label: "Custom theme, color palette, or motif (optional)",
+      placeholder: "e.g., Blush pink & sage green with gold accents…"
+    }
   },
   {
     stepNum: 3,
-    field: "Layers per tier",
-    stepKey: "layers",
-    title: "How many cake layers?",
-    priced: true
+    field: "Cake Structure",
+    stepKey: "structure",
+    title: "Choose your cake structure",
+    staticOptions: [
+      {
+        label: "Layer",
+        description: "Single-body cake built with stacked cake layers sharing the same width."
+      },
+      {
+        label: "Tier",
+        description: "Multi-level stacked cake where each tier can have its own height and width."
+      }
+    ]
   },
   {
     stepNum: 4,
-    field: "Tiers",
-    stepKey: "tiers",
-    title: "How many cake tiers?",
-    tierSizes: true,
-    priced: true
+    field: "Layers / Tiers",
+    stepKey: "structure_size",
+    title: "Choose your cake layers or tiers",
+    dynamicStructureSizes: true,
+    priced: true,
+    optionalInput: {
+      label: "Custom size or structure note (optional)",
+      placeholder: "e.g., Heart-shaped cake, extra tall base, specific proportions…"
+    }
   },
   {
     stepNum: 5,
     field: "Flavor",
     stepKey: "flavor",
     title: "Pick your flavor",
-    priced: true
+    priced: true,
+    optionalInput: {
+      label: "Custom flavor or filling request (optional)",
+      placeholder: "e.g., Less sweet, strawberry compote filling, dark chocolate ganache…"
+    }
   },
   {
     stepNum: 6,
-    field: "Frosting",
-    stepKey: "frosting",
-    title: "Choose your frosting",
-    priced: true
+    field: "Base Frosting",
+    stepKey: "base_frosting",
+    fallbackStepKeys: ["frosting"],
+    title: "Choose your base frosting",
+    priced: true,
+    optionalInput: {
+      label: "Custom base frosting note (optional)",
+      placeholder: "e.g., Light buttercream coat, Swiss meringue, cream cheese…"
+    }
   },
   {
+    stepNum: 7,
+    field: "Outer Finish",
+    stepKey: "outer_finish",
+    title: "Choose your outer finish",
+    priced: true,
+    optionalInput: {
+      label: "Custom outer finish note (optional)",
+      placeholder: "e.g., Smooth matte, watercolor ombre, textured palette knife, drip…"
+    }
+  },
+  {
+    stepNum: 8,
+    field: "Add-ons",
+    stepKey: "add_ons",
+    title: "Choose add-ons (optional)",
+    priced: true,
+    multiSelect: true,
+    skippable: true,
+    optionalInput: {
+      label: "Custom add-on request (optional)",
+      placeholder: "e.g., Custom acrylic topper, fresh flowers, macarons, edible print…"
+    }
+  },
+  {
+    stepNum: 9,
     field: "Personalize & Schedule",
     title: "Personalize & schedule",
     form: true,
@@ -179,27 +234,73 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
     return Number(opt?.price ?? opt?.priceModifier ?? 0);
   }
 
+  function getDbOptionsByKeys(keys) {
+    const normalizedKeys = keys
+      .map(k => String(k || "").trim().toLowerCase())
+      .filter(Boolean);
+    for (const key of normalizedKeys) {
+      const exact = dbCustomizationOptions
+        .filter(opt => {
+          if (!opt || opt.isActive === false) return false;
+          const optField = String(opt.field || "").trim().toLowerCase();
+          return optField === key;
+        })
+        .sort((a, b) => Number(a.sortOrder || 0) - Number(b.sortOrder || 0));
+      if (exact.length) return exact;
+    }
+    for (const key of normalizedKeys) {
+      const loose = dbCustomizationOptions
+        .filter(opt => {
+          if (!opt || opt.isActive === false) return false;
+          const optField = String(opt.field || "").trim().toLowerCase();
+          const optStepStr = String(opt.step || "").trim().toLowerCase();
+          return optField.includes(key) || optStepStr.includes(key);
+        })
+        .sort((a, b) => Number(a.sortOrder || 0) - Number(b.sortOrder || 0));
+      if (loose.length) return loose;
+    }
+    return [];
+  }
+
+  function getStructureMode() {
+    return String(selections[2] || "").trim().toLowerCase() === "layer" ? "layer" : "tier";
+  }
+
+  function getEffectiveStepKey(step) {
+    if (step.dynamicStructureSizes) {
+      return getStructureMode() === "layer" ? "layers" : "tiers";
+    }
+    return step.stepKey || "";
+  }
+
+  function getEffectiveStepFieldLabel(step) {
+    if (step.dynamicStructureSizes) {
+      return getStructureMode() === "layer" ? "Layers" : "Tiers";
+    }
+    return step.field;
+  }
+
+  function getEffectiveStepTitle(step) {
+    if (step.dynamicStructureSizes) {
+      return getStructureMode() === "layer" ? "How many cake layers?" : "How many cake tiers?";
+    }
+    return step.title;
+  }
+
   function getDbOptionsForStep(step) {
-    const key = String(step.stepKey || step.field || "").toLowerCase();
-    const num = Number(step.stepNum || 0);
-    return dbCustomizationOptions
-      .filter(opt => {
-        if (!opt || opt.isActive === false) return false;
-        const optStepNum = Number(opt.step);
-        const optField = String(opt.field || "").toLowerCase();
-        const optStepStr = String(opt.step || "").toLowerCase();
-        return (num > 0 && optStepNum === num)
-          || optField === key
-          || optField.includes(key)
-          || optStepStr.includes(key);
-      })
-      .sort((a, b) => Number(a.sortOrder || 0) - Number(b.sortOrder || 0));
+    if (!step || step.form || step.staticOptions) return [];
+    const primaryKey = getEffectiveStepKey(step);
+    const fallbackKeys = Array.isArray(step.fallbackStepKeys) ? step.fallbackStepKeys : [];
+    return getDbOptionsByKeys([primaryKey, ...fallbackKeys]);
   }
 
   function getTierInchRates() {
-    const tierOpts = getDbOptionsForStep(customizationSamples[3]);
-    const hOpt = tierOpts.find(o => /per inch height/i.test(getOptionLabel(o)));
-    const wOpt = tierOpts.find(o => /per inch width/i.test(getOptionLabel(o)));
+    const allSizeOpts = [
+      ...getDbOptionsByKeys(["tiers"]),
+      ...getDbOptionsByKeys(["layers"])
+    ];
+    const hOpt = allSizeOpts.find(o => /per inch height/i.test(getOptionLabel(o)));
+    const wOpt = allSizeOpts.find(o => /per inch width/i.test(getOptionLabel(o)));
     return {
       heightRate: getOptionPrice(hOpt),
       widthRate: getOptionPrice(wOpt)
@@ -209,6 +310,16 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
   function calcLiveTierSizeCost() {
     if (letBakeryDecideTierSizes) return 0;
     const { heightRate, widthRate } = getTierInchRates();
+    const isLayerMode = getStructureMode() === "layer";
+    if (isLayerMode) {
+      const totalHeight = tierDimensions.reduce((sum, dim) => {
+        const h = Number(dim.height || 0);
+        return sum + (Number.isFinite(h) && h > 0 ? h : 0);
+      }, 0);
+      const sharedW = Number(tierDimensions[0]?.width || 0);
+      const widthCost = Number.isFinite(sharedW) && sharedW > 0 ? sharedW * widthRate : 0;
+      return totalHeight * heightRate + widthCost;
+    }
     return tierDimensions.reduce((sum, dim) => {
       const h = Number(dim.height || 0);
       const w = Number(dim.width || 0);
@@ -216,16 +327,28 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
     }, 0);
   }
 
-  function syncTierDimensionsCount(tierLabel) {
-    const match = /(\d+)/.exec(String(tierLabel || ""));
+  function syncTierDimensionsCount(sizeLabel) {
+    const match = /(\d+)/.exec(String(sizeLabel || ""));
     const count = match ? Math.max(1, Math.min(6, Number(match[1]))) : 1;
-    while (tierDimensions.length < count) tierDimensions.push({ height: "", width: "" });
+    const sharedWidth = tierDimensions[0]?.width || "";
+    while (tierDimensions.length < count) {
+      tierDimensions.push({
+        height: "",
+        width: getStructureMode() === "layer" ? sharedWidth : ""
+      });
+    }
     if (tierDimensions.length > count) tierDimensions.length = count;
+    if (getStructureMode() === "layer") {
+      tierDimensions.forEach(dim => {
+        dim.width = sharedWidth;
+      });
+    }
   }
 
   const formatCurrency = amt => `${window.angelizCurrencySymbol || "₱"}${Number(amt || 0).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   const selections = new Array(customizationSamples.length).fill(null);
+  const stepCustomInputs = new Array(customizationSamples.length).fill("");
   const tierDimensions = [
     { height: "", width: "" }
   ];
@@ -274,7 +397,7 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
     if (!root.isConnected) return;
     window.angelizLoadCustomerAutofill?.(true).then(applyCustomizationAutofill).catch(() => {});
   });
-  // Keep checkout contact rules while generating a preview receipt without submitting the request.
+
   const isValidEmail = value => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value);
   const isValidPhone = value => /^09[0-9]{9}$/.test(value);
   let isForSomeoneElse = false;
@@ -300,6 +423,53 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
     button.className = `customization-wizard-action${primary ? " is-primary" : ""}`;
     button.textContent = label;
     return button;
+  }
+
+  function hasStepSelection(stepIndex) {
+    const step = customizationSamples[stepIndex];
+    if (!step) return false;
+    if (step.form || step.skippable) return true;
+    const sel = selections[stepIndex];
+    const hasSel = Array.isArray(sel) ? sel.length > 0 : Boolean(sel);
+    if (step.optionalInput) {
+      return hasSel || Boolean(String(stepCustomInputs[stepIndex] || "").trim());
+    }
+    return hasSel;
+  }
+
+  function formatStepDisplayValue(stepIndex, fallback = "Standard") {
+    const step = customizationSamples[stepIndex];
+    const sel = selections[stepIndex];
+    const customNote = String(stepCustomInputs[stepIndex] || "").trim();
+    const selText = Array.isArray(sel) ? sel.join(", ") : String(sel || "").trim();
+    if (selText && customNote) return `${selText} (${customNote})`;
+    if (selText) return selText;
+    if (customNote) return customNote;
+    return step?.skippable ? "None (Skipped)" : fallback;
+  }
+
+  function formatStructureDimensionsText() {
+    const isLayerMode = getStructureMode() === "layer";
+    if (letBakeryDecideTierSizes) return "Baker decides sizes";
+    if (isLayerMode) {
+      const sharedW = String(tierDimensions[0]?.width || "").trim();
+      const heights = tierDimensions
+        .map((dim, idx) => (dim.height ? `Layer ${idx + 1}: H ${dim.height}in` : ""))
+        .filter(Boolean);
+      const parts = [];
+      if (sharedW) parts.push(`Shared width ${sharedW}in`);
+      if (heights.length) parts.push(heights.join("; "));
+      return parts.join(" · ");
+    }
+    return tierDimensions
+      .map((dim, idx) => {
+        const dims = [];
+        if (dim.height) dims.push(`H ${dim.height}in`);
+        if (dim.width) dims.push(`W ${dim.width}in`);
+        return dims.length ? `Tier ${idx + 1}: ${dims.join(" x ")}` : "";
+      })
+      .filter(Boolean)
+      .join("; ");
   }
 
   function renderReferenceImages(container) {
@@ -690,7 +860,69 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
     const title = document.createElement("h2");
     title.className = "customization-wizard-step-title";
     title.tabIndex = -1;
-    title.textContent = step.title;
+    title.textContent = getEffectiveStepTitle(step);
+
+    const actions = document.createElement("div");
+    actions.className = "customization-wizard-actions";
+    const previousButton = makeButton("Previous");
+    previousButton.hidden = currentStep === 0;
+    previousButton.addEventListener("click", () => {
+      currentStep -= 1;
+      renderStep();
+    });
+
+    const rightActions = document.createElement("div");
+    rightActions.className = "customization-wizard-actions-right";
+
+    let skipButton = null;
+    if (step.skippable) {
+      skipButton = makeButton("Skip");
+      skipButton.classList.add("is-skip");
+      skipButton.addEventListener("click", () => {
+        selections[currentStep] = [];
+        stepCustomInputs[currentStep] = "";
+        currentStep += 1;
+        renderStep();
+      });
+      rightActions.append(skipButton);
+    }
+
+    const nextButton = makeButton(
+      step.form ? "Review My Cake" : "Next",
+      true
+    );
+    const syncNextDisabled = () => {
+      nextButton.disabled = !hasStepSelection(currentStep);
+    };
+    syncNextDisabled();
+
+    nextButton.addEventListener("click", async () => {
+      if (step.form) {
+        if (finalDetails.fulfillment === "delivery" && deliveryAddressControl?.__sfShippingController?.ensureQuoted) {
+          nextButton.disabled = true;
+          try {
+            await deliveryAddressControl.__sfShippingController.ensureQuoted();
+          } finally {
+            nextButton.disabled = false;
+          }
+        }
+        if (validateFinalDetails()) {
+          const shipNote = deliveryAddressControl?.__sfShippingController?.getSummaryNote?.() || "";
+          if (shipNote && !String(finalDetails.additionalInformation || "").includes("Delivery Quote:")) {
+            finalDetails.additionalInformation = [String(finalDetails.additionalInformation || "").trim(), shipNote]
+              .filter(Boolean)
+              .join(" | ");
+          }
+          renderSummary();
+        }
+        return;
+      }
+      if (!hasStepSelection(currentStep)) return;
+      currentStep += 1;
+      renderStep();
+    });
+    rightActions.append(nextButton);
+    actions.append(previousButton, rightActions);
 
     let details;
     if (step.form) {
@@ -728,11 +960,13 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
     let tierDecisionLabel;
     let tierSizeFields;
     let renderTierInputs = () => {};
-    let stepDbOptions = step.form
+    let stepDbOptions = step.form || step.staticOptions
       ? []
-      : getDbOptionsForStep(step).filter(opt => !step.tierSizes || !/per inch (height|width)/i.test(getOptionLabel(opt)));
+      : getDbOptionsForStep(step).filter(opt => !step.dynamicStructureSizes || !/per inch (height|width)/i.test(getOptionLabel(opt)));
 
-    if (step.tierSizes) {
+    if (step.dynamicStructureSizes) {
+      const isLayerMode = getStructureMode() === "layer";
+      const unitLabel = isLayerMode ? "Layer" : "Tier";
       stepDbOptions = [...stepDbOptions].sort((a, b) => {
         const na = Number((/(\d+)/.exec(getOptionLabel(a)) || [])[1] || 99);
         const nb = Number((/(\d+)/.exec(getOptionLabel(b)) || [])[1] || 99);
@@ -758,11 +992,69 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
 
       renderTierInputs = () => {
         tierSizeFields.replaceChildren();
+        const isMultiLayer = isLayerMode && tierDimensions.length > 1;
+        tierSizeFields.classList.toggle("is-bound-width", isMultiLayer);
+
+        if (isMultiLayer) {
+          const sharedBox = document.createElement("fieldset");
+          sharedBox.className = "customization-wizard-tier-size is-shared-width";
+          const sharedLegend = document.createElement("legend");
+          sharedLegend.textContent = "Shared Width (All Layers)";
+          sharedBox.append(sharedLegend);
+
+          const widthField = document.createElement("label");
+          widthField.className = "customization-wizard-tier-dimension";
+          const widthLabel = document.createElement("span");
+          widthLabel.textContent = "Width (inches) — bound across all layers";
+          const widthInput = document.createElement("input");
+          widthInput.type = "number";
+          widthInput.min = "1";
+          widthInput.step = "any";
+          widthInput.inputMode = "decimal";
+          widthInput.value = tierDimensions[0]?.width || "";
+          widthInput.setAttribute("aria-label", "Shared width in inches for all layers");
+          widthInput.addEventListener("input", () => {
+            tierDimensions.forEach(dim => {
+              dim.width = widthInput.value;
+            });
+          });
+          widthField.append(widthLabel, widthInput);
+          sharedBox.append(widthField);
+          tierSizeFields.append(sharedBox);
+
+          tierDimensions.forEach((dimensions, index) => {
+            const row = document.createElement("fieldset");
+            row.className = "customization-wizard-tier-size is-single-dim";
+            const legend = document.createElement("legend");
+            legend.textContent = `Layer ${index + 1}`;
+            row.append(legend);
+
+            const field = document.createElement("label");
+            field.className = "customization-wizard-tier-dimension";
+            const label = document.createElement("span");
+            label.textContent = "Height (inches)";
+            const input = document.createElement("input");
+            input.type = "number";
+            input.min = "1";
+            input.step = "any";
+            input.inputMode = "decimal";
+            input.value = dimensions.height;
+            input.setAttribute("aria-label", `Layer ${index + 1} height in inches`);
+            input.addEventListener("input", () => {
+              dimensions.height = input.value;
+            });
+            field.append(label, input);
+            row.append(field);
+            tierSizeFields.append(row);
+          });
+          return;
+        }
+
         tierDimensions.forEach((dimensions, index) => {
           const row = document.createElement("fieldset");
           row.className = "customization-wizard-tier-size";
           const legend = document.createElement("legend");
-          legend.textContent = `Tier ${index + 1}`;
+          legend.textContent = `${unitLabel} ${index + 1}`;
           row.append(legend);
 
           ["height", "width"].forEach(dimension => {
@@ -776,9 +1068,14 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
             input.step = "any";
             input.inputMode = "decimal";
             input.value = dimensions[dimension];
-            input.setAttribute("aria-label", `Tier ${index + 1} ${dimension} in inches`);
+            input.setAttribute("aria-label", `${unitLabel} ${index + 1} ${dimension} in inches`);
             input.addEventListener("input", () => {
               dimensions[dimension] = input.value;
+              if (isLayerMode && dimension === "width") {
+                tierDimensions.forEach(d => {
+                  d.width = input.value;
+                });
+              }
             });
             field.append(label, input);
             row.append(field);
@@ -796,14 +1093,14 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
     }
 
     let optionsContainer;
-    if (!step.form && step.tierSizes) {
+    if (!step.form && step.dynamicStructureSizes) {
       tierList = document.createElement("div");
-      tierList.className = "customization-wizard-tier-list";
+      tierList.className = "customization-wizard-tier-list customization-wizard-options-scroll";
       if (!stepDbOptions.length) {
         const emptyMsg = document.createElement("p");
         emptyMsg.className = "customization-wizard-form-status";
         emptyMsg.setAttribute("role", "status");
-        emptyMsg.textContent = `No options available for "${step.field}" yet.`;
+        emptyMsg.textContent = `No preset options for "${getEffectiveStepFieldLabel(step)}" yet. You can enter your preference below.`;
         tierList.append(emptyMsg);
       } else {
         const cardEntries = [];
@@ -850,31 +1147,77 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
             tierSizePanel.hidden = false;
             body.append(tierSizePanel);
             renderTierInputs();
-            nextButton.disabled = false;
+            syncNextDisabled();
           });
 
           card.append(header, body);
           tierList.append(card);
         });
       }
+    } else if (!step.form && step.staticOptions) {
+      optionsContainer = document.createElement("div");
+      optionsContainer.className = "customization-wizard-options-grid customization-wizard-options-scroll";
+      step.staticOptions.forEach(opt => {
+        const optLabel = opt.label;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "customization-wizard-sample";
+        const isSelected = selections[currentStep] === optLabel;
+        btn.setAttribute("aria-pressed", String(isSelected));
+        if (isSelected) btn.classList.add("is-selected");
+
+        const sampleTitle = document.createElement("span");
+        sampleTitle.className = "customization-wizard-sample-title";
+        sampleTitle.textContent = optLabel;
+        btn.append(sampleTitle);
+
+        if (opt.description) {
+          const desc = document.createElement("span");
+          desc.className = "customization-wizard-sample-description";
+          desc.textContent = opt.description;
+          btn.append(desc);
+        }
+
+        btn.addEventListener("click", () => {
+          const prevMode = selections[currentStep];
+          selections[currentStep] = optLabel;
+          if (prevMode && prevMode !== optLabel) {
+            selections[3] = null;
+            tierDimensions.splice(0, tierDimensions.length, { height: "", width: "" });
+            letBakeryDecideTierSizes = false;
+          }
+          optionsContainer.querySelectorAll(".customization-wizard-sample").forEach(b => {
+            const active = b === btn;
+            b.setAttribute("aria-pressed", String(active));
+            b.classList.toggle("is-selected", active);
+          });
+          syncNextDisabled();
+        });
+        optionsContainer.append(btn);
+      });
     } else if (!step.form) {
       optionsContainer = document.createElement("div");
-      optionsContainer.className = "customization-wizard-options-grid";
-      optionsContainer.style.display = "grid";
-      optionsContainer.style.gap = "12px";
+      optionsContainer.className = "customization-wizard-options-grid customization-wizard-options-scroll";
       if (!stepDbOptions.length) {
         const emptyMsg = document.createElement("p");
         emptyMsg.className = "customization-wizard-form-status";
         emptyMsg.setAttribute("role", "status");
-        emptyMsg.textContent = `No options available for "${step.field}" yet.`;
+        emptyMsg.textContent = step.skippable
+          ? `No preset options for "${step.field}" yet. You can enter a custom request below or skip this step.`
+          : `No preset options for "${step.field}" yet. You can enter your preference below.`;
         optionsContainer.append(emptyMsg);
       } else {
+        if (step.multiSelect && !Array.isArray(selections[currentStep])) {
+          selections[currentStep] = [];
+        }
         stepDbOptions.forEach(opt => {
           const optLabel = getOptionLabel(opt);
           const btn = document.createElement("button");
           btn.type = "button";
           btn.className = "customization-wizard-sample";
-          const isSelected = selections[currentStep] === optLabel;
+          const isSelected = step.multiSelect
+            ? Array.isArray(selections[currentStep]) && selections[currentStep].includes(optLabel)
+            : selections[currentStep] === optLabel;
           btn.setAttribute("aria-pressed", String(isSelected));
           if (isSelected) btn.classList.add("is-selected");
 
@@ -884,59 +1227,52 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
           btn.append(sampleTitle);
 
           btn.addEventListener("click", () => {
-            selections[currentStep] = optLabel;
-            optionsContainer.querySelectorAll(".customization-wizard-sample").forEach(b => {
-              const active = b === btn;
-              b.setAttribute("aria-pressed", String(active));
-              b.classList.toggle("is-selected", active);
-            });
-            nextButton.disabled = false;
+            if (step.multiSelect) {
+              const list = Array.isArray(selections[currentStep]) ? [...selections[currentStep]] : [];
+              const idx = list.indexOf(optLabel);
+              if (idx >= 0) list.splice(idx, 1);
+              else list.push(optLabel);
+              selections[currentStep] = list;
+              const nowActive = list.includes(optLabel);
+              btn.setAttribute("aria-pressed", String(nowActive));
+              btn.classList.toggle("is-selected", nowActive);
+            } else {
+              selections[currentStep] = optLabel;
+              optionsContainer.querySelectorAll(".customization-wizard-sample").forEach(b => {
+                const active = b === btn;
+                b.setAttribute("aria-pressed", String(active));
+                b.classList.toggle("is-selected", active);
+              });
+            }
+            syncNextDisabled();
           });
           optionsContainer.append(btn);
         });
       }
     }
 
-    const actions = document.createElement("div");
-    actions.className = "customization-wizard-actions";
-    const previousButton = makeButton("Previous");
-    previousButton.hidden = currentStep === 0;
-    previousButton.addEventListener("click", () => {
-      currentStep -= 1;
-      renderStep();
-    });
+    let optionalInputBlock = null;
+    if (!step.form && step.optionalInput) {
+      optionalInputBlock = document.createElement("div");
+      optionalInputBlock.className = "customization-wizard-custom-input";
+      const inputId = `customization-step-input-${step.stepNum}`;
+      const label = document.createElement("label");
+      label.htmlFor = inputId;
+      label.textContent = step.optionalInput.label;
+      const input = document.createElement("input");
+      input.type = "text";
+      input.id = inputId;
+      input.className = "customization-wizard-detail-value";
+      input.placeholder = step.optionalInput.placeholder || "Type your custom request (optional)…";
+      input.maxLength = 180;
+      input.value = stepCustomInputs[currentStep] || "";
+      input.addEventListener("input", () => {
+        stepCustomInputs[currentStep] = input.value;
+        syncNextDisabled();
+      });
+      optionalInputBlock.append(label, input);
+    }
 
-    const nextButton = makeButton(
-      step.form ? "Review My Cake" : "Next",
-      true
-    );
-    nextButton.disabled = !step.form && !selections[currentStep];
-    nextButton.addEventListener("click", async () => {
-      if (step.form) {
-        if (finalDetails.fulfillment === "delivery" && deliveryAddressControl?.__sfShippingController?.ensureQuoted) {
-          nextButton.disabled = true;
-          try {
-            await deliveryAddressControl.__sfShippingController.ensureQuoted();
-          } finally {
-            nextButton.disabled = false;
-          }
-        }
-        if (validateFinalDetails()) {
-          const shipNote = deliveryAddressControl?.__sfShippingController?.getSummaryNote?.() || "";
-          if (shipNote && !String(finalDetails.additionalInformation || "").includes("Delivery Quote:")) {
-            finalDetails.additionalInformation = [String(finalDetails.additionalInformation || "").trim(), shipNote]
-              .filter(Boolean)
-              .join(" | ");
-          }
-          renderSummary();
-        }
-        return;
-      }
-      if (!selections[currentStep]) return;
-      currentStep += 1;
-      renderStep();
-    });
-    actions.append(previousButton, nextButton);
     stage.append(title);
     if (details) stage.append(details);
     if (step.form && finalStepStatus) stage.append(finalStepStatus);
@@ -945,6 +1281,7 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
     } else if (optionsContainer) {
       stage.append(optionsContainer);
     }
+    if (optionalInputBlock) stage.append(optionalInputBlock);
     stage.append(actions);
     title.focus({ preventScroll: true });
   }
@@ -1015,17 +1352,17 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
       recreateButton.disabled = true;
       previewNote.textContent = "Generating your AI cake preview from your exact selections…";
       try {
-        const tierSizeSummary = letBakeryDecideTierSizes
-          ? "Baker decides ideal proportions"
-          : tierDimensions
-              .map((d, idx) => {
-                const dims = [];
-                if (d.height) dims.push(`${d.height}in tall`);
-                if (d.width) dims.push(`${d.width}in wide`);
-                return dims.length ? `Tier ${idx + 1}: ${dims.join(" x ")}` : "";
-              })
-              .filter(Boolean)
-              .join("; ");
+        const isLayerMode = getStructureMode() === "layer";
+        const structureLabel = selections[2] || "Tier";
+        const sizeSummary = formatStructureDimensionsText();
+        const stepCustomNotes = customizationSamples
+          .map((s, idx) => {
+            const note = String(stepCustomInputs[idx] || "").trim();
+            return note ? `${getEffectiveStepFieldLabel(s)}: ${note}` : "";
+          })
+          .filter(Boolean)
+          .join(" | ");
+        const combinedNotes = [stepCustomNotes, finalDetails.notes || ""].filter(Boolean).join(" | ");
         const refImages = await Promise.all(
           selectedReferenceImages.slice(0, 3).map(({ file }) => readReferenceImage(file).catch(() => null))
         );
@@ -1034,15 +1371,18 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
           credentials: "include",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            occasion: selections[0] || "",
-            theme: selections[1] || "",
-            layers: selections[2] || "",
-            tiers: selections[3] || "",
-            tierSizes: tierSizeSummary,
-            flavor: selections[4] || "",
-            frosting: selections[5] || "",
+            occasion: formatStepDisplayValue(0, "Celebration"),
+            theme: formatStepDisplayValue(1, "Classic elegant"),
+            structureType: structureLabel,
+            layers: isLayerMode ? formatStepDisplayValue(3, "Standard layers") : "Standard layers",
+            tiers: isLayerMode ? "1 Tier" : formatStepDisplayValue(3, "1 Tier"),
+            tierSizes: sizeSummary,
+            flavor: formatStepDisplayValue(4, "Vanilla"),
+            frosting: formatStepDisplayValue(5, "Buttercream"),
+            outerFinish: formatStepDisplayValue(6, ""),
+            addOns: formatStepDisplayValue(7, ""),
             dedication: finalDetails.dedication || "",
-            notes: finalDetails.notes || "",
+            notes: combinedNotes,
             giftMessage: isForSomeoneElse ? (finalDetails.giftMessage || "") : "",
             variation: previewVariation,
             referenceImages: refImages.filter(Boolean).map(img => ({ dataUrl: img.dataUrl }))
@@ -1052,7 +1392,7 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
         if (reqId !== previewRequestId || !preview.isConnected) return;
         if (!response.ok || !payload.imageDataUrl) {
           if (payload.code === "GEMINI_NOT_CONFIGURED") {
-            previewNote.textContent = "Live AI preview will activate automatically once GEMINI_API_KEY is configured. Showing placeholder illustration.";
+            previewNote.textContent = "Live AI preview is not configured yet. Showing placeholder illustration.";
           } else {
             previewNote.textContent = payload.error || "Could not generate AI preview right now. You can click Recreate to retry or continue booking.";
           }
@@ -1153,22 +1493,14 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
         return;
       }
 
-      const label = step.field;
+      const label = getEffectiveStepFieldLabel(step);
       let value;
-      if (step.tierSizes) {
-        const tierSizes = tierDimensions.flatMap((dimensions, tierIndex) => {
-          const measurements = [];
-          if (dimensions.height) measurements.push(`height ${dimensions.height} inches`);
-          if (dimensions.width) measurements.push(`width ${dimensions.width} inches`);
-          return measurements.length ? `Tier ${tierIndex + 1}: ${measurements.join(", ")}` : [];
-        });
-        value = letBakeryDecideTierSizes
-          ? `${selections[index] || "Standard"} · Baker decides sizes`
-          : tierSizes.length
-            ? `${selections[index] || "Standard"} · Sizes specified — ${tierSizes.join("; ")}`
-            : selections[index] || "Standard";
+      if (step.dynamicStructureSizes) {
+        const baseVal = formatStepDisplayValue(index, "Standard");
+        const dimSummary = formatStructureDimensionsText();
+        value = dimSummary ? `${baseVal} · ${dimSummary}` : baseVal;
       } else {
-        value = selections[index] || "Standard";
+        value = formatStepDisplayValue(index, "Standard");
       }
       appendSummaryRow(label, value);
     });
@@ -1186,11 +1518,17 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
 
       const occasionPrice = findOptionPrice(customizationSamples[0], selections[0]);
       const themePrice = findOptionPrice(customizationSamples[1], selections[1]);
-      const layersPrice = findOptionPrice(customizationSamples[2], selections[2]);
-      const tiersPrice = findOptionPrice(customizationSamples[3], selections[3]);
-      const flavorPrice = findOptionPrice(customizationSamples[4], selections[4]);
-      const frostingPrice = findOptionPrice(customizationSamples[5], selections[5]);
+      const isLayerMode = getStructureMode() === "layer";
+      const structureSizePrice = findOptionPrice(customizationSamples[3], selections[3]);
+      const layersPrice = isLayerMode ? structureSizePrice : 0;
+      const tiersPrice = isLayerMode ? 0 : structureSizePrice;
       const sizePrice = calcLiveTierSizeCost();
+      const flavorPrice = findOptionPrice(customizationSamples[4], selections[4]);
+      const baseFrostingPrice = findOptionPrice(customizationSamples[5], selections[5]);
+      const outerFinishPrice = findOptionPrice(customizationSamples[6], selections[6]);
+      const addOnsList = Array.isArray(selections[7]) ? selections[7] : (selections[7] ? [selections[7]] : []);
+      const addOnsPrice = addOnsList.reduce((sum, label) => sum + findOptionPrice(customizationSamples[7], label), 0);
+
       const fulfillmentOpt = dbCustomizationOptions.find(opt =>
         opt && opt.isActive !== false
         && String(opt.field || "").toLowerCase() === "fulfillment"
@@ -1198,7 +1536,8 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
       );
       const fulfillmentFee = Number(fulfillmentOpt?.fee ?? fulfillmentOpt?.price ?? 0);
 
-      const subtotal = occasionPrice + themePrice + layersPrice + tiersPrice + sizePrice + flavorPrice + frostingPrice + fulfillmentFee;
+      const subtotal = occasionPrice + themePrice + layersPrice + tiersPrice + sizePrice
+        + flavorPrice + baseFrostingPrice + outerFinishPrice + addOnsPrice + fulfillmentFee;
       const occasionLc = String(selections[0] || "").trim().toLowerCase();
       const promos = Array.isArray(window.storefrontData?.promotions) ? window.storefrontData.promotions : [];
       let bestDiscount = 0;
@@ -1240,7 +1579,10 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
         tiersPrice,
         sizePrice,
         flavorPrice,
-        frostingPrice,
+        frostingPrice: baseFrostingPrice,
+        baseFrostingPrice,
+        outerFinishPrice,
+        addOnsPrice,
         fulfillmentFee,
         subtotal,
         discountAmount,
@@ -1251,18 +1593,14 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
 
     const pricing = calculateCustomizationPricing();
     window.__angelizLastCustomizationPricing = pricing;
-    appendSummaryRow("Layers Pricing", formatCurrency(pricing.layersPrice));
-    appendSummaryRow("Tiers Pricing", formatCurrency(pricing.tiersPrice));
-    appendSummaryRow("Custom Size (Per Inch) Pricing", formatCurrency(pricing.sizePrice));
-    appendSummaryRow("Flavor Pricing", formatCurrency(pricing.flavorPrice));
-    appendSummaryRow("Frosting Pricing", formatCurrency(pricing.frostingPrice));
+    appendSummaryRow("Total Base", formatCurrency(pricing.subtotal));
     if (pricing.discountAmount > 0) {
       appendSummaryRow(`Promotion (${pricing.promoLabel})`, `-${formatCurrency(pricing.discountAmount)}`);
+      appendSummaryRow("Estimated Total", formatCurrency(pricing.total));
     }
-    appendSummaryRow("Estimated Total", formatCurrency(pricing.total));
     appendSummaryRow(
       "Price Confirmation",
-      "Estimated total only — the bakery will confirm your final price and notify you by email once your quote is ready to pay in your Profile."
+      "Estimated base total only — the bakery will confirm your final price and notify you by email once your quote is ready to pay in your Profile."
     );
 
     const actions = document.createElement("div");
@@ -1270,6 +1608,7 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
     const restartButton = makeButton("Start over");
     restartButton.addEventListener("click", () => {
       selections.fill(null);
+      stepCustomInputs.fill("");
       resetFinalDetails();
       tierDimensions.splice(0, tierDimensions.length, { height: "", width: "" });
       letBakeryDecideTierSizes = false;
@@ -1326,50 +1665,80 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
         dataUrl: window.__angelizGeneratedCakePreview
       });
     }
-    const designName = [finalDetails.dedication || selections[0] || "Custom cake", selections[1]].filter(Boolean).join(" · ").slice(0, 120);
+    const isLayerMode = getStructureMode() === "layer";
+    const structureType = selections[2] || "Tier";
+    const designName = [finalDetails.dedication || selections[0] || stepCustomInputs[0] || "Custom cake", selections[1] || stepCustomInputs[1]].filter(Boolean).join(" · ").slice(0, 120);
     const cakeSelections = customizationSamples.flatMap((step, index) => {
       if (step.form) return [];
-      if (step.tierSizes) {
-        const sizes = tierDimensions.map((dimensions, tierIndex) => ({
-          tier: tierIndex + 1,
+      const customInput = String(stepCustomInputs[index] || "").trim();
+      if (step.dynamicStructureSizes) {
+        const sizes = tierDimensions.map((dimensions, idx) => ({
+          tier: idx + 1,
+          unit: isLayerMode ? "layer" : "tier",
           height: dimensions.height,
           width: dimensions.width
         }));
         return [{
-          label: step.field,
-          value: selections[index] || step.sample,
+          key: getEffectiveStepKey(step),
+          label: getEffectiveStepFieldLabel(step),
+          value: selections[index] || customInput || "Standard",
+          customNote: customInput,
+          structureType,
           letBakerDecideSizes: letBakeryDecideTierSizes,
           sizes: letBakeryDecideTierSizes ? [] : sizes
         }];
       }
-      return [{ label: step.field, value: selections[index] || step.sample }];
+      if (step.multiSelect) {
+        const arr = Array.isArray(selections[index]) ? selections[index] : [];
+        return [{
+          key: step.stepKey,
+          label: step.field,
+          value: arr.join(", "),
+          values: arr,
+          customNote: customInput
+        }];
+      }
+      return [{
+        key: step.stepKey,
+        label: step.field,
+        value: selections[index] || customInput || (step.skippable ? "" : "Standard"),
+        customNote: customInput
+      }];
+    });
+    const stepNotesObj = {};
+    customizationSamples.forEach((step, index) => {
+      if (step.form) return;
+      const note = String(stepCustomInputs[index] || "").trim();
+      if (note) stepNotesObj[getEffectiveStepFieldLabel(step)] = note;
     });
     const activePricing = window.__angelizLastCustomizationPricing || null;
     const placement = options.onPlaceOrder
       ? await options.onPlaceOrder({
-      title: "Fully Custom Cake",
-      designName,
-      selections: cakeSelections,
-      calculatedTotal: activePricing?.total ?? 0,
-      priceBreakdown: activePricing,
-      orderTotal: formatCurrency(activePricing?.total ?? 0),
-      referenceImages,
-      customerName: finalDetails.customerName,
-      email: finalDetails.email,
-      contactNumber: finalDetails.contactNumber,
-      recipientName: isForSomeoneElse ? finalDetails.recipientName : "",
-      recipientContact: isForSomeoneElse ? finalDetails.recipientContact : "",
-      recipientAddress: isForSomeoneElse ? finalDetails.recipientAddress : "",
-      giftMessage: isForSomeoneElse ? finalDetails.giftMessage : "",
-      dedication: finalDetails.dedication,
-      dateNeeded: finalDetails.dateNeeded,
-      timeNeeded: finalDetails.timeNeeded,
-      fulfillment: finalDetails.fulfillment,
-      deliveryAddress: finalDetails.fulfillment === "delivery" ? finalDetails.deliveryAddress : "",
-      paymentMethod: finalDetails.paymentMethod,
-      notes: finalDetails.notes,
-      referenceImageNames: referenceImages.map(image => image.name)
-    })
+        title: "Fully Custom Cake",
+        designName,
+        structureType,
+        selections: cakeSelections,
+        stepNotes: Object.keys(stepNotesObj).length ? stepNotesObj : null,
+        calculatedTotal: activePricing?.total ?? 0,
+        priceBreakdown: activePricing,
+        orderTotal: formatCurrency(activePricing?.total ?? 0),
+        referenceImages,
+        customerName: finalDetails.customerName,
+        email: finalDetails.email,
+        contactNumber: finalDetails.contactNumber,
+        recipientName: isForSomeoneElse ? finalDetails.recipientName : "",
+        recipientContact: isForSomeoneElse ? finalDetails.recipientContact : "",
+        recipientAddress: isForSomeoneElse ? finalDetails.recipientAddress : "",
+        giftMessage: isForSomeoneElse ? finalDetails.giftMessage : "",
+        dedication: finalDetails.dedication,
+        dateNeeded: finalDetails.dateNeeded,
+        timeNeeded: finalDetails.timeNeeded,
+        fulfillment: finalDetails.fulfillment,
+        deliveryAddress: finalDetails.fulfillment === "delivery" ? finalDetails.deliveryAddress : "",
+        paymentMethod: finalDetails.paymentMethod,
+        notes: finalDetails.notes,
+        referenceImageNames: referenceImages.map(image => image.name)
+      })
       : null;
 
     summary.replaceChildren();

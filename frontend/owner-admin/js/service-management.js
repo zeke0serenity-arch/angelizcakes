@@ -23,7 +23,7 @@ document.querySelectorAll('.modal-overlay').forEach(overlay => {
 });
 
 /* ---------- Customization Steps (data-driven) ---------- */
-const PRICED_STEP_IDS = new Set([3, 4, 5, 6]);
+const PRICED_STEP_IDS = new Set([3, 4, 5, 6, 7, 8]);
 function stepHasPricing(step) {
   return Boolean(step && (step.hasPrice === true || PRICED_STEP_IDS.has(Number(step.id))));
 }
@@ -31,10 +31,12 @@ function stepHasPricing(step) {
 let steps = [
   { id: 1, name: 'Occasion', field: 'occasion', hasPrice: false, options: [] },
   { id: 2, name: 'Theme & Color', field: 'theme', hasPrice: false, options: [] },
-  { id: 3, name: 'Layers per tier', field: 'layers', hasPrice: true, options: [] },
+  { id: 3, name: 'Layers', field: 'layers', hasPrice: true, options: [] },
   { id: 4, name: 'Tiers & Sizes', field: 'tiers', hasPrice: true, options: [] },
   { id: 5, name: 'Flavor', field: 'flavor', hasPrice: true, options: [] },
-  { id: 6, name: 'Frosting', field: 'frosting', hasPrice: true, options: [] }
+  { id: 6, name: 'Base Frosting', field: 'base_frosting', fallbackFields: ['frosting'], hasPrice: true, options: [] },
+  { id: 7, name: 'Outer Finish', field: 'outer_finish', hasPrice: true, options: [] },
+  { id: 8, name: 'Add-ons', field: 'add_ons', hasPrice: true, options: [] }
 ];
 
 const PER_INCH_HEIGHT_LABEL = 'Size: Per Inch Height';
@@ -196,19 +198,19 @@ async function saveStepOptions() {
   try {
     if (window.ownerAdminApi?.getCustomizationOptions) {
       const existingRes = await window.ownerAdminApi.getCustomizationOptions();
-      const targetField = String(step.field || '').toLowerCase();
-      const existingForStep = (existingRes.items || []).filter(o =>
-        String(o.field || '').toLowerCase() === targetField
+      const matchFields = new Set(
+        [step.field, ...(Array.isArray(step.fallbackFields) ? step.fallbackFields : [])]
+          .map(f => String(f || '').toLowerCase())
+          .filter(Boolean)
       );
-      const prevMetaByLabel = new Map(
-        existingForStep.map(o => [String(o.displayName || o.value || '').trim().toLowerCase(), o])
+      const existingForStep = (existingRes.items || []).filter(o =>
+        matchFields.has(String(o.field || '').toLowerCase())
       );
       for (const oldOpt of existingForStep) {
         await window.ownerAdminApi.deleteCustomizationOption(oldOpt.id);
       }
       for (let i = 0; i < nextOptions.length; i++) {
         const opt = nextOptions[i];
-        const prev = prevMetaByLabel.get(String(opt.label || '').trim().toLowerCase());
         const countMatch = /(\d+)/.exec(String(opt.label || ''));
         const optCount = (step.id === 3 || step.id === 4) && countMatch ? Number(countMatch[1]) : undefined;
         await window.ownerAdminApi.createCustomizationOption({
@@ -219,9 +221,6 @@ async function saveStepOptions() {
           displayName: opt.label,
           price: priced ? Number(opt.price || 0) : 0,
           ...(optCount !== undefined ? { count: optCount } : {}),
-          ...(prev?.color ? { color: prev.color } : {}),
-          ...(prev?.topper ? { topper: prev.topper } : {}),
-          ...(prev?.swatch ? { swatch: prev.swatch } : {}),
           sortOrder: i + 1,
           isActive: true
         });
@@ -246,9 +245,15 @@ async function loadCustomizationOptionsFromDb() {
     const res = await window.ownerAdminApi.getCustomizationOptions();
     const items = Array.isArray(res.items) ? res.items : [];
     steps.forEach(step => {
-      const matches = items
-        .filter(o => Number(o.step) === Number(step.id) || String(o.field || '').toLowerCase() === String(step.field || '').toLowerCase())
-        .sort((a, b) => Number(a.sortOrder || 0) - Number(b.sortOrder || 0));
+      const primaryField = String(step.field || '').toLowerCase();
+      const fallbacks = Array.isArray(step.fallbackFields)
+        ? step.fallbackFields.map(f => String(f || '').toLowerCase())
+        : [];
+      let matches = items.filter(o => String(o.field || '').toLowerCase() === primaryField);
+      if (!matches.length && fallbacks.length) {
+        matches = items.filter(o => fallbacks.includes(String(o.field || '').toLowerCase()));
+      }
+      matches = matches.sort((a, b) => Number(a.sortOrder || 0) - Number(b.sortOrder || 0));
       const priced = stepHasPricing(step);
       step.options = matches.map(m => {
         const label = m.displayName || m.value || m.name || '';

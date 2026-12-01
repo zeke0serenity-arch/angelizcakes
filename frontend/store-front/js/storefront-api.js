@@ -893,21 +893,39 @@
           });
           return found?.value || "Standard";
         };
-        const tierSelection = selections.find(s => {
-          const label = String(s.key || s.label || "").toLowerCase();
-          return label.includes("tier") && !label.includes("layer");
-        });
-        const layersText = pick("layer");
-        const tiersText = tierSelection?.value || "Standard";
-        const tierSizesSummary = Array.isArray(tierSelection?.sizes) && tierSelection.sizes.length
-          ? tierSelection.sizes
-              .map(t => `Tier ${t.tier}: ${[t.height && `H ${t.height}in`, t.width && `W ${t.width}in`].filter(Boolean).join(" x ")}`)
-              .filter(s => !s.endsWith(": "))
-              .join("; ")
+        const structureType = String(payload.structureType || pick("structure") || "Tier").trim();
+        const isLayerMode = structureType.toLowerCase() === "layer";
+        const sizeSelection = selections.find(s => Array.isArray(s.sizes) || s.letBakerDecideSizes !== undefined)
+          || selections.find(s => {
+            const label = String(s.key || s.label || "").toLowerCase();
+            return isLayerMode ? label.includes("layer") : (label.includes("tier") && !label.includes("layer"));
+          });
+        const layersText = isLayerMode ? (sizeSelection?.value || pick("layer")) : "Standard";
+        const tiersText = isLayerMode ? "1 Tier" : (sizeSelection?.value || pick("tier", "layer"));
+        const tierSizesSummary = Array.isArray(sizeSelection?.sizes) && sizeSelection.sizes.length
+          ? (isLayerMode
+              ? [
+                  sizeSelection.sizes[0]?.width ? `Shared W ${sizeSelection.sizes[0].width}in` : "",
+                  sizeSelection.sizes
+                    .map(t => (t.height ? `Layer ${t.tier}: H ${t.height}in` : ""))
+                    .filter(Boolean)
+                    .join("; ")
+                ].filter(Boolean).join(" · ")
+              : sizeSelection.sizes
+                  .map(t => `Tier ${t.tier}: ${[t.height && `H ${t.height}in`, t.width && `W ${t.width}in`].filter(Boolean).join(" x ")}`)
+                  .filter(s => !s.endsWith(": "))
+                  .join("; "))
           : "";
-        const sizeText = tierSelection?.letBakerDecideSizes
+        const sizeText = sizeSelection?.letBakerDecideSizes
           ? "Baker decides sizes"
           : (tierSizesSummary || pick("size") || "Standard");
+        const outerFinishSel = selections.find(s => String(s.key || s.label || "").toLowerCase().includes("outer"));
+        const outerFinishText = String(outerFinishSel?.value || "").trim();
+        const addOnsSel = selections.find(s => String(s.key || s.label || "").toLowerCase().includes("add_on") || String(s.label || "").toLowerCase().includes("add-on"));
+        const addOnsList = Array.isArray(addOnsSel?.values)
+          ? addOnsSel.values
+          : (addOnsSel?.value ? String(addOnsSel.value).split(",").map(v => v.trim()).filter(Boolean) : []);
+        const baseFrostingText = pick("frosting");
         const parseCount = (txt, fallback) => {
           const m = /(\d+)/.exec(String(txt || ""));
           return m ? Math.max(1, Number(m[1])) : fallback;
@@ -932,16 +950,19 @@
           contactPhone: String(payload.contactNumber || payload.customerPhone || user.phone || "").trim(),
           contactEmail: payload.customerEmail || payload.email || user.email,
           occasion: pick("occasion"),
-          size: sizeText,
-          tierDimensions: tierSelection?.letBakerDecideSizes ? [] : (Array.isArray(tierSelection?.sizes) ? tierSelection.sizes : []),
-          layers: layersText,
-          layersCount: parseCount(layersText, 2),
-          tiers: tiersText,
-          tiersCount: parseCount(tiersText, 1),
-          flavor: pick("flavor"),
-          frosting: pick("frosting"),
           theme: pick("theme"),
-          color: pick("color"),
+          structureType,
+          size: sizeText,
+          tierDimensions: sizeSelection?.letBakerDecideSizes ? [] : (Array.isArray(sizeSelection?.sizes) ? sizeSelection.sizes : []),
+          layers: isLayerMode ? layersText : undefined,
+          layersCount: isLayerMode ? parseCount(layersText, 1) : undefined,
+          tiers: isLayerMode ? undefined : tiersText,
+          tiersCount: isLayerMode ? undefined : parseCount(tiersText, 1),
+          flavor: pick("flavor"),
+          baseFrosting: baseFrostingText,
+          outerFinish: outerFinishText || undefined,
+          addOns: addOnsList.length ? addOnsList : undefined,
+          stepNotes: payload.stepNotes || undefined,
           requestedDate: payload.dateNeeded || payload.deliveryDate || new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10),
           requestedTime: payload.timeNeeded || undefined,
           fulfillmentMethod: payload.fulfillment === "pickup" ? "pickup" : "delivery",

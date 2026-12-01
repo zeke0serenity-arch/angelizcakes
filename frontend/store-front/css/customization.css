@@ -45,8 +45,8 @@
 
 .customization-wizard-stepper {
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 0.45rem;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  gap: 0.4rem;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -532,6 +532,16 @@
   border-radius: 8px;
 }
 
+.customization-wizard-tier-size.is-shared-width {
+  grid-column: 1 / -1;
+  grid-template-columns: minmax(0, 1fr);
+  background: rgba(182, 82, 114, 0.04);
+}
+
+.customization-wizard-tier-size.is-single-dim {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .customization-wizard-tier-size legend {
   padding: 0 0.25rem;
   color: var(--pink-500, #b65272);
@@ -621,11 +631,75 @@
   font-size: 0.72rem;
 }
 
+.customization-wizard-options-grid {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.customization-wizard-options-scroll {
+  max-height: clamp(240px, 44vh, 380px);
+  overflow-y: auto;
+  padding: 0.15rem 0.35rem 0.25rem 0.1rem;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(154, 69, 96, 0.35) transparent;
+}
+
+.customization-wizard-options-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.customization-wizard-options-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.customization-wizard-options-scroll::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(154, 69, 96, 0.32);
+}
+
+.customization-wizard-options-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(154, 69, 96, 0.52);
+}
+
+.customization-wizard-custom-input {
+  display: grid;
+  gap: 0.35rem;
+  max-width: 480px;
+  margin: 0.85rem auto 0;
+  padding-top: 0.75rem;
+  border-top: 1px dashed rgba(154, 69, 96, 0.22);
+}
+
+.customization-wizard-custom-input label {
+  color: var(--text-soft, #6b4a53);
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
 .customization-wizard-actions {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 0.8rem;
-  margin-top: 0.65rem;
+  margin-top: 0.85rem;
+}
+
+.customization-wizard-actions-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-left: auto;
+}
+
+.customization-wizard-action.is-skip {
+  border-color: rgba(154, 69, 96, 0.28);
+  background: transparent;
+  color: var(--text-soft, #6b4a53);
+}
+
+.customization-wizard-action.is-skip:hover {
+  border-color: var(--pink-500, #b65272);
+  color: var(--pink-500, #b65272);
 }
 
 .customization-wizard-action {

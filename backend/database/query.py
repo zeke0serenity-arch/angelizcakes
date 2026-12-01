@@ -157,7 +157,7 @@ RESOURCES: dict[str, dict[str, Any]] = {
         "id_type": str,
         "fields": {
             "step", "field", "value", "displayName", "description", "price",
-            "count", "color", "topper", "swatch", "fulfillmentType",
+            "count", "fulfillmentType",
             "location", "fee", "sortOrder", "isActive",
         },
         "permission": None,
@@ -167,9 +167,10 @@ RESOURCES: dict[str, dict[str, Any]] = {
         "id_type": int,
         "fields": {
             "requestNumber", "customerId", "branchId", "contactName",
-            "contactPhone", "contactEmail", "occasion", "size", "sizePrice",
-            "layers", "layersCount", "tiers", "tiersCount", "flavor", "frosting", "frostingColor",
-            "theme", "themeTopper", "color", "colorSwatch", "dedication",
+            "contactPhone", "contactEmail", "occasion", "theme", "structureType",
+            "size", "sizePrice", "tierDimensions", "selectionBasePrice",
+            "layers", "layersCount", "tiers", "tiersCount", "flavor",
+            "baseFrosting", "outerFinish", "addOns", "stepNotes", "dedication",
             "requestedDate", "requestedTime", "fulfillmentMethod", "fulfillmentFee",
             "deliveryAddress", "isForSomeoneElse", "recipientName",
             "recipientContact", "recipientAddress", "giftMessage", "notes",
@@ -3920,32 +3921,48 @@ def _legacy_disabled_walk_in_order():
                 ))
             else:
                 all_active_options = await transaction.customizationoption.find_many(where={"isActive": True})
-                def _find_opt(step_num: int, field_name: str, val: Any):
+                def _find_opt(field_names: tuple[str, ...], val: Any):
                     norm = str(val or "").strip().lower()
                     if not norm:
                         return None
+                    lowered = {f.lower() for f in field_names}
                     return next(
                         (
                             opt for opt in all_active_options
-                            if (opt.step == step_num or str(opt.field or "").lower() == field_name)
+                            if str(opt.field or "").strip().lower() in lowered
                             and (str(opt.displayName or "").strip().lower() == norm or str(opt.value or "").strip().lower() == norm)
                         ),
                         None,
                     )
                 occasion_val = str(data.get("occasion") or "Celebration").strip()
                 theme_val = str(data.get("theme") or "Custom").strip()
-                layers_val = str(data.get("layers") or "2 Layers").strip()
-                tiers_val = str(data.get("tiers") or "1 Tier").strip()
+                structure_val = str(data.get("structureType") or "Tier").strip()
+                is_layer_mode = structure_val.lower() == "layer"
+                layers_val = str(data.get("layers") or "").strip() if is_layer_mode else None
+                tiers_val = str(data.get("tiers") or "").strip() if not is_layer_mode else None
                 flavor_val = str(data.get("flavor") or "Signature").strip()
-                frosting_val = str(data.get("frosting") or "Buttercream").strip()
+                base_frosting_val = str(data.get("baseFrosting") or data.get("frosting") or "Buttercream").strip()
+                outer_finish_val = str(data.get("outerFinish") or "").strip() or None
+                raw_add_ons = data.get("addOns")
+                if isinstance(raw_add_ons, list):
+                    add_ons_items = [str(item or "").strip() for item in raw_add_ons if str(item or "").strip()]
+                elif isinstance(raw_add_ons, str) and raw_add_ons.strip():
+                    add_ons_items = [p.strip() for p in raw_add_ons.split(",") if p.strip()]
+                else:
+                    add_ons_items = []
+                add_ons_val = ", ".join(add_ons_items) if add_ons_items else None
+                raw_step_notes = data.get("stepNotes")
+                step_notes_val = raw_step_notes if isinstance(raw_step_notes, dict) and raw_step_notes else None
                 size_val = str(data.get("size") or "Standard").strip()
 
-                occ_opt = _find_opt(1, "occasion", occasion_val)
-                thm_opt = _find_opt(2, "theme", theme_val)
-                lay_opt = _find_opt(3, "layers", layers_val)
-                tie_opt = _find_opt(4, "tiers", tiers_val)
-                flv_opt = _find_opt(5, "flavor", flavor_val)
-                frs_opt = _find_opt(6, "frosting", frosting_val)
+                occ_opt = _find_opt(("occasion",), occasion_val)
+                thm_opt = _find_opt(("theme",), theme_val)
+                lay_opt = _find_opt(("layers",), layers_val) if is_layer_mode else None
+                tie_opt = _find_opt(("tiers",), tiers_val) if not is_layer_mode else None
+                flv_opt = _find_opt(("flavor",), flavor_val)
+                frs_opt = _find_opt(("base_frosting", "frosting"), base_frosting_val)
+                out_opt = _find_opt(("outer_finish",), outer_finish_val)
+                addon_opts = [o for o in (_find_opt(("add_ons", "addons"), item) for item in add_ons_items) if o is not None]
                 h_opt = next((o for o in all_active_options if "per inch height" in str(o.displayName or o.value or "").lower()), None)
                 w_opt = next((o for o in all_active_options if "per inch width" in str(o.displayName or o.value or "").lower()), None)
                 h_rate = Decimal(str(h_opt.price or 0)) if h_opt else Decimal("0.00")
@@ -3954,20 +3971,44 @@ def _legacy_disabled_walk_in_order():
                 size_price = Decimal("0.00")
                 raw_dims = data.get("tierDimensions")
                 if isinstance(raw_dims, list) and "baker decides" not in size_val.lower():
-                    for dim in raw_dims[:6]:
-                        if not isinstance(dim, dict):
-                            continue
-                        for k, rate in (("height", h_rate), ("width", w_rate)):
-                            rv = dim.get(k)
-                            if rv not in (None, ""):
+                    if is_layer_mode:
+                        shared_w_charged = False
+                        for dim in raw_dims[:6]:
+                            if not isinstance(dim, dict):
+                                continue
+                            rh = dim.get("height")
+                            if rh not in (None, ""):
                                 try:
-                                    vd = Decimal(str(rv))
+                                    vd = Decimal(str(rh))
                                     if vd.is_finite() and vd > 0:
-                                        size_price += min(vd, Decimal("100")) * rate
+                                        size_price += min(vd, Decimal("100")) * h_rate
                                 except (TypeError, ValueError, InvalidOperation):
                                     pass
+                            if not shared_w_charged:
+                                rw = dim.get("width")
+                                if rw not in (None, ""):
+                                    try:
+                                        vd = Decimal(str(rw))
+                                        if vd.is_finite() and vd > 0:
+                                            size_price += min(vd, Decimal("100")) * w_rate
+                                            shared_w_charged = True
+                                    except (TypeError, ValueError, InvalidOperation):
+                                        pass
+                    else:
+                        for dim in raw_dims[:6]:
+                            if not isinstance(dim, dict):
+                                continue
+                            for k, rate in (("height", h_rate), ("width", w_rate)):
+                                rv = dim.get(k)
+                                if rv not in (None, ""):
+                                    try:
+                                        vd = Decimal(str(rv))
+                                        if vd.is_finite() and vd > 0:
+                                            size_price += min(vd, Decimal("100")) * rate
+                                    except (TypeError, ValueError, InvalidOperation):
+                                        pass
                 size_price = size_price.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-                base_opts = [o for o in (occ_opt, thm_opt, lay_opt, tie_opt, flv_opt, frs_opt) if o is not None]
+                base_opts = [o for o in (occ_opt, thm_opt, lay_opt, tie_opt, flv_opt, frs_opt, out_opt, *addon_opts) if o is not None]
                 selection_base = (sum((Decimal(str(o.price or 0)) for o in base_opts), Decimal("0.00")) + size_price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
                 fulfillment_method = "pickup" if is_pickup else "delivery"
                 fulf_opt = next(
@@ -3994,17 +4035,21 @@ def _legacy_disabled_walk_in_order():
                         "contactPhone": customer_phone or "Walk-in",
                         "contactEmail": customer_email,
                         "occasion": occasion_val,
+                        "theme": theme_val,
+                        "structureType": structure_val,
                         "size": size_val,
                         "sizePrice": size_price,
+                        "tierDimensions": Json(raw_dims) if isinstance(raw_dims, list) and raw_dims else None,
                         "selectionBasePrice": selection_base,
                         "layers": layers_val,
-                        "layersCount": int(lay_opt.count) if (lay_opt and lay_opt.count) else max(1, int(data.get("layersCount") or 2)),
+                        "layersCount": (int(lay_opt.count) if (lay_opt and lay_opt.count) else max(1, int(data.get("layersCount") or 1))) if is_layer_mode else None,
                         "tiers": tiers_val,
-                        "tiersCount": int(tie_opt.count) if (tie_opt and tie_opt.count) else max(1, int(data.get("tiersCount") or 1)),
+                        "tiersCount": (int(tie_opt.count) if (tie_opt and tie_opt.count) else max(1, int(data.get("tiersCount") or 1))) if not is_layer_mode else None,
                         "flavor": flavor_val,
-                        "frosting": frosting_val,
-                        "theme": theme_val,
-                        "color": str(data.get("color") or theme_val).strip(),
+                        "baseFrosting": base_frosting_val,
+                        "outerFinish": outer_finish_val,
+                        "addOns": add_ons_val,
+                        "stepNotes": Json(step_notes_val) if step_notes_val else None,
                         "dedication": str(data.get("dedication") or "").strip() or None,
                         "requestedDate": delivery_date,
                         "requestedTime": str(data.get("deliveryTime") or "").strip() or None,
@@ -8143,11 +8188,14 @@ def generate_public_custom_cake_preview():
     occasion = _clean("occasion", 80) or "Celebration"
     theme = _clean("theme", 120) or "Classic elegant"
     color = _clean("color", 80)
+    structure_type = _clean("structureType", 40)
     layers = _clean("layers", 60) or "Standard layers"
     tiers = _clean("tiers", 60) or "1 tier"
     tier_sizes = _clean("tierSizes", 220)
     flavor = _clean("flavor", 80) or "Vanilla"
-    frosting = _clean("frosting", 80) or "Buttercream"
+    frosting = _clean("frosting", 100) or "Buttercream"
+    outer_finish = _clean("outerFinish", 120)
+    add_ons = _clean("addOns", 200)
     dedication = _clean("dedication", 120)
     notes = _clean("notes", 600)
     gift_message = _clean("giftMessage", 200)
@@ -8159,14 +8207,20 @@ def generate_public_custom_cake_preview():
     ]
     if color:
         spec_lines.append(f"- Primary Color Palette: {color}")
+    if structure_type:
+        spec_lines.append(f"- Cake Structure Type: {structure_type}")
     spec_lines.extend([
         f"- Number of Tiers (follow EXACTLY): {tiers}",
         f"- Cake Layers: {layers}",
         f"- Flavor: {flavor}",
-        f"- Frosting & Finish: {frosting}",
+        f"- Base Frosting: {frosting}",
     ])
+    if outer_finish:
+        spec_lines.append(f"- Outer Finish: {outer_finish}")
+    if add_ons and add_ons.lower() != "none (skipped)":
+        spec_lines.append(f"- Add-ons / Toppers / Accents: {add_ons}")
     if tier_sizes:
-        spec_lines.append(f"- Tier Proportions / Dimensions: {tier_sizes}")
+        spec_lines.append(f"- Proportions / Dimensions: {tier_sizes}")
     if dedication:
         spec_lines.append(f'- Dedication Text on Cake (spell EXACTLY): "{dedication}"')
     if notes:
@@ -8266,9 +8320,8 @@ def create_public_custom_cake_request():
     if not isinstance(data, dict):
         return _json_error("A JSON object is required", 400)
     required = (
-        "branchId", "contactName", "contactPhone", "occasion", "size",
-        "layers", "layersCount", "tiers", "tiersCount", "flavor", "frosting", "theme", "color",
-        "requestedDate", "fulfillmentMethod",
+        "branchId", "contactName", "contactPhone", "occasion", "theme", "structureType", "size",
+        "flavor", "baseFrosting", "requestedDate", "fulfillmentMethod",
     )
     if any(data.get(field) in (None, "") for field in required):
         return _json_error("Required cake request details are missing", 400)
@@ -8283,9 +8336,10 @@ def create_public_custom_cake_request():
     except (TypeError, ValueError):
         return _json_error("requestedDate must be an ISO date", 400)
     fields = {
-        "branchId", "contactName", "contactPhone", "contactEmail", "occasion",
-        "size", "sizePrice", "tierDimensions", "layers", "layersCount", "tiers", "tiersCount", "flavor", "frosting", "dedication",
-        "theme", "color", "requestedDate", "requestedTime", "fulfillmentMethod", "deliveryAddress",
+        "branchId", "contactName", "contactPhone", "contactEmail", "occasion", "theme",
+        "structureType", "size", "sizePrice", "tierDimensions", "layers", "layersCount", "tiers", "tiersCount",
+        "flavor", "baseFrosting", "outerFinish", "addOns", "stepNotes", "dedication",
+        "requestedDate", "requestedTime", "fulfillmentMethod", "deliveryAddress",
         "isForSomeoneElse", "recipientName", "recipientContact", "recipientAddress", "giftMessage",
         "notes", "paymentMethod", "referenceImages",
     }
@@ -8328,8 +8382,27 @@ def create_public_custom_cake_request():
             "contentType": content_type,
             "imageData": encoded_image,
         })
+    structure_type = str(data.get("structureType") or "Tier").strip()[:40] or "Tier"
+    is_layer_mode = structure_type.lower() == "layer"
+    base_frosting = str(data.get("baseFrosting") or "Standard").strip()[:160] or "Standard"
+    outer_finish = str(data.get("outerFinish") or "").strip()[:160] or None
+    raw_add_ons = data.get("addOns")
+    if isinstance(raw_add_ons, list):
+        add_ons_list = [str(item or "").strip()[:120] for item in raw_add_ons if str(item or "").strip()]
+    elif isinstance(raw_add_ons, str) and raw_add_ons.strip():
+        add_ons_list = [part.strip()[:120] for part in raw_add_ons.split(",") if part.strip()]
+    else:
+        add_ons_list = []
+    raw_step_notes = data.get("stepNotes")
+    step_notes = raw_step_notes if isinstance(raw_step_notes, dict) and raw_step_notes else None
+
     record_data = {**data, "branchId": branch_id, "requestedDate": requested_date}
     record_data.pop("referenceImages", None)
+    record_data["structureType"] = structure_type
+    record_data["baseFrosting"] = base_frosting
+    record_data["outerFinish"] = outer_finish
+    record_data["addOns"] = ", ".join(add_ons_list) if add_ons_list else None
+    record_data["stepNotes"] = Json(step_notes) if step_notes else None
     record_data["preferredPaymentMethod"] = payment_method
     record_data.pop("paymentMethod", None)
     identity = _current_identity()
@@ -8342,17 +8415,18 @@ def create_public_custom_cake_request():
         all_active_options = await client.customizationoption.find_many(
             where={"isActive": True}
         )
-        def _match_option(step_num: int, field_name: str, submitted_val: Any):
+        def _match_option(field_names: tuple[str, ...], submitted_val: Any):
             needle = str(submitted_val or "").strip().lower()
             if not needle:
                 return None
+            lowered_fields = {f.lower() for f in field_names}
             step_opts = [
                 opt for opt in all_active_options
-                if opt.step == step_num or str(opt.field or "").lower() == field_name.lower()
+                if str(opt.field or "").strip().lower() in lowered_fields
             ]
             if not step_opts:
                 return None
-            matched = next(
+            return next(
                 (
                     opt for opt in step_opts
                     if str(opt.value or "").strip().lower() == needle
@@ -8360,16 +8434,18 @@ def create_public_custom_cake_request():
                 ),
                 None,
             )
-            if matched is None:
-                raise ValueError(f"Selected {field_name} option '{submitted_val}' is unavailable")
-            return matched
 
-        occasion_opt = _match_option(1, "occasion", data.get("occasion"))
-        theme_opt = _match_option(2, "theme", data.get("theme"))
-        layers_opt = _match_option(3, "layers", data.get("layers"))
-        tiers_opt = _match_option(4, "tiers", data.get("tiers"))
-        flavor_opt = _match_option(5, "flavor", data.get("flavor"))
-        frosting_opt = _match_option(6, "frosting", data.get("frosting"))
+        occasion_opt = _match_option(("occasion",), data.get("occasion"))
+        theme_opt = _match_option(("theme",), data.get("theme"))
+        layers_opt = _match_option(("layers",), data.get("layers")) if is_layer_mode else None
+        tiers_opt = _match_option(("tiers",), data.get("tiers")) if not is_layer_mode else None
+        flavor_opt = _match_option(("flavor",), data.get("flavor"))
+        frosting_opt = _match_option(("base_frosting", "frosting"), base_frosting)
+        outer_finish_opt = _match_option(("outer_finish",), outer_finish)
+        add_on_opts = [
+            opt for opt in (_match_option(("add_ons", "addons"), item) for item in add_ons_list)
+            if opt is not None
+        ]
         fulfillment_opt = next(
             (
                 opt for opt in all_active_options
@@ -8378,7 +8454,10 @@ def create_public_custom_cake_request():
             ),
             None,
         )
-        matched_price_opts = [o for o in (occasion_opt, theme_opt, layers_opt, tiers_opt, flavor_opt, frosting_opt) if o is not None]
+        matched_price_opts = [
+            o for o in (occasion_opt, theme_opt, layers_opt, tiers_opt, flavor_opt, frosting_opt, outer_finish_opt, *add_on_opts)
+            if o is not None
+        ]
         height_rate_opt = next(
             (
                 opt for opt in all_active_options
@@ -8398,30 +8477,53 @@ def create_public_custom_cake_request():
         raw_tier_dims = data.get("tierDimensions")
         computed_size_price = Decimal("0.00")
         if isinstance(raw_tier_dims, list) and "baker decides" not in str(data.get("size") or "").lower():
-            for dim in raw_tier_dims[:6]:
-                if not isinstance(dim, dict):
-                    continue
-                for dim_key, rate in (("height", height_rate), ("width", width_rate)):
-                    raw_val = dim.get(dim_key)
-                    if raw_val in (None, ""):
+            if is_layer_mode:
+                shared_width_charged = False
+                for dim in raw_tier_dims[:6]:
+                    if not isinstance(dim, dict):
                         continue
-                    try:
-                        val_dec = Decimal(str(raw_val))
-                    except (TypeError, ValueError, InvalidOperation):
+                    raw_h = dim.get("height")
+                    if raw_h not in (None, ""):
+                        try:
+                            val_h = Decimal(str(raw_h))
+                            if val_h.is_finite() and val_h > 0:
+                                computed_size_price += min(val_h, Decimal("100")) * height_rate
+                        except (TypeError, ValueError, InvalidOperation):
+                            pass
+                    if not shared_width_charged:
+                        raw_w = dim.get("width")
+                        if raw_w not in (None, ""):
+                            try:
+                                val_w = Decimal(str(raw_w))
+                                if val_w.is_finite() and val_w > 0:
+                                    computed_size_price += min(val_w, Decimal("100")) * width_rate
+                                    shared_width_charged = True
+                            except (TypeError, ValueError, InvalidOperation):
+                                pass
+            else:
+                for dim in raw_tier_dims[:6]:
+                    if not isinstance(dim, dict):
                         continue
-                    if val_dec.is_finite() and val_dec > 0:
-                        computed_size_price += min(val_dec, Decimal("100")) * rate
+                    for dim_key, rate in (("height", height_rate), ("width", width_rate)):
+                        raw_val = dim.get(dim_key)
+                        if raw_val in (None, ""):
+                            continue
+                        try:
+                            val_dec = Decimal(str(raw_val))
+                        except (TypeError, ValueError, InvalidOperation):
+                            continue
+                        if val_dec.is_finite() and val_dec > 0:
+                            computed_size_price += min(val_dec, Decimal("100")) * rate
         record_data["sizePrice"] = computed_size_price.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         record_data["selectionBasePrice"] = (
             sum((Decimal(str(o.price or 0)) for o in matched_price_opts), Decimal("0.00"))
             + record_data["sizePrice"]
         ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        record_data["layersCount"] = int(layers_opt.count) if (layers_opt and layers_opt.count) else max(1, int(data.get("layersCount") or 1))
-        record_data["tiersCount"] = int(tiers_opt.count) if (tiers_opt and tiers_opt.count) else max(1, int(data.get("tiersCount") or 1))
+        record_data["layers"] = str(data.get("layers") or "").strip() or None if is_layer_mode else None
+        record_data["layersCount"] = (int(layers_opt.count) if (layers_opt and layers_opt.count) else max(1, int(data.get("layersCount") or 1))) if is_layer_mode else None
+        record_data["tiers"] = str(data.get("tiers") or "").strip() or None if not is_layer_mode else None
+        record_data["tiersCount"] = (int(tiers_opt.count) if (tiers_opt and tiers_opt.count) else max(1, int(data.get("tiersCount") or 1))) if not is_layer_mode else None
         record_data["fulfillmentFee"] = Decimal(str(fulfillment_opt.fee or 0)) if fulfillment_opt else Decimal("0.00")
-        record_data["frostingColor"] = frosting_opt.color if frosting_opt else None
-        record_data["themeTopper"] = theme_opt.topper if theme_opt else None
-        record_data["colorSwatch"] = theme_opt.swatch if theme_opt else None
         record_data["preferredPaymentMethod"] = payment_method
         is_for_someone_else = bool(data.get("isForSomeoneElse", False))
         record_data["isForSomeoneElse"] = is_for_someone_else

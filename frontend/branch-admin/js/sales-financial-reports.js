@@ -281,7 +281,7 @@
       });
     }
 
-    drawSeries(data.other, '#278879', 'rgba(39,136,121,0.08)');
+    drawSeries(data.other, '#0284c7', 'rgba(2, 132, 199,0.08)');
     drawSeries(data.web, '#3E7C9E', 'rgba(62,124,158,0.08)');
     drawSeries(data.pos, '#C56F91', 'rgba(197,111,145,0.10)');
   }
