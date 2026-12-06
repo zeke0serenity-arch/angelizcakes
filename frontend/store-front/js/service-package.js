@@ -210,7 +210,7 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
     const meta = document.createElement("div");
     meta.className = "service-package-item-meta";
     const itemPrice = document.createElement("span");
-    itemPrice.textContent = `Price: ${product.price || "To be confirmed"}`;
+    itemPrice.textContent = `Qty: depends on pax (${paxDisplay || "selected pax"}) · Est. ${product.price || "To be confirmed"}`;
     meta.append(itemPrice);
 
     const toggle = document.createElement("button");
@@ -241,7 +241,9 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
     const name = document.createElement("strong");
     name.textContent = item.name;
     const itemDescription = document.createElement("p");
-    itemDescription.textContent = "Included in this package";
+    itemDescription.textContent = paxDisplay
+      ? `Included in this package · Qty depends on pax (${paxDisplay})`
+      : "Included in this package · Qty depends on selected pax";
     copy.append(name, itemDescription);
 
     const toggle = document.createElement("button");
@@ -303,42 +305,6 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
     status.hidden = panel === "receipt";
     toolbar.hidden = panel === "receipt";
     root.setAttribute("aria-labelledby", panel === "receipt" ? "packageReceiptTitle" : "servicePackageTitle");
-  }
-
-  function renderOptions() {
-    optionsContainer.replaceChildren();
-    products.forEach(product => {
-      const card = document.createElement("article");
-      card.className = "service-package-option";
-      const productImageWrap = document.createElement("div");
-      productImageWrap.className = "service-package-item-image";
-      if (product.image) {
-        const productImage = document.createElement("img");
-        const s = String(product.image || "").trim();
-        productImage.src = /^(https?:|data:|blob:|\/)/i.test(s) ? s : `../assets/${s.replace(/^\.\.\/assets\//, "")}`;
-        productImage.alt = "";
-        productImage.loading = "lazy";
-        productImageWrap.append(productImage);
-      }
-      const copy = document.createElement("div");
-      copy.className = "service-package-item-copy";
-      const name = document.createElement("strong");
-      name.textContent = product.name;
-      const itemDescription = document.createElement("p");
-      itemDescription.textContent = product.details?.description || product.category || "Menu item";
-      copy.append(name, itemDescription);
-      const meta = document.createElement("div");
-      meta.className = "service-package-item-meta";
-      meta.textContent = `Price: ${product.price || "To be confirmed"}`;
-      const button = document.createElement("button");
-      button.type = "button";
-      button.dataset.replacePackageItem = product.id;
-      const isSelected = draftItems[editingSlot].productId === product.id;
-      button.textContent = isSelected ? "Selected" : "Replace";
-      button.disabled = isSelected;
-      card.append(productImageWrap, copy, meta, button);
-      optionsContainer.append(card);
-    });
   }
 
   function updateRecipientFields() {
@@ -476,7 +442,13 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
             paymentStatus: orderValues.paymentStatus,
             packagePrice: orderValues.packagePrice,
             total: orderValues.total,
-            items: draftItems.map(item => ({ ...item })),
+            items: draftItems.map(item => {
+              const matchedProd = productsById?.get?.(String(item.productId));
+              return {
+                ...item,
+                name: item.name || item.title || matchedProd?.name || matchedProd?.title || "Package Item"
+              };
+            }),
             inclusions: draftInclusions.filter((item, index) => selectedInclusionKeys.has(String(index))).map(item => ({
               name: item.name,
               quantity: item.quantityEditable ? formatInclusionQuantity(item) : item.quantity
@@ -547,7 +519,10 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
   recipientContact.addEventListener("input", updateRecipientContactValidity);
 
   const todayIso = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-  if (orderForm.elements.deliveryDate) orderForm.elements.deliveryDate.min = todayIso;
+  if (orderForm.elements.deliveryDate) {
+    orderForm.elements.deliveryDate.min = todayIso;
+    window.angelizAttachBookedDateIndicator?.(orderForm.elements.deliveryDate);
+  }
   orderForm.addEventListener("submit", event => event.preventDefault());
 
   function applyPackageCustomerAutofill(profileData) {

@@ -16,6 +16,7 @@
       fragment: "html/customer-records.html",
       stylesheet: "css/customer-records.css",
       script: "js/customer-records.js",
+      onShow: "refreshBranchCustomers",
     },
     "branch-inventory": {
       fragment: "html/branch-inventory.html",
@@ -881,7 +882,10 @@
         notifPopover.innerHTML = `
           <div class="ac-notif-head">
             <h3>Notifications</h3>
-            ${unreadCount ? `<span class="ac-msg-badge-new">${unreadCount} Unread</span>` : ""}
+            <div style="display:flex;align-items:center;gap:8px;">
+              ${unreadCount ? `<span class="ac-msg-badge-new">${unreadCount} Unread</span>` : ""}
+              ${unreadCount ? `<button type="button" class="ac-notif-mark-btn" data-mark-all-notifs>Mark all read</button>` : ""}
+            </div>
           </div>
           <div class="ac-notif-body">
             ${items.slice(0, 25).map(n => `
@@ -896,8 +900,27 @@
             `).join("")}
           </div>
         `;
+        const markAllBtn = notifPopover.querySelector("[data-mark-all-notifs]");
+        if (markAllBtn) {
+          markAllBtn.addEventListener("click", async e => {
+            e.stopPropagation();
+            markAllBtn.disabled = true;
+            const unreadIds = items.filter(n => !n.isRead).slice(0, 25).map(n => n.id);
+            try {
+              await Promise.all(unreadIds.map(id => window.branchAdminApi.markNotificationRead(id).catch(() => null)));
+              notifPopover.querySelectorAll(".ac-notif-item.unread").forEach(el => el.classList.remove("unread"));
+              notifPopover.querySelectorAll("[data-mark-notif]").forEach(b => b.replaceWith(Object.assign(document.createElement("span"), { textContent: "Read" })));
+              markAllBtn.remove();
+              notifPopover.querySelector(".ac-msg-badge-new")?.remove();
+              refreshHeaderBadges();
+            } catch (_err) {
+              markAllBtn.disabled = false;
+            }
+          });
+        }
         notifPopover.querySelectorAll("[data-mark-notif]").forEach(btn => {
-          btn.addEventListener("click", async () => {
+          btn.addEventListener("click", async e => {
+            e.stopPropagation();
             btn.disabled = true;
             try {
               await window.branchAdminApi.markNotificationRead(btn.dataset.markNotif);
@@ -929,48 +952,20 @@
     }
   });
 
+  window.branchAdminNavigate = function branchAdminNavigate(viewName) {
+    if (!views[viewName]) return Promise.resolve();
+    if (window.location.hash !== `#${viewName}`) {
+      window.history.pushState({ view: viewName }, "", `#${viewName}`);
+    }
+    if (mobileBreakpoint.matches) {
+      setMobileOpen(false);
+    }
+    return navigateToView(viewName);
+  };
+
   sidebarMount.addEventListener("click", event => {
     const target = event.target instanceof Element ? event.target : null;
     if (!target) {
-      return;
-    }
-
-    const quickAction = target.closest(".ac-quick-btn");
-    if (quickAction && sidebarMount.contains(quickAction)) {
-      const action = quickAction.dataset.action;
-      const actions = {
-        "custom-cake": {
-          view: "order-management",
-          message: "Opening Create Cake Order…",
-        },
-        "request-stock": {
-          view: "branch-inventory",
-          message: "Opening Request Stock…",
-        },
-        "submit-report": {
-          view: "daily-branch-report",
-          message: "Opening Daily Branch Report…",
-        },
-      };
-      const selectedAction = actions[action];
-      if (!selectedAction) {
-        showToast("Quick action unavailable.");
-        return;
-      }
-
-      const viewName = selectedAction.view;
-      if (window.location.hash !== `#${viewName}`) {
-        window.history.pushState({ view: viewName }, "", `#${viewName}`);
-      }
-      showToast(selectedAction.message);
-      navigateToView(viewName).then(() => {
-        if (viewMount.dataset.activeView === viewName) {
-          document.dispatchEvent(new CustomEvent("ac:quickaction", { detail: { action } }));
-        }
-      });
-      if (mobileBreakpoint.matches) {
-        setMobileOpen(false);
-      }
       return;
     }
 
@@ -998,8 +993,14 @@
   });
 
   const initialView = window.location.hash.slice(1) || "dashboard";
+  let badgePollTimer = null;
   const bootPortal = () => {
     refreshHeaderBadges();
+    if (!badgePollTimer) {
+      badgePollTimer = window.setInterval(() => {
+        if (!document.hidden) refreshHeaderBadges();
+      }, 45000);
+    }
     navigateToView(views[initialView] ? initialView : "dashboard");
   };
   if (window.branchAdminApi?.ensureAuthenticated) {

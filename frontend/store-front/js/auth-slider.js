@@ -81,6 +81,23 @@
     return "../index.html";
   }
 
+  function getServerOAuthNextPath() {
+    const params = new URLSearchParams(window.location.search);
+    const next = String(params.get("next") || "").trim();
+    if (next === "profile") return "/store-front/#profile";
+    if (next.startsWith("#") && /^#[A-Za-z0-9_-]+$/.test(next)) {
+      return `/store-front/${next}`;
+    }
+    return "";
+  }
+
+  const oauthNextPath = getServerOAuthNextPath();
+  if (oauthNextPath) {
+    document.querySelectorAll('a[href="/login/google"]').forEach(link => {
+      link.setAttribute("href", `/login/google?next=${encodeURIComponent(oauthNextPath)}`);
+    });
+  }
+
   document.querySelectorAll("[data-switch-mode]").forEach(trigger => {
     trigger.addEventListener("click", event => {
       event.preventDefault();
@@ -158,7 +175,7 @@
     try {
       const csrfToken = await getCsrfToken();
       if (!resetStepConfirm) {
-        if (loginStatus) loginStatus.textContent = "Sending reset code…";
+        if (loginStatus) loginStatus.textContent = "";
         const sendRes = await fetch("/api/v1/auth/password-reset/send", {
           method: "POST",
           credentials: "include",
@@ -187,16 +204,18 @@
         const newPassword = String(newPassInput?.value || "");
         const confirmPassword = String(confirmPassInput?.value || "");
         if (newPassword.length < 12) {
+          window.angelizLoadingOverlay?.hide();
           if (loginStatus) loginStatus.textContent = "Password must be at least 12 characters long.";
           newPassInput?.focus();
           return;
         }
         if (newPassword !== confirmPassword) {
+          window.angelizLoadingOverlay?.hide();
           if (loginStatus) loginStatus.textContent = "Passwords do not match.";
           confirmPassInput?.focus();
           return;
         }
-        if (loginStatus) loginStatus.textContent = "Updating password…";
+        if (loginStatus) loginStatus.textContent = "";
         const confirmRes = await fetch("/api/v1/auth/password-reset/confirm", {
           method: "POST",
           credentials: "include",
@@ -269,7 +288,7 @@
     const submitBtn = loginForm.querySelector('button[type="submit"]');
     if (submitBtn) submitBtn.disabled = true;
     if (banner) banner.hidden = true;
-    if (loginStatus) loginStatus.textContent = "Signing in...";
+    if (loginStatus) loginStatus.textContent = "";
     try {
       const formData = new FormData(loginForm);
       const mfaInput = loginForm.querySelector('input[name="mfaCode"]');
@@ -307,7 +326,7 @@
           mfaStep = document.createElement('label');
           mfaStep.className = 'auth-field';
           mfaStep.setAttribute('data-mfa-step', 'true');
-          mfaStep.innerHTML = '<span>6-Digit Verification Code</span><input type="text" name="mfaCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" required placeholder="Enter 6-digit code">';
+          mfaStep.innerHTML = '<span>6-Digit OTP</span><input type="text" name="mfaCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" required placeholder="Enter 6-digit OTP">';
           loginForm.insertBefore(mfaStep, submitBtn);
         }
         mfaStep.hidden = false;
@@ -319,7 +338,7 @@
           mfaField.focus();
         }
         if (submitBtn) submitBtn.textContent = "Verify Code";
-        if (loginStatus) loginStatus.textContent = data.message || "Enter the 6-digit code sent to your email.";
+        if (loginStatus) loginStatus.textContent = data.message || "Enter the 6-digit OTP sent to your email.";
         return;
       }
       localStorage.removeItem("angeliz_static_customer_signed_out");
@@ -351,17 +370,19 @@
       const password = String(formData.get("password") || "");
       const confirmPassword = String(formData.get("confirmPassword") || "");
       if (password.length < 12) {
+        window.angelizLoadingOverlay?.hide();
         if (registerStatus) registerStatus.textContent = "Password must be at least 12 characters.";
         return;
       }
       if (password !== confirmPassword) {
+        window.angelizLoadingOverlay?.hide();
         if (registerStatus) registerStatus.textContent = "Passwords do not match.";
         return;
       }
     }
 
     if (submitBtn) submitBtn.disabled = true;
-    if (registerStatus) registerStatus.textContent = isRegMfaStep ? "Verifying code..." : "Creating account...";
+    if (registerStatus) registerStatus.textContent = "";
     try {
       const csrfToken = await getCsrfToken();
       const formData = new FormData(registerForm);
@@ -384,9 +405,16 @@
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         if (isRegMfaStep && (res.status === 400 || String(data.error || "").toLowerCase().includes("too many"))) {
-          resetRegisterMfaStep();
+          const registeredEmail = String(formData.get("email") || "").trim();
+          setMode("login", true);
+          const loginEmailInput = loginForm?.querySelector('input[name="email"]');
+          if (loginEmailInput && registeredEmail) loginEmailInput.value = registeredEmail;
+          if (loginStatus) {
+            loginStatus.textContent = `${data.error || "OTP expired."} Your account was created — please log in to receive a new OTP.`;
+          }
+          return;
         }
-        if (registerStatus) registerStatus.textContent = data.error || (isRegMfaStep ? "Invalid verification code." : "Could not create account.");
+        if (registerStatus) registerStatus.textContent = data.error || (isRegMfaStep ? "Invalid OTP." : "Could not create account.");
         return;
       }
       if (data.mfaRequired) {
@@ -395,7 +423,7 @@
           mfaStep = document.createElement('label');
           mfaStep.className = 'auth-field';
           mfaStep.setAttribute('data-reg-mfa-step', 'true');
-          mfaStep.innerHTML = '<span>6-Digit Verification Code</span><input type="text" name="regMfaCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" required placeholder="Enter 6-digit code">';
+          mfaStep.innerHTML = '<span>6-Digit OTP</span><input type="text" name="regMfaCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" required placeholder="Enter 6-digit OTP">';
           registerForm.insertBefore(mfaStep, submitBtn);
         }
         mfaStep.hidden = false;
@@ -407,7 +435,7 @@
           mfaField.focus();
         }
         if (submitBtn) submitBtn.textContent = "VERIFY CODE";
-        if (registerStatus) registerStatus.textContent = data.message || "Enter the 6-digit code sent to your email.";
+        if (registerStatus) registerStatus.textContent = data.message || "Enter the 6-digit OTP sent to your email.";
         return;
       }
       localStorage.removeItem("angeliz_static_customer_signed_out");

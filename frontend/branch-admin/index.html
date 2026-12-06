@@ -18,6 +18,10 @@
         <time id="ownerAdminCurrentDate" class="owner-admin-date"></time>
       </div>
       <div class="owner-admin-header-right">
+        <button class="owner-admin-icon-button" id="branchAdminCalendarButton" type="button"
+                aria-label="Open Bookings Calendar" title="Scheduled Orders &amp; Bookings Calendar">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+        </button>
         <button class="owner-admin-icon-button" type="button" aria-label="Notifications"
                 aria-describedby="branchAdminNotificationTooltip" data-header-tooltip>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>
@@ -98,17 +102,6 @@
             <span class="ac-label">Logout</span>
           </button>
         </nav>
-
-        <div class="ac-quick">
-          <button class="ac-quick-btn" type="button" data-action="request-stock">
-            <svg viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4zM12 22V12"/></svg>
-            <span class="ac-label">Request Stock</span>
-          </button>
-          <button class="ac-quick-btn" type="button" data-action="submit-report">
-            <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M9 13h6M9 17h6"/></svg>
-            <span class="ac-label">Submit Report</span>
-          </button>
-        </div>
       </aside>
     </div>
     <div class="ac-toast" id="acToast" role="status" aria-live="polite"></div>
@@ -136,6 +129,7 @@
     <p id="ownerAdminStatus" role="status" aria-live="polite"></p>
   </div>
   <script src="../shared/mutation-overlay.js"></script>
+  <script src="../shared/image-optimizer.js"></script>
   <script src="js/branch-inventory-store.js"></script>
   <script src="js/branch-admin-api.js"></script>
   <script src="branch-admin-ajax.js"></script>

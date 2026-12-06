@@ -18,8 +18,8 @@ const salesData = {
     byBranch: {}
   }
 };
-const channelColors = {website:'#38bdf8', pos:'#D47A97', grabfood:'#A8C8E8'};
-const channelLabels = {website:'Website', pos:'POS', grabfood:'GrabFood'};
+const channelColors = {website:'#0e9e8b', pos:'#D47A97'};
+const channelLabels = {website:'Website', pos:'POS'};
 
 let dashboardBranches = [];
 let currentPeriod = 'weekly';
@@ -46,21 +46,19 @@ function sum(arr){return arr.reduce((a,b)=>a+b,0);}
 function renderSales(key){
   const d = salesData[key];
   const n = d.labels.length;
-  const emptySeries = () => ({ website: _zeroArr(n), pos: _zeroArr(n), grabfood: _zeroArr(n) });
+  const emptySeries = () => ({ website: _zeroArr(n), pos: _zeroArr(n) });
 
   const branchSummaries = dashboardBranches.map(branch => {
     const series = d.byBranch[branch.id] || emptySeries();
     const website = sum(series.website);
     const pos = sum(series.pos);
-    const grabfood = sum(series.grabfood);
     return {
       id: branch.id,
       name: branch.name,
       series,
       website,
       pos,
-      grabfood,
-      total: website + pos + grabfood
+      total: website + pos
     };
   });
 
@@ -81,7 +79,6 @@ function renderSales(key){
             <div class="summary-channels">
               <span><span class="summary-dot" style="background:${channelColors.website};"></span><span class="summary-channel-name">Website</span><strong>${fmt(item.website)}</strong></span>
               <span><span class="summary-dot" style="background:${channelColors.pos};"></span><span class="summary-channel-name">POS</span><strong>${fmt(item.pos)}</strong></span>
-              <span><span class="summary-dot" style="background:${channelColors.grabfood};"></span><span class="summary-channel-name">GrabFood</span><strong>${fmt(item.grabfood)}</strong></span>
             </div>
           </div>
         </div>`).join('');
@@ -101,10 +98,9 @@ function renderSales(key){
     ? selectedBranch.series
     : branchSummaries.reduce((acc, item) => ({
         website: acc.website.map((v, i) => v + (item.series.website[i] || 0)),
-        pos: acc.pos.map((v, i) => v + (item.series.pos[i] || 0)),
-        grabfood: acc.grabfood.map((v, i) => v + (item.series.grabfood[i] || 0))
+        pos: acc.pos.map((v, i) => v + (item.series.pos[i] || 0))
       }), emptySeries());
-  const channelKeys = ['website','pos','grabfood'];
+  const channelKeys = ['website','pos'];
   const allValues = channelKeys.flatMap(key => source[key]);
   const rawMax = Math.max(...allValues, 1);
   const rawStep = rawMax / 4;
@@ -130,9 +126,8 @@ function renderSales(key){
   });
 
   const fillColors = {
-    website: ['#38bdf8', 'rgb(56, 189, 248)'],
-    pos: ['#D47A97', 'rgb(212, 122, 151)'],
-    grabfood: ['#A8C8E8', 'rgb(168, 200, 232)']
+    website: ['#0e9e8b', 'rgb(14, 158, 139)'],
+    pos: ['#D47A97', 'rgb(212, 122, 151)']
   };
 
   parts.push('<defs>');
@@ -369,18 +364,23 @@ galleryDialogSave.addEventListener('click', async () => {
     galleryFileInput.focus();
     return;
   }
-  if (!file.type.startsWith('image/')) {
+  const optimizer = window.angelizImageOptimizer;
+  const isImg = optimizer ? optimizer.isImageFile(file) : String(file.type || '').startsWith('image/');
+  if (!isImg) {
     galleryFormStatus.textContent = 'Choose a valid image file.';
     galleryFileInput.focus();
     return;
   }
 
   galleryDialogSave.disabled = true;
-  galleryFormStatus.textContent = 'Uploading photo…';
+  galleryFormStatus.textContent = 'Optimizing & uploading photo…';
   try {
+    const uploadFile = optimizer
+      ? await optimizer.optimizeToFile(file, { maxDimension: 1600, maxBytes: 900 * 1024, quality: 0.84 })
+      : file;
     const formData = new FormData();
     formData.append('title', title);
-    formData.append('image', file);
+    formData.append('image', uploadFile);
     await window.ownerAdminApi.uploadPortfolioImage(formData);
     galleryDialog.close();
     await loadDashboardFromDb();
@@ -431,7 +431,13 @@ async function loadDashboardFromDb() {
 
     const totalSales = receivedOrders.reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0)
       + receivedBookings.reduce((sum, b) => sum + (Number(b.confirmedPrice ?? b.total ?? 0) || 0), 0);
-    const activePromos = promos.filter(p => p.isActive !== false);
+    const nowMs = Date.now();
+    const activePromos = promos.filter(p => {
+      if (p.isActive === false) return false;
+      if (p.startDate && new Date(p.startDate).getTime() > nowMs) return false;
+      if (p.endDate && new Date(p.endDate).getTime() < nowMs) return false;
+      return true;
+    });
     const topCustomers = customers.filter(c => Number(c.orderCount || 0) > 0).length;
 
     const elSales = document.getElementById('dashTotalSales');
@@ -444,7 +450,21 @@ async function loadDashboardFromDb() {
     if (elSalesDelta) elSalesDelta.textContent = 'Completed & received sales';
     if (elOrders) elOrders.textContent = orders.length.toLocaleString();
     if (elTopCust) elTopCust.textContent = String(topCustomers);
-    if (elPromos) elPromos.textContent = String(activePromos.length);
+    if (elPromos) {
+      const affectedSet = new Set();
+      activePromos.forEach(p => {
+        const raw = String(p.appliesTo || p.description || '').replace(/^applies to:\s*/i, '');
+        raw.split(',').map(s => s.trim()).filter(Boolean).forEach(item => affectedSet.add(item));
+      });
+      const affectedList = [...affectedSet];
+      if (!affectedList.length) {
+        elPromos.textContent = 'None';
+      } else {
+        elPromos.innerHTML = affectedList.map(item =>
+          `<span class="badge badge-teal" style="margin:2px 4px 2px 0;font-size:11px;">${escSalesText(item)}</span>`
+        ).join('');
+      }
+    }
 
     // Hydrate feedback bars & modal samples from DB
     [1, 2, 3, 4, 5].forEach(r => { feedbackSamples[r] = []; });
@@ -530,7 +550,7 @@ async function loadDashboardFromDb() {
       const len = salesData[period].labels.length;
       const nextByBranch = {};
       dashboardBranches.forEach(b => {
-        nextByBranch[b.id] = { website: emptyArr(len), pos: emptyArr(len), grabfood: emptyArr(len) };
+        nextByBranch[b.id] = { website: emptyArr(len), pos: emptyArr(len) };
       });
       salesData[period].byBranch = nextByBranch;
     });
@@ -551,7 +571,7 @@ async function loadDashboardFromDb() {
       if (!bucket) return;
       const amt = Number(o.totalAmount) || 0;
       const chRaw = String(o.channel || 'website').toLowerCase();
-      const ch = chRaw === 'pos' ? 'pos' : chRaw.includes('grab') ? 'grabfood' : 'website';
+      const ch = chRaw === 'pos' ? 'pos' : 'website';
       if (d.getTime() >= weekStartMs) {
         const dow = (d.getDay() + 6) % 7;
         salesData.weekly.byBranch[bucket][ch][dow] += amt;

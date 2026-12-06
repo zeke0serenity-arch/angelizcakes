@@ -45,14 +45,15 @@
     return csrfTokenCache;
   }
 
-  async function mutateJson(method, url, body) {
+  async function mutateJson(method, url, body, extraHeaders = {}) {
     const token = await getCsrfToken();
     try {
       return await requestJson(url, {
         method,
         headers: {
           "Content-Type": "application/json",
-          "X-CSRF-Token": token
+          "X-CSRF-Token": token,
+          ...extraHeaders
         },
         body: body !== undefined ? JSON.stringify(body) : undefined
       });
@@ -63,7 +64,8 @@
           method,
           headers: {
             "Content-Type": "application/json",
-            "X-CSRF-Token": fresh
+            "X-CSRF-Token": fresh,
+            ...extraHeaders
           },
           body: body !== undefined ? JSON.stringify(body) : undefined
         });
@@ -144,36 +146,11 @@
     }
   }
 
-  let idleTimeoutTimer = null;
-  let idleTimeoutMinutes = 30;
-  let idleListenersBound = false;
-
-  function resetIdleTimer() {
-    if (!authState.authenticated) return;
-    window.clearTimeout(idleTimeoutTimer);
-    idleTimeoutTimer = window.setTimeout(() => {
-      alert(`Your session timed out after ${idleMinutesOrDefault()} minutes of inactivity.`);
-      logout();
-    }, Math.max(1, idleTimeoutMinutes) * 60 * 1000);
-  }
-
-  function idleMinutesOrDefault() {
-    return Number(idleTimeoutMinutes) || 30;
-  }
-
   function applySystemSettings(settings) {
     if (!settings || typeof settings !== "object") return;
     window.angelizSystemSettings = settings;
     const match = String(settings.currency || "PHP (₱)").match(/\(([^)]+)\)/);
     window.angelizCurrencySymbol = match ? match[1] : "₱";
-    idleTimeoutMinutes = Number(settings.sessionTimeoutMinutes) || 30;
-    if (!idleListenersBound) {
-      idleListenersBound = true;
-      ["mousemove", "mousedown", "keydown", "touchstart", "scroll"].forEach(evt => {
-        window.addEventListener(evt, resetIdleTimer, { passive: true });
-      });
-    }
-    resetIdleTimer();
     document.dispatchEvent(new CustomEvent("angeliz:system-settings-updated", { detail: settings }));
   }
 
@@ -191,7 +168,6 @@
   }
 
   async function logout() {
-    window.clearTimeout(idleTimeoutTimer);
     try {
       await mutateJson("POST", `${API_BASE}/auth/logout`, {});
     } catch (_err) {}
@@ -260,6 +236,9 @@
     getBranchReports() {
       return requestJson(`${API_BASE}/admin/branch-reports?limit=100`);
     },
+    getStaffShifts() {
+      return requestJson(`${API_BASE}/admin/staff-shifts?limit=200`);
+    },
     updateBranchReport(id, payload) {
       return mutateJson("PATCH", `${API_BASE}/admin/branch-reports/${encodeURIComponent(id)}`, payload);
     },
@@ -325,7 +304,9 @@
       return mutateJson("POST", `${API_BASE}/admin/internal-messages`, { branchId, body });
     },
     markInternalThreadRead(branchId) {
-      return mutateJson("PATCH", `${API_BASE}/admin/internal-messages/${encodeURIComponent(branchId)}/read`, {});
+      return mutateJson("PATCH", `${API_BASE}/admin/internal-messages/${encodeURIComponent(branchId)}/read`, {}, {
+        "X-Skip-Loading-Overlay": "1"
+      });
     },
     getPromotions() {
       return requestJson(`${API_BASE}/admin/promotions?limit=100`);
@@ -396,14 +377,14 @@
     getLoginHistory() {
       return requestJson(`${API_BASE}/admin/login-history`);
     },
-    getAdminGeofence(adminId) {
-      return requestJson(`${API_BASE}/admin/branch-admins/${encodeURIComponent(adminId)}/geofence`);
+    getBranchAdminTrustedDevices(adminId) {
+      return requestJson(`${API_BASE}/admin/branch-admins/${encodeURIComponent(adminId)}/trusted-devices`);
     },
-    setAdminGeofence(adminId, payload) {
-      return mutateJson("PUT", `${API_BASE}/admin/branch-admins/${encodeURIComponent(adminId)}/geofence`, payload);
+    trustCurrentDeviceForBranchAdmin(adminId) {
+      return mutateJson("POST", `${API_BASE}/admin/branch-admins/${encodeURIComponent(adminId)}/trusted-devices`, {});
     },
-    deleteAdminGeofence(adminId) {
-      return mutateJson("DELETE", `${API_BASE}/admin/branch-admins/${encodeURIComponent(adminId)}/geofence`);
+    deleteBranchAdminTrustedDevice(adminId, deviceId) {
+      return mutateJson("DELETE", `${API_BASE}/admin/branch-admins/${encodeURIComponent(adminId)}/trusted-devices/${encodeURIComponent(deviceId)}`);
     },
     getSystemSettings() {
       return requestJson(`${API_BASE}/system-settings`);
@@ -413,6 +394,9 @@
     },
     getTrustedDevices() {
       return requestJson(`${API_BASE}/admin/trusted-devices`);
+    },
+    trustCurrentDevice() {
+      return mutateJson("POST", `${API_BASE}/admin/trusted-devices`, {});
     },
     deleteTrustedDevice(id) {
       return mutateJson("DELETE", `${API_BASE}/admin/trusted-devices/${encodeURIComponent(id)}`);

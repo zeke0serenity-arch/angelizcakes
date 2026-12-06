@@ -91,8 +91,8 @@
     }
 
     const ratings = [
-      { stars:5, count:counts[5], color:'linear-gradient(90deg,#7dd3fc,#0284c7)' },
-      { stars:4, count:counts[4], color:'linear-gradient(90deg,#B9D7EA,#3E7C9E)' },
+      { stars:5, count:counts[5], color:'linear-gradient(90deg, #b6fff4 0%, #69ffe8 28%, #32d4be 52%, #0e9e8b 78%, #0b8575 100%)' },
+      { stars:4, count:counts[4], color:'linear-gradient(90deg, #b6fff4 0%, #69ffe8 28%, #32d4be 52%, #0e9e8b 78%, #0b8575 100%)' },
       { stars:3, count:counts[3], color:'linear-gradient(90deg,#FCD34D,#D97706)' },
       { stars:2, count:counts[2], color:'linear-gradient(90deg,#FCA5A5,#DC2626)' },
       { stars:1, count:counts[1], color:'linear-gradient(90deg,#F87171,#B91C1C)' }

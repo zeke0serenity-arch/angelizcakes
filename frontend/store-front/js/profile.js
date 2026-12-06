@@ -102,6 +102,7 @@ function renderProfileOrders(panel, orders, actions = {}) {
   orders.forEach(order => {
     const card = document.createElement("article");
     card.className = "profile-favorite-card profile-order-card";
+    card.dataset.orderTrackKey = `${order.bookingOnly ? "b" : "o"}-${order.id}`;
     const summary = document.createElement("div");
     summary.className = "profile-order-summary";
     const purchase = order.order && typeof order.order === "object" ? order.order : order;
@@ -177,18 +178,16 @@ function renderProfileOrders(panel, orders, actions = {}) {
       }[String(order.paymentStatus || "").trim().toLowerCase()] || order.paymentStatus)],
       ["Date placed", order.createdAt ? new Date(order.createdAt).toLocaleString() : ""],
       ["Requested for", order.requestedFor || [purchase.deliveryDate, purchase.deliveryTime].filter(Boolean).join(" · ")],
+      ...(order.estimatedArrivalTime ? [["Estimated arrival (ETA)", order.estimatedArrivalTime]] : []),
       ["Fulfillment", purchase.fulfillment],
       ["Payment method", purchase.paymentMethod],
       ["Price", order.total || purchase.total || purchase.orderTotal],
+      ...(order.priceChangeNote ? [["Price change note", order.priceChangeNote]] : []),
       ["Recipient", purchase.recipientName],
       ["Recipient contact", purchase.recipientContact],
       ["Recipient address", purchase.recipientAddress],
       ["Delivery address", purchase.deliveryAddress],
-      ["Dedication", purchase.dedication || purchase.dedicationName],
-      ["Cake age", purchase.cakeAge],
-      ["Cake character", purchase.cakeCharacter],
-      ["Retouches", purchase.retouches],
-      ["Item specifications", purchase.itemSpecifications],
+      ["Dedication", purchase.dedication],
       ["Gift message", purchase.giftMessage],
       ["Additional information", purchase.additionalInformation],
       ["Baker notes", purchase.notes]
@@ -232,18 +231,48 @@ function renderProfileOrders(panel, orders, actions = {}) {
     details.append(toggle, detailList);
     card.append(summary, details);
 
+    if (order.estimatedArrivalTime || order.priceChangeNote) {
+      const infoStrip = document.createElement("div");
+      infoStrip.style.cssText = "margin:8px 0 4px;padding:8px 10px;border-radius:10px;background:#fff8fa;border:1px solid #f5d5de;font-size:0.82rem;color:#5a4048;display:flex;flex-direction:column;gap:4px;";
+      if (order.estimatedArrivalTime) {
+        const etaLine = document.createElement("div");
+        etaLine.innerHTML = `<strong>Est. Arrival (ETA):</strong> ${escapeProfileText(order.estimatedArrivalTime)}`;
+        infoStrip.append(etaLine);
+      }
+      if (order.priceChangeNote) {
+        const noteLine = document.createElement("div");
+        noteLine.innerHTML = `<strong>Price Update Note:</strong> ${escapeProfileText(order.priceChangeNote)}`;
+        infoStrip.append(noteLine);
+      }
+      card.append(infoStrip);
+    }
+
     const orderStatusLc = String(order.status || "").trim().toLowerCase();
+    const prodStatusLc = String(order.productionStatus || "").trim().toLowerCase();
     const payStatusLc = String(order.paymentStatus || "").trim().toLowerCase();
     const isPaid = payStatusLc === "paid" || payStatusLc === "completed";
+    const isCashSelected = /\bcash\b/i.test(String(order.paymentMethod || ""));
+    const isCancelled = orderStatusLc === "cancelled" || prodStatusLc === "cancelled";
+    const isReady = orderStatusLc === "ready" || prodStatusLc === "ready";
+    const isCompleted = Boolean(order.received) || orderStatusLc === "completed" || prodStatusLc === "completed";
+    const isInProgressOrReady = ["confirmed", "processing", "ready", "completed"].includes(orderStatusLc)
+      || ["confirmed", "baking", "decorating", "ready", "completed"].includes(prodStatusLc);
+    const numericPayable = order.bookingOnly
+      ? Number(order.numericTotal || 0)
+      : Number(order.totalAmount || 0);
     const isOrderConfirmed = order.bookingOnly
-      ? Boolean(order.confirmedPrice)
-      : (["confirmed", "processing", "ready", "completed"].includes(orderStatusLc) && Number(order.totalAmount || 0) > 0);
-    const payableAmountText = order.bookingOnly ? order.confirmedPrice : order.total;
+      ? (Boolean(order.confirmedPrice) || (isReady && numericPayable > 0))
+      : (isInProgressOrReady && numericPayable > 0);
+    const payableAmountText = order.bookingOnly
+      ? (order.confirmedPrice || (numericPayable > 0 ? order.total : ""))
+      : (numericPayable > 0 ? order.total : "");
     const canPayBooking = Boolean(actions.onPayBooking)
       && isOrderConfirmed
       && Boolean(payableAmountText)
       && !isPaid
-      && orderStatusLc !== "cancelled";
+      && !isCashSelected
+      && !isCancelled
+      && !isCompleted;
     if (canPayBooking) {
       const paymentDialog = document.createElement("dialog");
       paymentDialog.className = "profile-order-dialog profile-booking-payment-dialog";
@@ -292,16 +321,15 @@ function renderProfileOrders(panel, orders, actions = {}) {
     }
 
     const canMarkReceived = Boolean(actions.onReceived)
-      && isPaid
+      && !canPayBooking
+      && (isPaid || isCashSelected)
       && !order.received
-      && (String(order.status || "").trim().toLowerCase() === "ready"
-        || String(order.productionStatus || "").trim().toLowerCase() === "ready");
+      && isReady;
     const canLeaveHistoryReview = !canMarkReceived
+      && !canPayBooking
       && Boolean(actions.onReview)
       && !order.hasFeedback
-      && (Boolean(order.received)
-        || String(order.status || "").trim().toLowerCase() === "completed"
-        || String(order.productionStatus || "").trim().toLowerCase() === "completed");
+      && isCompleted;
     if (!canMarkReceived && !canLeaveHistoryReview) {
       list.append(card);
       return;
@@ -374,6 +402,7 @@ function renderProfileOrders(panel, orders, actions = {}) {
       const reviewButton = document.createElement("button");
       reviewButton.type = "button";
       reviewButton.className = "profile-order-received";
+      reviewButton.dataset.openDialog = "true";
       reviewButton.textContent = "Leave Feedback";
       reviewButton.addEventListener("click", () => {
         feedbackForm.reset();
@@ -401,7 +430,6 @@ window.initializeProfileFragment = async function initializeProfileFragment(root
     fullName: form.elements.fullName,
     email: form.elements.email,
     phone: form.elements.phone,
-    birthday: form.elements.birthday,
     address: form.elements.address,
     notes: form.elements.notes
   };
@@ -454,18 +482,23 @@ window.initializeProfileFragment = async function initializeProfileFragment(root
     ? profile.email
     : typeof session?.email === "string" ? session.email : "";
   fields.phone.value = typeof profile.phone === "string" ? profile.phone : "";
-  fields.birthday.value = typeof profile.birthday === "string" ? profile.birthday : "";
   fields.address.value = typeof profile.address === "string" ? profile.address : "";
   fields.notes.value = typeof profile.notes === "string" ? profile.notes : "";
-  fields.email.readOnly = true;
-  fields.phone.disabled = phoneNumberPattern.test(fields.phone.value.trim());
+  fields.email.readOnly = false;
+  fields.phone.disabled = false;
+
+  if (typeof window.angelizAttachDeliveryAutocomplete === "function" && fields.address) {
+    window.angelizAttachDeliveryAutocomplete(fields.address, {
+      getIsDelivery: () => true,
+      enforceRange: false
+    });
+  }
 
   function readFormValues() {
     return {
       fullName: fields.fullName.value.trim(),
       email: fields.email.value.trim(),
       phone: fields.phone.value.trim(),
-      birthday: fields.birthday.value,
       address: fields.address.value.trim(),
       notes: fields.notes.value.trim()
     };
@@ -473,27 +506,42 @@ window.initializeProfileFragment = async function initializeProfileFragment(root
 
   let savedFormValues = readFormValues();
 
-  function hasUnsavedChanges() {
+  function isEmailChanged() {
+    return fields.email.value.trim().toLowerCase() !== savedFormValues.email.trim().toLowerCase();
+  }
+
+  function hasUnsavedNonEmailChanges() {
     const currentValues = readFormValues();
     return Object.keys(savedFormValues).some(key => (
-      savedFormValues[key] !== currentValues[key]
+      key !== "email" && savedFormValues[key] !== currentValues[key]
     ));
   }
 
   function updateSaveButtonVisibility() {
-    saveButton.hidden = !hasUnsavedChanges();
+    saveButton.hidden = !hasUnsavedNonEmailChanges();
     status.textContent = "";
   }
 
+  let emailVerifyCodeSent = false;
+  let lastVerificationEmail = "";
+
   function updateVerifyButtonVisibility() {
-    const needsEmailVerify = Boolean(fields.email.value.trim()) && !profile.emailVerified;
+    const currentEmail = fields.email.value.trim().toLowerCase();
+    if (emailVerifyCodeSent && currentEmail !== lastVerificationEmail) {
+      emailVerifyCodeSent = false;
+      lastVerificationEmail = "";
+      if (verificationCodeInputs.email) verificationCodeInputs.email.value = "";
+      if (verifyButtons.email) verifyButtons.email.textContent = "Verify";
+    }
+    const needsEmailVerify = Boolean(currentEmail) && (!profile.emailVerified || isEmailChanged());
     if (verifyButtons.email) verifyButtons.email.hidden = !needsEmailVerify;
     if (verificationCodeInputs.email) verificationCodeInputs.email.hidden = !needsEmailVerify;
   }
 
-  let emailVerifyCodeSent = false;
   if (verifyButtons.email) {
     verifyButtons.email.addEventListener("click", async () => {
+      const targetEmail = fields.email.value.trim();
+      if (!targetEmail || !fields.email.reportValidity()) return;
       const codeInput = verificationCodeInputs.email;
       const enteredCode = String(codeInput?.value || "").trim();
       if (emailVerifyCodeSent && !enteredCode) {
@@ -504,24 +552,39 @@ window.initializeProfileFragment = async function initializeProfileFragment(root
       verifyButtons.email.disabled = true;
       try {
         if (emailVerifyCodeSent && enteredCode) {
-          await window.storefrontApi.verifyEmailCode(enteredCode);
+          const res = await window.storefrontApi.verifyEmailCode(enteredCode, targetEmail);
+          const verifiedEmail = res?.email || targetEmail;
+          profile.email = verifiedEmail;
           profile.emailVerified = true;
+          fields.email.value = verifiedEmail;
+          savedFormValues.email = verifiedEmail;
+          if (window.angelizAuthenticatedCustomer) {
+            window.angelizAuthenticatedCustomer.email = verifiedEmail;
+          }
+          localStorage.setItem(profileKey, JSON.stringify(profile));
           emailVerifyCodeSent = false;
+          lastVerificationEmail = "";
+          verifyButtons.email.textContent = "Verify";
           if (codeInput) codeInput.value = "";
           updateVerifyButtonVisibility();
-          status.textContent = "Your email address has been verified.";
+          updateSaveButtonVisibility();
+          updateCustomerSummary();
+          document.dispatchEvent(new CustomEvent("customer:session-changed"));
+          status.textContent = "Your email address has been verified and updated.";
         } else {
-          const res = await window.storefrontApi.sendEmailVerification();
+          const res = await window.storefrontApi.sendEmailVerification(targetEmail);
           if (res?.emailVerified) {
             profile.emailVerified = true;
             emailVerifyCodeSent = false;
+            lastVerificationEmail = "";
             updateVerifyButtonVisibility();
             status.textContent = "Your email address is already verified.";
           } else {
             emailVerifyCodeSent = true;
-            verifyButtons.email.textContent = "Confirm Code";
+            lastVerificationEmail = targetEmail.toLowerCase();
+            verifyButtons.email.textContent = "Confirm OTP";
             codeInput?.focus();
-            status.textContent = res.message || "Verification code sent to your email. Enter it and click Confirm Code.";
+            status.textContent = res.message || `6-digit OTP sent to ${targetEmail}. Enter it and click Confirm OTP.`;
           }
         }
       } catch (err) {
@@ -542,10 +605,32 @@ window.initializeProfileFragment = async function initializeProfileFragment(root
   form.addEventListener("input", updateFormControls);
   form.addEventListener("change", updateFormControls);
 
+  let sensitiveRevealed = false;
+  const profileEmailEl = root.querySelector("[data-profile-email]");
+  let maskToggleBtn = null;
+  if (profileEmailEl && !root.querySelector("[data-mask-toggle]")) {
+    maskToggleBtn = document.createElement("button");
+    maskToggleBtn.type = "button";
+    maskToggleBtn.dataset.maskToggle = "1";
+    maskToggleBtn.style.cssText = "margin-left:8px;padding:2px 8px;border-radius:999px;border:1px solid #f5d5de;background:#fff8fa;color:#9a4560;font-size:0.72rem;font-weight:700;cursor:pointer;";
+    maskToggleBtn.textContent = "Show details";
+    maskToggleBtn.addEventListener("click", () => {
+      sensitiveRevealed = !sensitiveRevealed;
+      maskToggleBtn.textContent = sensitiveRevealed ? "Hide details" : "Show details";
+      updateCustomerSummary();
+    });
+    profileEmailEl.insertAdjacentElement("afterend", maskToggleBtn);
+  }
+
   function updateCustomerSummary() {
     const fullName = fields.fullName.value.trim() || "Customer";
     root.querySelector("[data-profile-name]").textContent = fullName;
-    root.querySelector("[data-profile-email]").textContent = fields.email.value;
+    const rawEmail = fields.email.value || "";
+    if (profileEmailEl) {
+      profileEmailEl.textContent = sensitiveRevealed
+        ? rawEmail
+        : (window.angelizMaskSensitive ? window.angelizMaskSensitive(rawEmail, "email") : rawEmail);
+    }
     root.querySelector("[data-profile-avatar]").textContent = fullName
       .split(/\s+/)
       .slice(0, 2)
@@ -659,17 +744,28 @@ window.initializeProfileFragment = async function initializeProfileFragment(root
   const paymongoStatus = urlParams.get("paymongo");
   const paymongoEntityType = urlParams.get("entityType");
   const paymongoEntityId = urlParams.get("entityId");
-  const paymongoVerifyPromise = (paymongoStatus === "success" && paymongoEntityType && paymongoEntityId)
-    ? window.storefrontApi.verifyPaymongoReturn(paymongoEntityType, paymongoEntityId)
-        .then(res => {
-          if (res?.paid) status.textContent = "Thank you! Your payment has been confirmed.";
-        })
-        .catch(() => {})
-        .finally(() => {
-          const cleanUrl = `${window.location.pathname}${window.location.hash || "#profile"}`;
-          window.history.replaceState({}, "", cleanUrl);
-        })
-    : Promise.resolve();
+  const clearPaymongoQuery = () => {
+    const cleanUrl = `${window.location.pathname}${window.location.hash || "#profile"}`;
+    window.history.replaceState({}, "", cleanUrl);
+  };
+  let paymongoVerifyPromise = Promise.resolve();
+  if (paymongoStatus === "success" && paymongoEntityType && paymongoEntityId) {
+    paymongoVerifyPromise = window.storefrontApi.verifyPaymongoReturn(paymongoEntityType, paymongoEntityId)
+      .then(res => {
+        if (res?.paid) {
+          status.textContent = "Thank you! Your payment has been confirmed.";
+        } else {
+          status.textContent = "Your payment is still processing. Please refresh in a moment to see the updated status.";
+        }
+      })
+      .catch(() => {
+        status.textContent = "We could not verify your payment right away. Please refresh in a moment.";
+      })
+      .finally(clearPaymongoQuery);
+  } else if (paymongoStatus === "cancelled") {
+    status.textContent = "Payment was cancelled. You can retry anytime from your Active Orders.";
+    clearPaymongoQuery();
+  }
 
   paymongoVerifyPromise.then(() => Promise.all([
     window.storefrontApi.get("/api/storefront/orders"),
@@ -677,9 +773,8 @@ window.initializeProfileFragment = async function initializeProfileFragment(root
     window.storefrontApi.get("/api/storefront/saved-designs")
   ])).then(([orders, reviews, designs]) => {
     if (profileAbort.signal.aborted || !root.isConnected) return;
-    const email = fields.email.value.toLowerCase();
-    const customerOrders = orders.filter(order => !order.customerEmail || order.customerEmail.toLowerCase() === email);
-    const customerReviews = reviews.filter(review => !review.email || review.email.toLowerCase() === email);
+    const customerOrders = Array.isArray(orders) ? orders : [];
+    const customerReviews = Array.isArray(reviews) ? reviews : [];
     const historyStatuses = ["completed", "cancelled", "completed-preview", "cancelled-preview"];
     const orderIsActive = order => !order.received && !historyStatuses.includes(String(order.status || "").toLowerCase());
     const orderIsHistory = order => Boolean(order.received) || historyStatuses.includes(String(order.status || "").toLowerCase());
@@ -698,11 +793,11 @@ window.initializeProfileFragment = async function initializeProfileFragment(root
         window.storefrontApi.get("/api/storefront/orders"),
         window.storefrontApi.get("/api/storefront/reviews/customer")
       ]);
-      const matchingOrders = updatedOrders.filter(order => !order.customerEmail || order.customerEmail.toLowerCase() === fields.email.value.toLowerCase());
+      const matchingOrders = Array.isArray(updatedOrders) ? updatedOrders : [];
       const updatedActiveOrders = matchingOrders.filter(orderIsActive);
       const updatedHistoryOrders = matchingOrders.filter(orderIsHistory);
       root.querySelectorAll("[data-profile-order-count]").forEach(count => { count.textContent = String(updatedActiveOrders.length); });
-      const filteredReviews = updatedReviews.filter(review => !review.email || review.email.toLowerCase() === fields.email.value.toLowerCase());
+      const filteredReviews = Array.isArray(updatedReviews) ? updatedReviews : [];
       const revCount = root.querySelector("[data-profile-review-count]");
       if (revCount) revCount.textContent = String(filteredReviews.length);
       if (ordersPanel) renderProfileOrders(ordersPanel, updatedActiveOrders, orderActions);
@@ -743,6 +838,20 @@ window.initializeProfileFragment = async function initializeProfileFragment(root
     if (ordersPanel) renderProfileOrders(ordersPanel, activeOrders, orderActions);
     if (historyPanel) renderProfileOrders(historyPanel, historyOrders, historyActions);
     if (reviewsPanel) renderProfileReviews(reviewsPanel, customerReviews);
+    const focusKey = window.__angelizPendingOrderUpdateKey || "";
+    window.__angelizMarkProfileUpdatesSeen?.(customerOrders);
+    if (focusKey) {
+      const targetCard = root.querySelector(`[data-order-track-key="${focusKey}"]`);
+      if (targetCard) {
+        const parentPanel = targetCard.closest("[data-profile-panel]");
+        const panelName = parentPanel?.dataset.profilePanel;
+        if (panelName) {
+          root.querySelector(`[data-profile-tab="${panelName}"]`)?.click();
+        }
+        targetCard.classList.add("is-update-highlight");
+        setTimeout(() => targetCard.scrollIntoView({ behavior: "smooth", block: "center" }), 120);
+      }
+    }
     if (savedPanel && designs.length) {
       const designList = document.createElement("div");
       designList.className = "profile-favorites-list";
@@ -884,14 +993,17 @@ window.initializeProfileFragment = async function initializeProfileFragment(root
 
   form.addEventListener("submit", event => {
     event.preventDefault();
-    if (!hasUnsavedChanges()) {
+    if (!hasUnsavedNonEmailChanges()) {
       saveButton.hidden = true;
+      if (isEmailChanged()) {
+        status.textContent = "Please click Verify to confirm your new email address.";
+      }
       return;
     }
     if (!form.reportValidity() || saveButton.disabled) return;
 
     const formValues = readFormValues();
-    const updatedProfile = { ...profile, ...formValues };
+    const updatedProfile = { ...profile, ...formValues, email: savedFormValues.email };
     saveButton.disabled = true;
 
     try {
@@ -899,15 +1011,17 @@ window.initializeProfileFragment = async function initializeProfileFragment(root
         .then(saved => {
           localStorage.setItem(profileKey, JSON.stringify(saved));
           profile = saved;
-          savedFormValues = formValues;
+          savedFormValues = { ...formValues, email: saved.email || savedFormValues.email };
           if (window.angelizAuthenticatedCustomer) {
             window.angelizAuthenticatedCustomer.name = saved.fullName || window.angelizAuthenticatedCustomer.name;
             window.angelizAuthenticatedCustomer.phone = saved.phone || window.angelizAuthenticatedCustomer.phone;
           }
-          fields.phone.disabled = Boolean(formValues.phone);
+          fields.phone.disabled = false;
           saveButton.hidden = true;
           updateCustomerSummary();
-          status.textContent = "Your profile has been saved.";
+          status.textContent = isEmailChanged()
+            ? "Your profile has been saved. Click Verify to confirm your new email address."
+            : "Your profile has been saved.";
           document.dispatchEvent(new CustomEvent("customer:session-changed"));
         })
         .catch(error => {

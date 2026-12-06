@@ -6,23 +6,22 @@
 
   const productionStatuses = [
     { value: "Pending", badgeClass: "badge-amber" },
+    { value: "Confirmed", badgeClass: "badge-blue" },
     { value: "Preparing", badgeClass: "badge-blue" },
-    { value: "Baking", badgeClass: "badge-amber" },
-    { value: "Decorating", badgeClass: "badge-pink" },
     { value: "Ready", badgeClass: "badge-teal" },
     { value: "Completed", badgeClass: "badge-teal" },
     { value: "Cancelled", badgeClass: "badge-red" }
   ];
   const bookingStatuses = [
-    "Booking Requested",
-    "Preparing",
-    "Baking",
-    "Decorating",
-    "Ready",
+    "Pending",
     "Confirmed",
+    "Preparing",
+    "Ready",
     "Completed",
     "Cancelled"
   ];
+  let initialOrderQuotePrice = "";
+  let initialBookingQuotePrice = "";
   const sharedDatabase = window.AngelizSharedDatabase || null;
   const rows = document.getElementById("websiteOrderRows");
   const bookingRows = document.getElementById("ownerBookingRows");
@@ -238,7 +237,9 @@
     ]));
     details.append(createOrderCard("Product Options", order.product.customization));
     details.append(createOrderCard("Price Summary", order.pricing, order.priceNote));
-    details.append(createOrderCard("Cake Retouches", order.retouches));
+    if (Array.isArray(order.retouches) && order.retouches.some(r => String(r?.value || "").trim())) {
+      details.append(createOrderCard("Cake Retouches", order.retouches));
+    }
     details.append(createOrderCard("Customer Information", order.contact));
     appendRecipientCard(order);
     details.append(createOrderCard("Order Schedule", order.schedule));
@@ -288,38 +289,116 @@
     modalTitle.textContent = `Order ${orderNum}`;
     modalSubtitle.textContent = `${customerName} · ${orderTypeLabel}`;
     const currentProdStatus = productionStatuses.find(
-      s => s.value.toLowerCase() === String(order.productionStatus || order.status || "Preparing").toLowerCase()
-    )?.value || "Preparing";
+      s => s.value.toLowerCase() === String(order.productionStatus || order.status || "Pending").toLowerCase()
+    )?.value || "Pending";
     productionStatusSelect.value = currentProdStatus;
     const orderQuoteInput = document.getElementById("orderQuotePrice");
+    const orderShippingInput = document.getElementById("orderShippingFee");
+    const orderFulfSelect = document.getElementById("orderFulfillmentSelect");
+    const orderEtaInput = document.getElementById("orderEtaInput");
+    const orderNoteWrap = document.getElementById("orderPriceChangeNoteWrap");
+    const orderNoteInput = document.getElementById("orderPriceChangeNote");
+    const customReqForFee = Array.isArray(order.items) ? order.items.find(i => i.customCakeRequest)?.customCakeRequest : null;
+    const existingShipping = order.isPickup ? 0 : Math.max(0, Number(customReqForFee?.fulfillmentFee || 0));
+    if (orderFulfSelect) orderFulfSelect.value = order.isPickup ? "pickup" : "delivery";
+    if (orderEtaInput) orderEtaInput.value = (order.retouches && typeof order.retouches === "object" ? order.retouches.estimatedArrivalTime : "") || "";
+    if (orderNoteInput) orderNoteInput.value = (order.retouches && typeof order.retouches === "object" ? order.retouches.priceChangeNote : "") || "";
+    if (orderNoteWrap) orderNoteWrap.hidden = true;
     if (orderQuoteInput) {
-      const amt = Number(order.totalAmount || 0);
-      orderQuoteInput.value = Number.isFinite(amt) && amt > 0 ? String(amt) : "";
+      const totalAmt = Number(order.totalAmount || 0);
+      const subAmt = Number(order.subtotal || 0);
+      const baseAmt = existingShipping > 0 && totalAmt >= existingShipping
+        ? Math.round((totalAmt - existingShipping) * 100) / 100
+        : (subAmt > 0 ? subAmt : totalAmt);
+      orderQuoteInput.value = Number.isFinite(baseAmt) && baseAmt > 0 ? String(baseAmt) : "";
+      initialOrderQuotePrice = orderQuoteInput.value;
+    }
+    if (orderShippingInput) {
+      orderShippingInput.value = String(existingShipping.toFixed(2));
+    }
+    updateOrderFinalTotalPreview();
+    const orderAddrForQuote = [order.deliveryAddress, order.deliveryCity, order.deliveryPostalCode].filter(Boolean).join(", ")
+      || [order.customer?.address, order.customer?.city, order.customer?.postalCode].filter(Boolean).join(", ");
+    if (!order.isPickup && existingShipping === 0 && orderAddrForQuote) {
+      fetch("/api/v1/public/shipping/quote", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ address: orderAddrForQuote })
+      })
+        .then(r => (r.ok ? r.json() : null))
+        .then(q => {
+          if (activeBackendOrder?.id === order.id && q?.inRange && Number(q.shippingFee) > 0 && orderShippingInput) {
+            orderShippingInput.value = String(Number(q.shippingFee).toFixed(2));
+            updateOrderFinalTotalPreview();
+          }
+        })
+        .catch(() => {});
     }
     statusFeedback.textContent = "";
     details.replaceChildren();
 
+    const formatReadableList = raw => {
+      if (!raw) return "";
+      if (Array.isArray(raw)) {
+        return raw.map(entry => {
+          if (typeof entry === "string") return entry.trim();
+          if (entry && typeof entry === "object") {
+            const label = String(entry.name || entry.title || entry.label || entry.item || "").trim();
+            const qty = Number(entry.quantity ?? entry.qty ?? 0);
+            if (!label) return "";
+            return qty > 1 ? `${label} (×${qty})` : label;
+          }
+          return "";
+        }).filter(Boolean).join(" · ");
+      }
+      if (typeof raw === "object") {
+        if (Array.isArray(raw.inclusions)) return formatReadableList(raw.inclusions);
+        if (Array.isArray(raw.items)) return formatReadableList(raw.items);
+        if (Array.isArray(raw.selectedItems)) return formatReadableList(raw.selectedItems);
+        return "";
+      }
+      return String(raw).trim();
+    };
+
+    const combineUniqueNotes = (...values) => {
+      const seen = new Set();
+      const out = [];
+      values.forEach(v => {
+        const text = String(v || "").trim();
+        if (!text) return;
+        const key = text.toLowerCase();
+        if (seen.has(key)) return;
+        seen.add(key);
+        out.push(text);
+      });
+      return out.join(" | ");
+    };
+
     details.append(createOrderCard("Order Summary", [
       { label: "Order #", value: orderNum },
-      { label: "Reference #", value: order.referenceNumber || "Not provided" },
+      ...(order.referenceNumber && order.referenceNumber !== orderNum ? [{ label: "Reference #", value: order.referenceNumber }] : []),
       { label: "Branch", value: order.branch?.name || `Branch #${order.branchId}` },
-      { label: "Channel", value: order.channel || "web" },
       { label: "Order Type", value: orderTypeLabel },
-      { label: "Production Status", value: order.productionStatus || order.status || "Preparing" },
-      { label: "Payment Method", value: order.paymentMethod || "Not provided" },
-      { label: "Payment Status", value: order.paymentStatus || "pending" }
-    ]));
-
-    details.append(createOrderCard("Customer Information", [
-      { label: "Full Name", value: customerName },
-      { label: "Email", value: order.customer?.email || "Not provided" },
-      { label: "Phone", value: order.customer?.phone || "Not provided" }
+      { label: "Status", value: order.productionStatus || order.status || "Preparing" },
+      { label: "Payment Status", value: order.paymentStatus || "pending" },
+      ...(order.paymentMethod ? [{ label: "Payment Method", value: order.paymentMethod }] : []),
+      { label: "Ordered On", value: formatDateValue(order.createdAt) }
     ]));
 
     const items = Array.isArray(order.items) ? order.items : [];
+    const customItem = items.find(i => i.customCakeRequest)?.customCakeRequest || null;
+
+    details.append(createOrderCard("Customer Information", [
+      { label: "Full Name", value: customItem?.contactName || customerName },
+      { label: "Email", value: customItem?.contactEmail || order.customer?.email || "Not provided" },
+      { label: "Phone", value: customItem?.contactPhone || order.customer?.phone || "Not provided" }
+    ]));
+
     if (items.length) {
       const itemFields = items.map((item, idx) => {
-        const name = item.product?.name || (item.customCakeRequest ? `Custom Cake (${item.customCakeRequest.occasion})` : `Item #${idx + 1}`);
+        const baseName = item.product?.name || (item.customCakeRequest ? `Custom Cake (${item.customCakeRequest.occasion})` : `Item #${idx + 1}`);
+        const qty = Number(item.quantity || 1);
+        const name = qty > 1 ? `${baseName} (×${qty})` : baseName;
         const customText = typeof item.customizations === "string" && !item.customizations.trim().startsWith("{")
           ? ` · ${item.customizations}`
           : "";
@@ -330,27 +409,48 @@
       });
       details.append(createOrderCard("Order Items", itemFields));
 
-      const customItem = items.find(i => i.customCakeRequest)?.customCakeRequest;
       if (customItem) {
-        const stepNotesText = customItem.stepNotes && typeof customItem.stepNotes === "object"
-          ? Object.entries(customItem.stepNotes).map(([k, v]) => `${k}: ${v}`).join(" | ")
+        const rawStepNotes = (customItem.stepNotes && typeof customItem.stepNotes === "object") ? customItem.stepNotes : {};
+        const cakeShapeValue = String(rawStepNotes["Cake Shape"] || "").trim();
+        const stepNotesText = Object.entries(rawStepNotes)
+          .filter(([k, v]) => k !== "Cake Shape" && String(v || "").trim())
+          .map(([k, v]) => `${k}: ${v}`)
+          .join(" | ");
+        const addOnsText = Array.isArray(customItem.addOns)
+          ? customItem.addOns.filter(Boolean).join(", ")
+          : String(customItem.addOns || "").trim();
+        const tierDimsText = Array.isArray(customItem.tierDimensions) && customItem.tierDimensions.length
+          ? customItem.tierDimensions.map((td, i) => {
+              const tNum = td?.tier || (i + 1);
+              const tPrefix = `Tier ${tNum}${tNum === 1 ? " (Bottom)" : ""}`;
+              if (td?.label) return `${tPrefix}: ${td.label}`;
+              const parts = [
+                td?.length ? `L ${td.length}"` : "",
+                td?.width ? `W ${td.width}"` : "",
+                td?.height ? `H ${td.height}"` : ""
+              ].filter(Boolean);
+              return parts.length ? `${tPrefix}: ${parts.join(" × ")}` : "";
+            }).filter(Boolean).join(" | ")
           : "";
+        const sizeVal = customItem.size || "Standard";
+        const showLayers = Boolean(customItem.layers && customItem.layers !== sizeVal);
+        const showTiers = Boolean(customItem.tiers && customItem.tiers !== sizeVal);
         details.append(createOrderCard("Custom Cake Details", [
-          { label: "Occasion", value: customItem.occasion },
-          { label: "Theme & Color", value: customItem.theme },
+          { label: "Occasion", value: customItem.occasion || "Not provided" },
+          { label: "Theme & Color", value: customItem.theme || "Not provided" },
           { label: "Structure", value: customItem.structureType || "Tier" },
-          ...(customItem.layers ? [{ label: "Layers", value: customItem.layers }] : []),
-          ...(customItem.tiers ? [{ label: "Tiers", value: customItem.tiers }] : []),
-          { label: "Size / Dimensions", value: customItem.size },
-          { label: "Flavor", value: customItem.flavor },
+          ...(cakeShapeValue ? [{ label: "Cake Shape", value: cakeShapeValue }] : []),
+          ...(showLayers ? [{ label: "Layers", value: customItem.layers }] : []),
+          ...(showTiers ? [{ label: "Tiers", value: customItem.tiers }] : []),
+          { label: "Size / Dimensions", value: sizeVal },
+          ...(tierDimsText ? [{ label: "Tier Breakdown", value: tierDimsText }] : []),
+          { label: "Flavor", value: customItem.flavor || "Standard" },
           { label: "Base Frosting", value: customItem.baseFrosting || customItem.frosting || "Standard" },
           { label: "Outer Finish", value: customItem.outerFinish || "Standard" },
-          { label: "Add-ons", value: customItem.addOns || "None" },
-          { label: "Total Base Pricing", value: formatMoney(customItem.selectionBasePrice) },
-          { label: "Fulfillment Fee", value: formatMoney(customItem.fulfillmentFee) },
+          { label: "Add-ons", value: addOnsText || "None" },
           { label: "Dedication", value: customItem.dedication || "None" },
-          ...(stepNotesText ? [{ label: "Step Notes", value: stepNotesText }] : []),
-          { label: "Notes", value: customItem.notes || "None" }
+          ...(stepNotesText ? [{ label: "Additional Step Notes", value: stepNotesText }] : []),
+          ...(customItem.notes ? [{ label: "Baker Notes", value: customItem.notes }] : [])
         ]));
 
         const refImgs = Array.isArray(customItem.referenceImages) ? customItem.referenceImages : [];
@@ -386,26 +486,32 @@
       if (retouchEntries.length) details.append(createOrderCard("Cake Retouches", retouchEntries));
     }
 
-    details.append(createOrderCard("Recipient & Fulfillment", [
-      { label: "Ordering for someone else?", value: order.isForSomeoneElse ? "Yes" : "No" },
-      { label: "Recipient Name", value: order.recipientName || "Not provided" },
-      { label: "Recipient Phone", value: order.recipientPhone || "Not provided" },
-      { label: "Recipient Address", value: order.recipientAddress || "Not provided" },
-      { label: "Gift Message", value: order.giftMessage || "Not provided" },
-      { label: "Fulfillment", value: order.isPickup ? "Pickup" : "Delivery" },
-      { label: "Delivery Address", value: [order.deliveryAddress, order.deliveryCity, order.deliveryPostalCode].filter(Boolean).join(", ") || "Not provided" },
+    const deliveryFullAddress = [order.deliveryAddress, order.deliveryCity, order.deliveryPostalCode].filter(Boolean).join(", ");
+    const hasGiftRecipient = Boolean(order.isForSomeoneElse || order.recipientName || order.recipientPhone || order.recipientAddress || order.giftMessage);
+    details.append(createOrderCard("Schedule & Fulfillment", [
       { label: "Requested Date", value: formatDateValue(order.deliveryDate) },
-      { label: "Requested Time", value: order.deliveryTime || "Not provided" }
+      { label: "Requested Time", value: order.deliveryTime || "Not provided" },
+      { label: "Fulfillment", value: order.isPickup ? "Pickup" : "Delivery" },
+      ...(!order.isPickup ? [{ label: "Delivery Address", value: deliveryFullAddress || "Not provided" }] : []),
+      ...(hasGiftRecipient ? [
+        { label: "Recipient Name", value: order.recipientName || "Not provided" },
+        ...(order.recipientPhone ? [{ label: "Recipient Phone", value: order.recipientPhone }] : []),
+        ...(order.recipientAddress ? [{ label: "Recipient Address", value: order.recipientAddress }] : []),
+        ...(order.giftMessage ? [{ label: "Gift Message", value: order.giftMessage }] : [])
+      ] : [{ label: "Recipient", value: "Self" }])
     ]));
 
+    const orderNotes = combineUniqueNotes(order.specialInstructions, order.additionalInformation);
+    const fulfillmentFeeNum = Number(customItem?.fulfillmentFee || 0);
+    const basePriceNum = Number(customItem?.selectionBasePrice ?? customItem?.sizePrice ?? 0);
     details.append(createOrderCard("Pricing & Notes", [
+      ...(customItem ? [{ label: "Base Price", value: basePriceNum > 0 ? formatMoney(basePriceNum) : "---- (Owner to quote)" }] : []),
       { label: "Subtotal", value: formatMoney(order.subtotal) },
-      { label: "Discount", value: formatMoney(order.discountAmount) },
-      { label: "Tax", value: formatMoney(order.taxAmount) },
+      ...(Number(order.discountAmount || 0) > 0 ? [{ label: "Discount", value: `-${formatMoney(order.discountAmount)}` }] : []),
+      ...(fulfillmentFeeNum > 0 ? [{ label: "Delivery Fee", value: formatMoney(fulfillmentFeeNum) }] : []),
+      ...(Number(order.taxAmount || 0) > 0 ? [{ label: "Tax", value: formatMoney(order.taxAmount) }] : []),
       { label: "Total Amount", value: formatMoney(order.totalAmount) },
-      { label: "Special Instructions", value: order.specialInstructions || "None" },
-      { label: "Additional Information", value: order.additionalInformation || "None" },
-      { label: "Created", value: formatDateValue(order.createdAt) }
+      { label: "Notes", value: orderNotes || "None" }
     ]));
   }
 
@@ -420,49 +526,154 @@
     const pkgTitle = booking.packageTitle || booking.menu?.packageTitle || booking.eventType || "Package / Event";
     modalTitle.textContent = `Booking ${bookingNum}`;
     modalSubtitle.textContent = `${booking.clientName || "Customer"} · ${pkgTitle}`;
-    bookingStatusSelect.value = bookingStatuses.includes(booking.bookingStatus) ? booking.bookingStatus : "Booking Requested";
+    bookingStatusSelect.value = bookingStatuses.includes(booking.bookingStatus) ? booking.bookingStatus : "Pending";
     const quoteInput = document.getElementById("bookingQuotePrice");
-    if (quoteInput) quoteInput.value = booking.confirmedPrice != null ? String(booking.confirmedPrice) : (booking.total != null ? String(booking.total) : "");
+    const bookingShippingInput = document.getElementById("bookingShippingFee");
+    const bookingFulfSelect = document.getElementById("bookingFulfillmentSelect");
+    const bookingEtaInput = document.getElementById("bookingEtaInput");
+    const bookingNoteWrap = document.getElementById("bookingPriceChangeNoteWrap");
+    const bookingNoteInput = document.getElementById("bookingPriceChangeNote");
+    const isBookingPickup = String(booking.fulfillmentMethod || "").trim().toLowerCase() === "pickup";
+    if (bookingFulfSelect) bookingFulfSelect.value = isBookingPickup ? "pickup" : "delivery";
+    if (bookingEtaInput) bookingEtaInput.value = (booking.menu && typeof booking.menu === "object" ? booking.menu.estimatedArrivalTime : "") || "";
+    if (bookingNoteInput) bookingNoteInput.value = (booking.menu && typeof booking.menu === "object" ? booking.menu.priceChangeNote : "") || "";
+    if (bookingNoteWrap) bookingNoteWrap.hidden = true;
+    if (quoteInput) {
+      quoteInput.value = booking.confirmedPrice != null ? String(booking.confirmedPrice) : (booking.total != null ? String(booking.total) : "");
+      initialBookingQuotePrice = quoteInput.value;
+    }
+    if (bookingShippingInput) {
+      bookingShippingInput.value = "0.00";
+    }
+    updateBookingFinalTotalPreview();
+    const bAddr = booking.deliveryAddress || [booking.customer?.address, booking.customer?.city, booking.customer?.postalCode].filter(Boolean).join(", ");
+    if (!isBookingPickup && bAddr) {
+      fetch("/api/v1/public/shipping/quote", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ address: bAddr })
+      })
+        .then(r => (r.ok ? r.json() : null))
+        .then(q => {
+          if (activeBackendBooking?.id === booking.id && q?.inRange && Number(q.shippingFee) > 0 && bookingShippingInput) {
+            bookingShippingInput.value = String(Number(q.shippingFee).toFixed(2));
+            updateBookingFinalTotalPreview();
+          }
+        })
+        .catch(() => {});
+    }
     bookingStatusFeedback.textContent = "";
     details.replaceChildren();
 
-    details.append(createOrderCard("Complete Booking Details", [
+    const formatInclusionList = raw => {
+      if (!raw) return [];
+      if (Array.isArray(raw)) {
+        return raw.map(entry => {
+          if (typeof entry === "string") return entry.trim();
+          if (entry && typeof entry === "object") {
+            const label = String(entry.name || entry.title || entry.label || entry.item || "").trim();
+            const qty = Number(entry.quantity ?? entry.qty ?? 0);
+            if (!label) return "";
+            return qty > 1 ? `${label} (×${qty})` : label;
+          }
+          return "";
+        }).filter(Boolean);
+      }
+      if (typeof raw === "object") {
+        if (Array.isArray(raw.inclusions)) return formatInclusionList(raw.inclusions);
+        if (Array.isArray(raw.items)) return formatInclusionList(raw.items);
+        if (Array.isArray(raw.selectedItems)) return formatInclusionList(raw.selectedItems);
+      }
+      return [];
+    };
+
+    const combineNotes = (...values) => {
+      const seen = new Set();
+      return values.map(v => String(v || "").trim()).filter(t => {
+        if (!t) return false;
+        const k = t.toLowerCase();
+        if (seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      }).join(" | ");
+    };
+
+    const paxText = booking.guestCount != null
+      ? `${booking.guestCount} pax`
+      : (booking.menu?.priceOption?.label || "");
+    const fulfillmentLabel = isBookingPickup
+      ? "Pickup"
+      : (booking.fulfillmentMethod ? String(booking.fulfillmentMethod).replace(/^\w/, c => c.toUpperCase()) : "Delivery");
+
+    details.append(createOrderCard("Booking Summary", [
       { label: "Booking #", value: bookingNum },
-      { label: "Reference #", value: booking.referenceNumber || "Not provided" },
+      ...(booking.referenceNumber && booking.referenceNumber !== bookingNum ? [{ label: "Reference #", value: booking.referenceNumber }] : []),
       { label: "Branch", value: booking.branch?.name || (booking.branchId ? `Branch #${booking.branchId}` : "Unassigned") },
-      { label: "Customer", value: booking.clientName || booking.customer?.name || "Not provided" },
-      { label: "Email", value: booking.email || booking.customer?.email || "Not provided" },
-      { label: "Phone", value: booking.phone || booking.customer?.phone || "Not provided" },
-      { label: "Package / Event", value: pkgTitle },
-      { label: "Package ID", value: booking.packageId || booking.menu?.packageId || "Not provided" },
-      { label: "Event Type", value: booking.eventType || "Not provided" },
-      { label: "Venue", value: booking.venue || "Not provided" },
-      { label: "Pax", value: booking.guestCount != null ? String(booking.guestCount) : (booking.menu?.priceOption?.label || "Not provided") },
-      { label: "Requested Date", value: formatDateValue(booking.eventDate) },
-      { label: "Requested Time", value: booking.eventTime || "Not provided" },
-      { label: "Fulfillment", value: booking.fulfillmentMethod || "Not provided" },
-      { label: "Delivery Address", value: booking.deliveryAddress || "Not provided" },
-      { label: "Booking Status", value: booking.bookingStatus || booking.status || "Booking Requested" },
+      { label: "Package", value: pkgTitle },
+      ...(paxText ? [{ label: "Pax", value: paxText }] : []),
+      { label: "Status", value: booking.bookingStatus || booking.status || "Booking Requested" },
       { label: "Payment Status", value: booking.paymentStatus || "unpaid" },
-      { label: "Payment Method", value: booking.paymentMethod || "Not provided" },
-      { label: "Price Status", value: booking.priceStatus || "Not provided" },
-      { label: "Confirmed Price", value: booking.confirmedPrice != null ? formatMoney(booking.confirmedPrice) : "To be confirmed" },
-      { label: "Total", value: formatMoney(booking.total) },
-      { label: "Deposit", value: formatMoney(booking.deposit) },
-      { label: "Recipient", value: [booking.recipientName, booking.recipientContact, booking.recipientAddress].filter(Boolean).join(" · ") || "Self" },
-      { label: "Gift Message", value: booking.giftMessage || "Not provided" },
-      { label: "Additional Information", value: booking.additionalInformation || "Not provided" },
-      { label: "Notes", value: booking.notes || "Not provided" },
-      { label: "Included Items", value: booking.inclusions ? JSON.stringify(booking.inclusions) : (booking.menu ? JSON.stringify(booking.menu) : "Not provided") },
-      { label: "Unselected Items", value: booking.unselectedInclusions ? JSON.stringify(booking.unselectedInclusions) : "None" },
-      { label: "Created", value: formatDateValue(booking.createdAt) }
+      ...(booking.paymentMethod ? [{ label: "Payment Method", value: booking.paymentMethod }] : []),
+      { label: "Booked On", value: formatDateValue(booking.createdAt) }
+    ]));
+
+    details.append(createOrderCard("Customer Information", [
+      { label: "Full Name", value: booking.clientName || booking.customer?.name || "Not provided" },
+      { label: "Email", value: booking.email || booking.customer?.email || "Not provided" },
+      { label: "Phone", value: booking.phone || booking.customer?.phone || "Not provided" }
+    ]));
+
+    const includedList = formatInclusionList(booking.inclusions?.length ? booking.inclusions : booking.menu);
+    const unselectedList = formatInclusionList(booking.unselectedInclusions);
+    const packageItemCard = createOrderCard("Package Inclusions", [
+      { label: "Included Items", value: includedList.length ? `${includedList.length} item${includedList.length === 1 ? "" : "s"}` : "Standard package inclusions" },
+      ...(unselectedList.length ? [{ label: "Removed / Unselected", value: unselectedList.join(", ") }] : [])
+    ]);
+    if (includedList.length) {
+      const ul = document.createElement("ul");
+      ul.className = "storefront-order-inclusions";
+      includedList.forEach(itemText => {
+        const li = document.createElement("li");
+        li.textContent = itemText;
+        ul.append(li);
+      });
+      packageItemCard.append(ul);
+    }
+    details.append(packageItemCard);
+
+    const addressText = String(booking.deliveryAddress || "").trim();
+    const venueText = String(booking.venue || "").trim();
+    const showVenue = venueText && venueText.toLowerCase() !== addressText.toLowerCase() && venueText.toLowerCase() !== "branch pickup" && venueText.toLowerCase() !== "to be confirmed";
+    const hasBookingRecipient = Boolean(booking.isForSomeoneElse || booking.recipientName || booking.recipientContact || booking.recipientAddress || booking.giftMessage);
+
+    details.append(createOrderCard("Schedule & Fulfillment", [
+      { label: "Event Date", value: formatDateValue(booking.eventDate) },
+      { label: "Event Time", value: booking.eventTime || "Not provided" },
+      { label: "Fulfillment", value: fulfillmentLabel },
+      ...(!isBookingPickup ? [{ label: "Delivery Address", value: addressText || venueText || "Not provided" }] : []),
+      ...(showVenue ? [{ label: "Venue", value: venueText }] : []),
+      ...(hasBookingRecipient ? [
+        { label: "Recipient Name", value: booking.recipientName || "Not provided" },
+        ...(booking.recipientContact ? [{ label: "Recipient Contact", value: booking.recipientContact }] : []),
+        ...(booking.recipientAddress ? [{ label: "Recipient Address", value: booking.recipientAddress }] : []),
+        ...(booking.giftMessage ? [{ label: "Gift Message", value: booking.giftMessage }] : [])
+      ] : [{ label: "Recipient", value: "Self" }])
+    ]));
+
+    const bookingNotes = combineNotes(booking.notes, booking.additionalInformation);
+    details.append(createOrderCard("Pricing & Notes", [
+      ...(booking.confirmedPrice != null
+        ? [{ label: "Confirmed Price", value: formatMoney(booking.confirmedPrice) }]
+        : [{ label: "Estimated Total", value: booking.total != null && Number(booking.total) > 0 ? formatMoney(booking.total) : "To be confirmed" }]),
+      ...(Number(booking.deposit || 0) > 0 ? [{ label: "Deposit", value: formatMoney(booking.deposit) }] : []),
+      { label: "Notes", value: bookingNotes || "None" }
     ]));
   }
 
   function renderSampleOrderRow(order) {
     const row = document.createElement('tr');
     row.dataset.websiteOrderId = order.id;
-    [order.id, order.customer, 'Cabangan Branch', order.type, order.amount, 'Pending'].forEach((value, index) => {
+    [order.id, order.customer, order.branchName || order.branch || 'Main Branch', order.type, order.amount, 'Pending'].forEach((value, index) => {
       const cell = document.createElement('td');
       cell.textContent = value;
       if (index === 0) cell.className = 'strong';
@@ -501,6 +712,12 @@
         const branchName = order.branch?.name || `Branch #${order.branchId}`;
         const typeLabel = order.orderType || order.channel || "Order";
         const prodStatus = order.productionStatus || order.status || "Preparing";
+        row.dataset.type = typeLabel;
+        row.dataset.status = prodStatus;
+        row.dataset.createdIsoDate = toOwnerLocalIsoDate(order.createdAt || order.orderDate);
+      row.dataset.scheduledIsoDate = toOwnerLocalIsoDate(order.deliveryDate);
+      row.dataset.isoDate = row.dataset.createdIsoDate || row.dataset.scheduledIsoDate;
+        row.dataset.search = `${orderNum} ${customerName} ${branchName} ${typeLabel} ${prodStatus} ${order.paymentStatus || ""}`.toLowerCase();
         [orderNum, customerName, branchName, typeLabel, formatMoney(order.totalAmount), order.paymentStatus || "pending"].forEach((val, idx) => {
           const cell = document.createElement("td");
           cell.textContent = val;
@@ -536,6 +753,14 @@
         const pkgTitle = booking.packageTitle || booking.menu?.packageTitle || booking.eventType || "Package";
         const reqFor = [formatDateValue(booking.eventDate), booking.eventTime].filter(v => v && v !== "Not provided").join(" ");
         const bStatus = booking.bookingStatus || booking.status || "Booking Requested";
+        const bCustomer = booking.clientName || booking.customer?.name || "Customer";
+        const bBranch = booking.branch?.name || (booking.branchId ? `Branch #${booking.branchId}` : "Unassigned");
+        row.dataset.type = "Package";
+        row.dataset.status = bStatus;
+        row.dataset.createdIsoDate = toOwnerLocalIsoDate(booking.createdAt);
+      row.dataset.scheduledIsoDate = toOwnerLocalIsoDate(booking.eventDate);
+      row.dataset.isoDate = row.dataset.createdIsoDate || row.dataset.scheduledIsoDate;
+        row.dataset.search = `${bookingNum} ${bCustomer} ${bBranch} ${pkgTitle} ${bStatus} ${booking.paymentStatus || ""}`.toLowerCase();
         [
           bookingNum,
           booking.clientName || booking.customer?.name || "Customer",
@@ -574,10 +799,21 @@
       } else {
         posOrderRows.replaceChildren(...posOrders.map(order => {
           const row = document.createElement("tr");
+          const posNum = order.orderNumber || `#POS-${order.id}`;
+          const posCust = order.customer?.name || "Walk-in Guest";
+          const posBranch = order.branch?.name || `Branch #${order.branchId}`;
+          const posStatus = order.paymentStatus === "completed" ? "Completed" : String(order.status || "Pending");
+          const posStatusLabel = order.paymentStatus === "completed" ? "Paid / Completed" : String(order.status || "Pending");
+          row.dataset.type = "POS";
+          row.dataset.status = posStatus;
+          row.dataset.createdIsoDate = toOwnerLocalIsoDate(order.createdAt || order.orderDate);
+      row.dataset.scheduledIsoDate = "";
+      row.dataset.isoDate = row.dataset.createdIsoDate;
+          row.dataset.search = `${posNum} ${posCust} ${posBranch} pos ${posStatus} ${posStatusLabel}`.toLowerCase();
           [
-            order.orderNumber || `#POS-${order.id}`,
-            order.customer?.name || "Walk-in Guest",
-            order.branch?.name || `Branch #${order.branchId}`,
+            posNum,
+            posCust,
+            posBranch,
             formatMoney(order.totalAmount)
           ].forEach((val, idx) => {
             const cell = document.createElement("td");
@@ -595,7 +831,91 @@
         }));
       }
     }
+    applyOwnerOrderFilters();
   }
+
+  function toOwnerLocalIsoDate(raw) {
+    if (!raw) return "";
+    const s = String(raw).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+    const dt = new Date(s);
+    if (Number.isNaN(dt.getTime())) return s.slice(0, 10);
+    return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+  }
+
+  function matchesOwnerPeriodFilter(isoDateStr, period) {
+    if (!period) return true;
+    if (!isoDateStr || !/^\d{4}-\d{2}-\d{2}$/.test(isoDateStr)) return false;
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, "0");
+    const d = String(now.getDate()).padStart(2, "0");
+    const todayIso = `${y}-${m}-${d}`;
+    if (period === "today") return isoDateStr === todayIso;
+    if (period === "month") return isoDateStr.slice(0, 7) === `${y}-${m}`;
+    if (period === "week") {
+      const startOfToday = new Date(y, now.getMonth(), now.getDate());
+      const dow = (startOfToday.getDay() + 6) % 7;
+      const weekStart = new Date(startOfToday);
+      weekStart.setDate(weekStart.getDate() - dow);
+      const weekEnd = new Date(weekStart);
+      weekEnd.setDate(weekEnd.getDate() + 6);
+      const toIso = dt => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+      return isoDateStr >= toIso(weekStart) && isoDateStr <= toIso(weekEnd);
+    }
+    return true;
+  }
+
+  function applyOwnerOrderFilters() {
+    const searchEl = document.getElementById("ownerOrdSearch");
+    const statusEl = document.getElementById("ownerOrdStatus");
+    const typeEl = document.getElementById("ownerOrdType");
+    const periodEl = document.getElementById("ownerOrdPeriod");
+    const term = String(searchEl?.value || "").toLowerCase().trim();
+    const st = String(statusEl?.value || "").toLowerCase().trim();
+    const tp = String(typeEl?.value || "").toLowerCase().trim();
+    const pr = String(periodEl?.value || "").toLowerCase().trim();
+
+    const hasActiveFilter = Boolean(term || st || tp || pr);
+    [
+      { id: "websiteOrderRows", cols: 8, label: "No cake orders match your filters." },
+      { id: "ownerBookingRows", cols: 9, label: "No package bookings match your filters." },
+      { id: "posOrderRows", cols: 5, label: "No POS orders match your filters." }
+    ].forEach(tbl => {
+      const tbody = document.getElementById(tbl.id);
+      if (!tbody) return;
+      tbody.querySelector("tr[data-filter-empty]")?.remove();
+      const dataRows = [...tbody.querySelectorAll("tr")].filter(tr => tr.dataset.type || tr.dataset.status);
+      if (!dataRows.length) return;
+      let visibleCount = 0;
+      dataRows.forEach(tr => {
+        const rowStatus = String(tr.dataset.status || "").toLowerCase();
+        const rowType = String(tr.dataset.type || "").toLowerCase();
+        const periodOk = !pr
+          || matchesOwnerPeriodFilter(tr.dataset.createdIsoDate || "", pr)
+          || matchesOwnerPeriodFilter(tr.dataset.scheduledIsoDate || "", pr)
+          || matchesOwnerPeriodFilter(tr.dataset.isoDate || "", pr);
+        const ok =
+          (!term || (tr.dataset.search || tr.textContent).toLowerCase().includes(term)) &&
+          (!st || rowStatus === st || rowStatus.includes(st)) &&
+          (!tp || rowType === tp || rowType.includes(tp)) &&
+          periodOk;
+        tr.style.display = ok ? "" : "none";
+        if (ok) visibleCount += 1;
+      });
+      if (hasActiveFilter && visibleCount === 0) {
+        const emptyTr = document.createElement("tr");
+        emptyTr.dataset.filterEmpty = "true";
+        emptyTr.innerHTML = `<td colspan="${tbl.cols}" class="muted">${tbl.label}</td>`;
+        tbody.append(emptyTr);
+      }
+    });
+  }
+
+  document.getElementById("ownerOrdSearch")?.addEventListener("input", applyOwnerOrderFilters);
+  document.getElementById("ownerOrdStatus")?.addEventListener("change", applyOwnerOrderFilters);
+  document.getElementById("ownerOrdType")?.addEventListener("change", applyOwnerOrderFilters);
+  document.getElementById("ownerOrdPeriod")?.addEventListener("change", applyOwnerOrderFilters);
 
   function renderSharedBooking(record) {
     activeBackendOrder = null;
@@ -880,93 +1200,92 @@
     bookingStatusSelect.focus();
   });
 
-  const sendOrderQuoteBtn = document.getElementById("sendOrderQuoteBtn");
-  if (sendOrderQuoteBtn) {
-    sendOrderQuoteBtn.addEventListener("click", async () => {
-      if (!activeBackendOrder) return;
-      const quoteInput = document.getElementById("orderQuotePrice");
-      const amount = Number(quoteInput?.value);
-      if (!Number.isFinite(amount) || amount <= 0) {
-        statusFeedback.textContent = "Enter a valid price amount greater than 0.";
-        quoteInput?.focus();
-        return;
-      }
-      sendOrderQuoteBtn.disabled = true;
-      try {
-        const csrfToken = await fetchCsrfToken();
-        const response = await fetch(`/api/v1/admin/orders/${encodeURIComponent(activeBackendOrder.id)}/confirm`, {
-          method: "PATCH",
-          credentials: "include",
-          headers: {
-            "Content-Type": "application/json",
-            "X-CSRF-Token": csrfToken
-          },
-          body: JSON.stringify({ totalAmount: amount })
-        });
-        const payload = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(payload.error || "Could not confirm order price.");
-        const updated = payload.item || activeBackendOrder;
-        await loadFromBackend();
-        if (modal.classList.contains('show')) {
-          renderBackendOrderDetails(updated);
-          statusFeedback.textContent = payload.emailSent
-            ? `Confirmed at ${formatMoney(amount)} and emailed customer. They can now pay in Profile.`
-            : `Confirmed at ${formatMoney(amount)}. Customer can now choose a payment method and pay in Profile.`;
-        }
-      } catch (error) {
-        statusFeedback.textContent = error.message || "Could not confirm order price.";
-      } finally {
-        sendOrderQuoteBtn.disabled = false;
-      }
-    });
+  function updateOrderFinalTotalPreview() {
+    const el = document.getElementById("orderQuoteFinalTotal");
+    if (!el) return;
+    const base = Math.max(0, Number(document.getElementById("orderQuotePrice")?.value) || 0);
+    const ship = Math.max(0, Number(document.getElementById("orderShippingFee")?.value) || 0);
+    const total = Math.round((base + ship) * 100) / 100;
+    el.textContent = base > 0
+      ? `Final Total: ${formatMoney(total)} (Price ${formatMoney(base)} + Shipping ${formatMoney(ship)})`
+      : "";
   }
 
-  const sendBookingQuoteBtn = document.getElementById("sendBookingQuoteBtn");
-  if (sendBookingQuoteBtn) {
-    sendBookingQuoteBtn.addEventListener("click", async () => {
-      if (!activeBackendBooking) return;
-      const quoteInput = document.getElementById("bookingQuotePrice");
-      const amount = Number(quoteInput?.value);
-      if (!Number.isFinite(amount) || amount <= 0) {
-        bookingStatusFeedback.textContent = "Enter a valid quote amount greater than 0.";
-        quoteInput?.focus();
-        return;
-      }
-      sendBookingQuoteBtn.disabled = true;
-      try {
-        const csrfToken = await fetchCsrfToken();
-        const response = await fetch(`/api/v1/admin/catering-bookings/${encodeURIComponent(activeBackendBooking.id)}`, {
-          method: "PATCH",
-          credentials: "include",
-          headers: {
-            "Content-Type": "application/json",
-            "X-CSRF-Token": csrfToken
-          },
-          body: JSON.stringify({
-            confirmedPrice: amount,
-            total: amount,
-            priceStatus: "confirmed",
-            status: "confirmed",
-            bookingStatus: "Confirmed"
-          })
-        });
-        const payload = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(payload.error || "Could not send quote.");
-        const updated = payload.item || activeBackendBooking;
-        await loadFromBackend();
-        if (modal.classList.contains('show')) {
-          renderBackendBookingDetails(updated);
-          bookingStatusFeedback.textContent = payload.emailSent
-            ? `Quote of ${formatMoney(amount)} confirmed and emailed to customer. They can now pay in Profile.`
-            : `Quote of ${formatMoney(amount)} sent. Customer can now choose a payment method and pay in Profile.`;
-        }
-      } catch (error) {
-        bookingStatusFeedback.textContent = error.message || "Could not send quote.";
-      } finally {
-        sendBookingQuoteBtn.disabled = false;
-      }
-    });
+  function updateBookingFinalTotalPreview() {
+    const el = document.getElementById("bookingQuoteFinalTotal");
+    if (!el) return;
+    const base = Math.max(0, Number(document.getElementById("bookingQuotePrice")?.value) || 0);
+    const ship = Math.max(0, Number(document.getElementById("bookingShippingFee")?.value) || 0);
+    const total = Math.round((base + ship) * 100) / 100;
+    el.textContent = base > 0
+      ? `Final Total: ${formatMoney(total)} (Price ${formatMoney(base)} + Shipping ${formatMoney(ship)})`
+      : "";
   }
+
+  document.getElementById("orderQuotePrice")?.addEventListener("input", () => {
+    updateOrderFinalTotalPreview();
+    const wrap = document.getElementById("orderPriceChangeNoteWrap");
+    const curVal = String(document.getElementById("orderQuotePrice")?.value || "").trim();
+    if (wrap) wrap.hidden = !curVal || curVal === initialOrderQuotePrice;
+  });
+  document.getElementById("bookingQuotePrice")?.addEventListener("input", () => {
+    updateBookingFinalTotalPreview();
+    const wrap = document.getElementById("bookingPriceChangeNoteWrap");
+    const curVal = String(document.getElementById("bookingQuotePrice")?.value || "").trim();
+    if (wrap) wrap.hidden = !curVal || curVal === initialBookingQuotePrice;
+  });
+
+  document.getElementById("orderFulfillmentSelect")?.addEventListener("change", async e => {
+    const shipInput = document.getElementById("orderShippingFee");
+    if (!shipInput || !activeBackendOrder) return;
+    if (e.target.value === "pickup") {
+      shipInput.value = "0.00";
+      updateOrderFinalTotalPreview();
+      return;
+    }
+    const addr = [activeBackendOrder.deliveryAddress, activeBackendOrder.deliveryCity, activeBackendOrder.deliveryPostalCode].filter(Boolean).join(", ")
+      || [activeBackendOrder.customer?.address, activeBackendOrder.customer?.city, activeBackendOrder.customer?.postalCode].filter(Boolean).join(", ");
+    if (!addr) {
+      statusFeedback.textContent = "No registered customer address found for delivery quote.";
+      return;
+    }
+    try {
+      const r = await fetch("/api/v1/public/shipping/quote", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ address: addr })
+      });
+      const q = r.ok ? await r.json() : null;
+      shipInput.value = q?.inRange && Number(q.shippingFee) > 0 ? String(Number(q.shippingFee).toFixed(2)) : "0.00";
+      updateOrderFinalTotalPreview();
+    } catch (_err) {}
+  });
+
+  document.getElementById("bookingFulfillmentSelect")?.addEventListener("change", async e => {
+    const shipInput = document.getElementById("bookingShippingFee");
+    if (!shipInput || !activeBackendBooking) return;
+    if (e.target.value === "pickup") {
+      shipInput.value = "0.00";
+      updateBookingFinalTotalPreview();
+      return;
+    }
+    const addr = activeBackendBooking.deliveryAddress
+      || [activeBackendBooking.customer?.address, activeBackendBooking.customer?.city, activeBackendBooking.customer?.postalCode].filter(Boolean).join(", ");
+    if (!addr) {
+      bookingStatusFeedback.textContent = "No registered customer address found for delivery quote.";
+      return;
+    }
+    try {
+      const r = await fetch("/api/v1/public/shipping/quote", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ address: addr })
+      });
+      const q = r.ok ? await r.json() : null;
+      shipInput.value = q?.inRange && Number(q.shippingFee) > 0 ? String(Number(q.shippingFee).toFixed(2)) : "0.00";
+      updateBookingFinalTotalPreview();
+    } catch (_err) {}
+  });
 
   updateBookingStatusButton.addEventListener('click', async () => {
     if (activeBackendBooking) {
@@ -975,6 +1294,22 @@
       try {
         const csrfToken = await fetchCsrfToken();
         const nextStatus = bookingStatusSelect.value;
+        const quoteVal = String(document.getElementById("bookingQuotePrice")?.value || "").trim();
+        const shipAmt = Math.max(0, Number(document.getElementById("bookingShippingFee")?.value) || 0);
+        const fulfVal = document.getElementById("bookingFulfillmentSelect")?.value || "delivery";
+        const etaVal = String(document.getElementById("bookingEtaInput")?.value || "").trim();
+        const noteVal = String(document.getElementById("bookingPriceChangeNote")?.value || "").trim();
+        const priceChanged = Boolean(quoteVal && quoteVal !== initialBookingQuotePrice);
+        const body = {
+          bookingStatus: nextStatus,
+          fulfillmentMethod: fulfVal,
+          estimatedArrivalTime: etaVal
+        };
+        if (quoteVal && Number(quoteVal) > 0) {
+          body.confirmedPrice = Math.round((Number(quoteVal) + (fulfVal === "pickup" ? 0 : shipAmt)) * 100) / 100;
+          body.priceStatus = "confirmed";
+        }
+        if (priceChanged && noteVal) body.priceChangeNote = noteVal;
         const response = await fetch(`/api/v1/admin/bookings/${encodeURIComponent(activeBackendBooking.id)}/status`, {
           method: "PATCH",
           credentials: "include",
@@ -982,18 +1317,18 @@
             "Content-Type": "application/json",
             "X-CSRF-Token": csrfToken
           },
-          body: JSON.stringify({ bookingStatus: nextStatus })
+          body: JSON.stringify(body)
         });
         const payload = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(payload.error || "Could not update booking status.");
+        if (!response.ok) throw new Error(payload.error || "Could not update booking.");
         const updated = payload.item;
         await loadFromBackend();
         if (modal.classList.contains('show')) {
           renderBackendBookingDetails(updated);
-          bookingStatusFeedback.textContent = `Booking status updated to ${nextStatus}.`;
+          bookingStatusFeedback.textContent = "Booking updated successfully.";
         }
       } catch (error) {
-        bookingStatusFeedback.textContent = error.message || "Could not update booking status.";
+        bookingStatusFeedback.textContent = error.message || "Could not update booking.";
       } finally {
         updateBookingStatusButton.disabled = false;
       }
@@ -1002,7 +1337,7 @@
     if (!activeSharedRecord || !sharedDatabase) return;
     try {
       const nextStatus = bookingStatusSelect.value;
-      const nextState = nextStatus === 'Cancelled' ? 'cancelled-preview' : nextStatus === 'Confirmed' ? 'confirmed-preview' : `${nextStatus.toLowerCase().replace(/\\s+/g, '-')}-preview`;
+      const nextState = nextStatus === 'Cancelled' ? 'cancelled-preview' : nextStatus === 'Confirmed' ? 'confirmed-preview' : `${nextStatus.toLowerCase().replace(/\s+/g, '-')}-preview`;
       activeSharedRecord = sharedDatabase.updateOrder(activeSharedRecord.id, { bookingStatus: nextStatus, status: nextState, productionStatus: nextStatus });
       renderSharedBookings();
       renderSharedBooking(activeSharedRecord);
@@ -1020,6 +1355,24 @@
       updateProductionStatusButton.disabled = true;
       try {
         const csrfToken = await fetchCsrfToken();
+        const quoteVal = String(document.getElementById("orderQuotePrice")?.value || "").trim();
+        const shipAmt = Math.max(0, Number(document.getElementById("orderShippingFee")?.value) || 0);
+        const fulfVal = document.getElementById("orderFulfillmentSelect")?.value || "delivery";
+        const isPickup = fulfVal === "pickup";
+        const etaVal = String(document.getElementById("orderEtaInput")?.value || "").trim();
+        const noteVal = String(document.getElementById("orderPriceChangeNote")?.value || "").trim();
+        const priceChanged = Boolean(quoteVal && quoteVal !== initialOrderQuotePrice);
+        const body = {
+          productionStatus: status.value,
+          isPickup,
+          shippingFee: isPickup ? 0 : shipAmt,
+          estimatedArrivalTime: etaVal
+        };
+        if (quoteVal && Number(quoteVal) > 0) {
+          body.basePrice = Number(quoteVal);
+          body.totalAmount = Math.round((Number(quoteVal) + (isPickup ? 0 : shipAmt)) * 100) / 100;
+        }
+        if (priceChanged && noteVal) body.priceChangeNote = noteVal;
         const response = await fetch(`/api/v1/admin/orders/${encodeURIComponent(activeBackendOrder.id)}/status`, {
           method: "PATCH",
           credentials: "include",
@@ -1027,18 +1380,18 @@
             "Content-Type": "application/json",
             "X-CSRF-Token": csrfToken
           },
-          body: JSON.stringify({ productionStatus: status.value })
+          body: JSON.stringify(body)
         });
         const payload = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(payload.error || "Could not update order status.");
+        if (!response.ok) throw new Error(payload.error || "Could not update order.");
         const updated = payload.item;
         await loadFromBackend();
         if (modal.classList.contains('show')) {
           renderBackendOrderDetails(updated);
-          statusFeedback.textContent = `Production status updated to ${status.value}.`;
+          statusFeedback.textContent = "Order updated successfully.";
         }
       } catch (error) {
-        statusFeedback.textContent = error.message || "Could not update order status.";
+        statusFeedback.textContent = error.message || "Could not update order.";
       } finally {
         updateProductionStatusButton.disabled = false;
       }

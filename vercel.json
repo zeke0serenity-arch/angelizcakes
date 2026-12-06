@@ -1,16 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "python3 -m prisma generate --schema=backend/database/schema.prisma",
+  "framework": "flask",
+  "buildCommand": "PRISMA_BINARY_CACHE_DIR=.prisma-cache python3 -m prisma generate --schema=backend/database/schema.prisma",
   "functions": {
-    "api/index.py": {
+    "app.py": {
       "maxDuration": 60,
-      "includeFiles": "{backend/**,frontend/**}"
+      "includeFiles": "{backend/**,frontend/**,.prisma-cache/**}"
     }
-  },
-  "rewrites": [
-    {
-      "source": "/(.*)",
-      "destination": "/api/index.py"
-    }
-  ]
+  }
 }

@@ -1,8 +1,7 @@
 <main id="storefrontCheckout" class="storefront-checkout" aria-labelledby="checkoutTitle">
   <div class="checkout-toolbar">
-    <a class="checkout-back-link" href="../index.html#menu" data-storefront-back aria-label="Go back to the previous view">
+    <a class="checkout-back-link" href="../index.html#menu" data-storefront-back aria-label="Back" title="Back">
       <i class="fa-solid fa-arrow-left" aria-hidden="true"></i>
-      <span>Back</span>
     </a>
   </div>
 
@@ -31,34 +30,9 @@
       <p class="checkout-price-note" data-checkout-price-note></p>
     </section>
 
-    <section class="checkout-card retouches-card" aria-labelledby="retouchesTitle">
-      <div class="checkout-card-heading">
-        <span class="checkout-step">02</span>
-        <h2 id="retouchesTitle">Cake Retouches</h2>
-      </div>
-      <div class="checkout-fields">
-        <div class="checkout-field cake-only">
-          <label for="cakeAge">Age <span class="checkout-optional">(Optional)</span></label>
-          <input id="cakeAge" name="cakeAge" type="number" min="0" max="120" inputmode="numeric">
-        </div>
-        <div class="checkout-field cake-only">
-          <label for="dedicationName">Name for dedication <span class="checkout-optional">(Optional)</span></label>
-          <input id="dedicationName" name="dedicationName" type="text" maxlength="80">
-        </div>
-        <div class="checkout-field cake-only">
-          <label for="cakeCharacter">Character <span class="checkout-optional">(Optional)</span></label>
-          <input id="cakeCharacter" name="cakeCharacter" type="text" maxlength="100">
-        </div>
-        <div class="checkout-field">
-          <label for="itemSpecifications">Other specifications <span class="checkout-optional">(Optional)</span></label>
-          <textarea id="itemSpecifications" name="itemSpecifications" rows="4" maxlength="1000" placeholder="Colors, theme, size, or other requests"></textarea>
-        </div>
-      </div>
-    </section>
-
     <section class="checkout-card information-card" aria-labelledby="informationTitle">
       <div class="checkout-card-heading">
-        <span class="checkout-step">03</span>
+        <span class="checkout-step">02</span>
         <h2 id="informationTitle">Booking Information</h2>
       </div>
       <div class="checkout-fields">
@@ -151,8 +125,9 @@
     </section>
 
     <div class="checkout-submit-area">
+      <p class="checkout-estimated-note" style="margin:0 0 8px;font-size:0.84rem;color:#7a4e5e;font-weight:600;">Note: All prices shown are estimated and subject to final confirmation.</p>
       <p class="checkout-submit-note" data-checkout-price-note></p>
-      <p class="legal-inline-note">By booking this order, you agree to our <a href="../shared/legal/terms-and-conditions.html" target="_blank" rel="noopener">Terms &amp; Conditions</a> and <a href="../shared/legal/privacy-policy.html" target="_blank" rel="noopener">Privacy Policy</a>.</p>
+      <p class="legal-inline-note">By booking this order, you agree to our <a href="/shared/legal/terms-and-conditions.html" target="_blank" rel="noopener">Terms &amp; Conditions</a> and <a href="/shared/legal/privacy-policy.html" target="_blank" rel="noopener">Privacy Policy</a>.</p>
       <button class="checkout-submit-button" type="button">
         <span>Book Order</span>
         <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>

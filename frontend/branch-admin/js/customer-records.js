@@ -47,6 +47,7 @@
     document.getElementById('kpiNew').textContent = String(
       customers.filter(customer => isRegisteredThisMonth(customer.createdAt)).length
     );
+    emptyRow.innerHTML = '<td colspan="5" class="muted">No customer accounts found.</td>';
     emptyRow.hidden = rows.length > 0;
   }
 
@@ -80,5 +81,6 @@
     emptyRow.hidden = visibleRows > 0;
   });
 
+  window.refreshBranchCustomers = loadCustomersFromDb;
   loadCustomersFromDb();
 })();

@@ -7,7 +7,11 @@
       <p class="page-sub">Branch-specific sales, product performance, and transaction records — everything you need to monitor daily operations and submit accurate reports to the owner.</p>
     </div>
     <div class="top-actions">
-      <button class="btn-ghost" id="exportBtn">
+      <button class="btn-primary" id="submitReportBtn" type="button">
+        <svg class="ico" viewBox="0 0 24 24" style="width:15px;height:15px;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"/></svg>
+        Submit Report
+      </button>
+      <button class="btn-ghost" id="exportBtn" type="button">
         <svg class="ico" viewBox="0 0 24 24" style="width:15px;height:15px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>
         Export CSV
       </button>
@@ -81,8 +85,8 @@
       </div>
       <div class="legend">
         <div class="legend-item"><span class="legend-dot" style="background:#C56F91;"></span> POS / Walk-in</div>
-        <div class="legend-item"><span class="legend-dot" style="background:#3E7C9E;"></span> Website</div>
-        <div class="legend-item"><span class="legend-dot" style="background:#0284c7;"></span> Services &amp; Other</div>
+        <div class="legend-item"><span class="legend-dot" style="background:#0e9e8b;"></span> Website</div>
+        <div class="legend-item"><span class="legend-dot" style="background:#32d4be;"></span> Services &amp; Other</div>
       </div>
     </div>
   </div>
@@ -95,7 +99,7 @@
           <svg class="ico" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
           Sales by Product &amp; Service
         </div>
-        <div class="section-sub">Sample of top 5 sellers for the selected period</div>
+        <div class="section-sub">Top 5 sellers for the selected period</div>
       </div>
       <span class="status-badge badge-blue" id="tableCount">0 items</span>
     </div>

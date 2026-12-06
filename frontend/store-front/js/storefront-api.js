@@ -29,24 +29,6 @@
       window.angelizSystemSettings = data.settings;
       const m = String(data.settings.currency || "PHP (₱)").match(/\(([^)]+)\)/);
       window.angelizCurrencySymbol = m ? m[1] : "₱";
-      const idleMinutes = Number(data.settings.sessionTimeoutMinutes) || 30;
-      let timer = null;
-      const reset = () => {
-        window.clearTimeout(timer);
-        if (!window.angelizAuthenticatedCustomer) return;
-        timer = window.setTimeout(async () => {
-          try {
-            await mutateJson("POST", `${API_BASE}/auth/logout`, {});
-          } catch (_e) {}
-          window.angelizAuthenticatedCustomer = null;
-          localStorage.removeItem("angeliz_header_favorites");
-          window.location.reload();
-        }, Math.max(1, idleMinutes) * 60 * 1000);
-      };
-      ["mousemove", "mousedown", "keydown", "touchstart", "scroll"].forEach(evt => {
-        window.addEventListener(evt, reset, { passive: true });
-      });
-      reset();
     } catch (_err) {}
   })();
 
@@ -219,7 +201,7 @@
       const val = Number(promo.discountValue || 0);
       if (!(val > 0)) return;
       const dType = String(promo.discountType || "percentage").trim().toLowerCase();
-      const isFixed = ["fixed", "amount", "flat"].includes(dType);
+      const isFixed = ["fixed", "fixed_amount", "amount", "flat"].includes(dType);
       const disc = isFixed
         ? Math.min(Number(baseAmount || 0), val)
         : Math.round((Number(baseAmount || 0) * Math.min(100, val) / 100) * 100) / 100;
@@ -276,10 +258,10 @@
         ? p.imageUrls[0]
         : Array.isArray(p.productImages) && p.productImages.length
           ? p.productImages[0].imageUrl || `/api/v1/product-images/${p.productImages[0].id}/image`
-          : p.imageUrl || "signature-cake.jpg";
+          : p.imageUrl || "brand-logo.jpg";
       const allImageUrls = Array.isArray(p.imageUrls) && p.imageUrls.length
-        ? p.imageUrls.map(u => safeImage(u, "signature-cake.jpg"))
-        : [safeImage(firstImageUrl, "signature-cake.jpg")];
+        ? p.imageUrls.map(u => safeImage(u, "brand-logo.jpg"))
+        : [safeImage(firstImageUrl, "brand-logo.jpg")];
       const ingredientsStr = Array.isArray(p.ingredients)
         ? p.ingredients.map(i => (typeof i === "string" ? i : i?.name || "")).filter(Boolean).join(", ")
         : typeof p.ingredients === "string" && p.ingredients.trim()
@@ -323,7 +305,7 @@
         numericPrice,
         originalPrice: bestPromo ? formatPhp(baseNumericPrice) : "",
         promoLabel: bestPromo ? bestPromo.label : "",
-        image: safeImage(firstImageUrl, "signature-cake.jpg"),
+        image: safeImage(firstImageUrl, "brand-logo.jpg"),
         images: allImageUrls,
         description: p.description || `${categoryName} handcrafted cake`,
         available: p.isActive !== false,
@@ -382,7 +364,7 @@
         defaultPriceOptionLabel: formatPaxLabel(priceOptions[0]?.label || pkg.pax || "") || "Standard",
         allowQuantityChanges: pkg.allowQuantityChanges !== false,
         description: pkg.description || "Curated bakeshop & event catering package.",
-        image: safeImage(pkg.imageUrl, "catering.jpg"),
+        image: safeImage(pkg.imageUrl, "brand-logo.jpg"),
         promoLabel: bestPromo ? bestPromo.label : "",
         inclusions: rawIncludes.map(inc => ({
           name: inc.name || String(inc),
@@ -420,7 +402,7 @@
       productId: rev.productId || "",
       productIds: Array.isArray(rev.productIds) ? rev.productIds : (rev.productId ? [rev.productId] : []),
       productName: rev.productName || "",
-      productImage: rev.productImage ? safeImage(rev.productImage, "signature-cake.jpg") : "",
+      productImage: rev.productImage ? safeImage(rev.productImage, "brand-logo.jpg") : "",
       name: rev.name || rev.customerName || "Verified Customer",
       rating: Math.max(1, Math.min(5, Math.round(Number(rev.rating) || 5))),
       comment: rev.message || rev.comment || "",
@@ -436,7 +418,7 @@
       name: img.title || img.caption || "Portfolio Image",
       title: img.title || img.caption || "Portfolio Image",
       category: img.category || "Portfolio",
-      image: safeImage(img.imageUrl || `/api/v1/portfolio-images/${img.id}/image`, "signature-cake.jpg")
+      image: safeImage(img.imageUrl || `/api/v1/portfolio-images/${img.id}/image`, "brand-logo.jpg")
     }));
   }
 
@@ -449,13 +431,13 @@
       referenceNumber: order.referenceNumber || order.orderNumber || `REF-${order.id}`,
       type: order.orderType || "menu",
       status,
-      productionStatus: order.productionStatus || "Preparing",
+      productionStatus: order.productionStatus || "Pending",
       paymentStatus: order.paymentStatus || "pending",
-      paymentMethod: order.paymentMethod || "GCash",
+      paymentMethod: order.paymentMethod || "",
       received: status === "completed",
       hasFeedback: Array.isArray(order.customerFeedback) && order.customerFeedback.length > 0,
       createdAt: order.createdAt || order.orderDate,
-      deliveryDate: order.deliveryDate || "",
+      deliveryDate: order.deliveryDate ? String(order.deliveryDate).slice(0, 10) : "",
       deliveryTime: order.deliveryTime || "",
       fulfillment: order.isPickup ? "pickup" : "delivery",
       deliveryAddress: order.deliveryAddress || "",
@@ -463,11 +445,10 @@
       recipientContact: order.recipientPhone || "",
       recipientAddress: order.recipientAddress || "",
       giftMessage: order.giftMessage || "",
-      dedication: firstItem?.customCakeRequest?.dedication || order.retouches?.dedicationName || "",
-      cakeAge: order.retouches?.cakeAge || "",
-      cakeCharacter: order.retouches?.cakeCharacter || "",
-      itemSpecifications: order.retouches?.itemSpecifications || "",
+      dedication: firstItem?.customCakeRequest?.dedication || "",
       additionalInformation: order.additionalInformation || "",
+      estimatedArrivalTime: (order.retouches && typeof order.retouches === "object" ? order.retouches.estimatedArrivalTime : "") || "",
+      priceChangeNote: (order.retouches && typeof order.retouches === "object" ? order.retouches.priceChangeNote : "") || "",
       notes: firstItem?.customCakeRequest?.notes || order.specialInstructions || "",
       selections: firstItem?.customCakeRequest ? [
         { label: "Occasion", value: firstItem.customCakeRequest.occasion || "" },
@@ -476,7 +457,8 @@
         { label: "Tiers", value: firstItem.customCakeRequest.tiers || "" },
         { label: "Size", value: firstItem.customCakeRequest.size || "" },
         { label: "Flavor", value: firstItem.customCakeRequest.flavor || "" },
-        { label: "Frosting", value: firstItem.customCakeRequest.frosting || "" }
+        { label: "Base Frosting", value: firstItem.customCakeRequest.baseFrosting || firstItem.customCakeRequest.frosting || "" },
+        { label: "Outer Finish", value: firstItem.customCakeRequest.outerFinish || "" }
       ].filter(s => s.value) : undefined,
       total: formatPhp(order.totalAmount ?? order.subtotal ?? 0),
       totalAmount: Number(order.totalAmount ?? order.subtotal ?? 0),
@@ -487,7 +469,7 @@
       product: firstItem?.product ? {
         id: String(firstItem.product.sku || firstItem.product.id),
         name: firstItem.product.name,
-        image: safeImage(firstItem.product.imageUrl || (Array.isArray(firstItem.product.imageUrls) ? firstItem.product.imageUrls[0] : ""), "signature-cake.jpg"),
+        image: safeImage(firstItem.product.imageUrl || (Array.isArray(firstItem.product.imageUrls) ? firstItem.product.imageUrls[0] : ""), "brand-logo.jpg"),
         price: formatPhp(firstItem.pricePerUnit ?? firstItem.product.basePrice)
       } : null,
       referenceImages: Array.isArray(firstItem?.customCakeRequest?.referenceImages)
@@ -529,7 +511,7 @@
         hours: primary.hours || "Not configured yet",
         heroSlides: dbHeroSlides,
         socialLinks: [
-          { name: "Facebook", url: "https://www.facebook.com", image: "facebook.svg" },
+          { name: "Facebook", url: "https://www.facebook.com/AngelizCake/", image: "facebook.svg" },
           { name: "TikTok", url: "https://www.tiktok.com", image: "tiktok.svg" }
         ]
       };
@@ -671,7 +653,6 @@
         fullName: p.name || "",
         email: p.email || "",
         phone: p.phone || "",
-        birthday: p.birthday ? String(p.birthday).slice(0, 10) : "",
         address: p.address || "",
         notes: p.specialRequests || "",
         emailVerified: Boolean(p.emailVerified)
@@ -701,8 +682,16 @@
           createdAt: b.createdAt,
           deliveryDate: b.eventDate ? String(b.eventDate).slice(0, 10) : "",
           deliveryTime: b.eventTime || "",
-          fulfillment: "booking",
-          deliveryAddress: b.venue || "",
+          fulfillment: b.fulfillmentMethod || "booking",
+          deliveryAddress: b.deliveryAddress || b.venue || "",
+          recipientName: b.recipientName || "",
+          recipientContact: b.recipientContact || "",
+          recipientAddress: b.recipientAddress || "",
+          giftMessage: b.giftMessage || "",
+          additionalInformation: b.additionalInformation || "",
+          estimatedArrivalTime: (b.menu && typeof b.menu === "object" ? b.menu.estimatedArrivalTime : "") || "",
+          priceChangeNote: (b.menu && typeof b.menu === "object" ? b.menu.priceChangeNote : "") || "",
+          inclusions: Array.isArray(b.inclusions) ? b.inclusions : [],
           customerName: b.clientName || user.name || "",
           customerEmail: b.email || user.email || "",
           customerPhone: b.phone || "",
@@ -739,7 +728,7 @@
                 { label: "Occasion", value: req.occasion || "Celebration" },
                 { label: "Size", value: req.size || "Standard" },
                 { label: "Flavor", value: req.flavor || "Signature" },
-                { label: "Frosting", value: req.frosting || "Buttercream" },
+                { label: "Base Frosting", value: req.baseFrosting || req.frosting || "Buttercream" },
                 { label: "Theme", value: req.theme || "Custom" }
               ]
             });
@@ -797,7 +786,6 @@
       const patchBody = {};
       if ("fullName" in p || "name" in p) patchBody.name = String(p.fullName ?? p.name ?? "").trim() || undefined;
       if ("phone" in p) patchBody.phone = String(p.phone || "").trim() || null;
-      if ("birthday" in p) patchBody.birthday = String(p.birthday || "").trim() || null;
       if ("address" in p) patchBody.address = String(p.address || "").trim() || null;
       if ("notes" in p || "specialRequests" in p) patchBody.specialRequests = String(p.notes ?? p.specialRequests ?? "").trim() || null;
       const data = await mutateJson("PATCH", `${API_BASE}/customer/profile`, patchBody);
@@ -808,7 +796,6 @@
         email: updated.email || "",
         emailVerified: Boolean(updated.emailVerified),
         phone: updated.phone || "",
-        birthday: updated.birthday ? String(updated.birthday).slice(0, 10) : "",
         address: updated.address || "",
         notes: updated.specialRequests || ""
       };
@@ -843,9 +830,19 @@
         }
         const orderInfo = payload.order || payload;
         const forSomeoneElse = Boolean(orderInfo.forSomeoneElse ?? orderInfo.recipientName);
-        const paxLabel = typeof payload.pax === "string"
-          ? payload.pax
+        const paxLabel = (typeof payload.pax === "string" && payload.pax.trim())
+          ? payload.pax.trim()
           : payload.pax?.label || payload.selectedPax?.label || payload.packageOffering?.defaultPriceOptionLabel || payload.packageOffering?.paxOptions?.[0]?.label || payload.packageOffering?.pax || "Standard";
+        const resolvedInclusions = Array.isArray(payload.inclusions) && payload.inclusions.length
+          ? payload.inclusions
+          : (Array.isArray(payload.items) && payload.items.length
+            ? payload.items.map(item => {
+                if (typeof item === "string") return item;
+                const label = item?.title || item?.name || item?.label || "Item";
+                const qty = Number(item?.qty || item?.quantity || 0);
+                return qty > 1 ? `${label} x${qty}` : label;
+              })
+            : undefined);
         const data = await mutateJson("POST", `${API_BASE}/public/catering-bookings`, {
           branchId,
           clientName: orderInfo.customerName || "Customer",
@@ -866,7 +863,7 @@
           recipientAddress: forSomeoneElse ? (orderInfo.recipientAddress || undefined) : undefined,
           giftMessage: forSomeoneElse ? (orderInfo.giftMessage || undefined) : undefined,
           additionalInformation: orderInfo.additionalInformation || undefined,
-          inclusions: Array.isArray(payload.inclusions) ? payload.inclusions : undefined,
+          inclusions: resolvedInclusions,
           unselectedInclusions: Array.isArray(payload.unselectedInclusions) ? payload.unselectedInclusions : undefined,
           notes: orderInfo.notes || orderInfo.additionalInformation || undefined
         });
@@ -893,32 +890,17 @@
           });
           return found?.value || "Standard";
         };
-        const structureType = String(payload.structureType || pick("structure") || "Tier").trim();
+        const structureType = String(payload.structureType || pick("structure") || "Layer").trim();
         const isLayerMode = structureType.toLowerCase() === "layer";
-        const sizeSelection = selections.find(s => Array.isArray(s.sizes) || s.letBakerDecideSizes !== undefined)
-          || selections.find(s => {
-            const label = String(s.key || s.label || "").toLowerCase();
-            return isLayerMode ? label.includes("layer") : (label.includes("tier") && !label.includes("layer"));
-          });
-        const layersText = isLayerMode ? (sizeSelection?.value || pick("layer")) : "Standard";
-        const tiersText = isLayerMode ? "1 Tier" : (sizeSelection?.value || pick("tier", "layer"));
-        const tierSizesSummary = Array.isArray(sizeSelection?.sizes) && sizeSelection.sizes.length
-          ? (isLayerMode
-              ? [
-                  sizeSelection.sizes[0]?.width ? `Shared W ${sizeSelection.sizes[0].width}in` : "",
-                  sizeSelection.sizes
-                    .map(t => (t.height ? `Layer ${t.tier}: H ${t.height}in` : ""))
-                    .filter(Boolean)
-                    .join("; ")
-                ].filter(Boolean).join(" · ")
-              : sizeSelection.sizes
-                  .map(t => `Tier ${t.tier}: ${[t.height && `H ${t.height}in`, t.width && `W ${t.width}in`].filter(Boolean).join(" x ")}`)
-                  .filter(s => !s.endsWith(": "))
-                  .join("; "))
-          : "";
-        const sizeText = sizeSelection?.letBakerDecideSizes
-          ? "Baker decides sizes"
-          : (tierSizesSummary || pick("size") || "Standard");
+        const cakeShape = String(payload.cakeShape || pick("shape") || "").trim();
+        const sizeSelection = selections.find(s => String(s.key || "").toLowerCase() === "size")
+          || selections.find(s => Array.isArray(s.sizes));
+        const tierCount = isLayerMode
+          ? 1
+          : Math.max(1, Number(payload.tierCount || (Array.isArray(sizeSelection?.sizes) ? sizeSelection.sizes.length : 1)));
+        const layersText = isLayerMode ? (sizeSelection?.value || "1 Layer") : "Standard";
+        const tiersText = isLayerMode ? "1 Tier" : (sizeSelection?.value || `${tierCount} Tier${tierCount === 1 ? "" : "s"}`);
+        const sizeText = String(payload.sizeSummary || sizeSelection?.value || "Standard").trim() || "Standard";
         const outerFinishSel = selections.find(s => String(s.key || s.label || "").toLowerCase().includes("outer"));
         const outerFinishText = String(outerFinishSel?.value || "").trim();
         const addOnsSel = selections.find(s => String(s.key || s.label || "").toLowerCase().includes("add_on") || String(s.label || "").toLowerCase().includes("add-on"));
@@ -926,10 +908,6 @@
           ? addOnsSel.values
           : (addOnsSel?.value ? String(addOnsSel.value).split(",").map(v => v.trim()).filter(Boolean) : []);
         const baseFrostingText = pick("frosting");
-        const parseCount = (txt, fallback) => {
-          const m = /(\d+)/.exec(String(txt || ""));
-          return m ? Math.max(1, Number(m[1])) : fallback;
-        };
         const formattedImages = (Array.isArray(payload.referenceImages) ? payload.referenceImages : [])
           .map((img, idx) => {
             if (img && img.fileName && img.contentType && img.imageData) return img;
@@ -937,12 +915,17 @@
             const match = /^data:([^;]+);base64,(.+)$/i.exec(dataUrl);
             if (!match) return null;
             return {
-              fileName: String(img.name || `reference-${idx + 1}.jpg`),
+              fileName: String(img.name || `reference-${idx + 1}.webp`),
               contentType: img.type || match[1],
               imageData: match[2]
             };
           })
-          .filter(Boolean);
+          .filter(Boolean)
+          .slice(0, 3);
+        const mergedStepNotes = {
+          ...(payload.stepNotes && typeof payload.stepNotes === "object" ? payload.stepNotes : {}),
+          ...(cakeShape ? { "Cake Shape": cakeShape } : {})
+        };
         const forSomeoneElse = Boolean(payload.recipientName);
         const data = await mutateJson("POST", `${API_BASE}/public/custom-cake-requests`, {
           branchId,
@@ -953,19 +936,20 @@
           theme: pick("theme"),
           structureType,
           size: sizeText,
-          tierDimensions: sizeSelection?.letBakerDecideSizes ? [] : (Array.isArray(sizeSelection?.sizes) ? sizeSelection.sizes : []),
+          tierDimensions: Array.isArray(sizeSelection?.sizes) ? sizeSelection.sizes : [],
           layers: isLayerMode ? layersText : undefined,
-          layersCount: isLayerMode ? parseCount(layersText, 1) : undefined,
+          layersCount: isLayerMode ? 1 : undefined,
           tiers: isLayerMode ? undefined : tiersText,
-          tiersCount: isLayerMode ? undefined : parseCount(tiersText, 1),
+          tiersCount: isLayerMode ? undefined : tierCount,
           flavor: pick("flavor"),
           baseFrosting: baseFrostingText,
           outerFinish: outerFinishText || undefined,
           addOns: addOnsList.length ? addOnsList : undefined,
-          stepNotes: payload.stepNotes || undefined,
+          stepNotes: Object.keys(mergedStepNotes).length ? mergedStepNotes : undefined,
           requestedDate: payload.dateNeeded || payload.deliveryDate || new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10),
           requestedTime: payload.timeNeeded || undefined,
           fulfillmentMethod: payload.fulfillment === "pickup" ? "pickup" : "delivery",
+          shippingFee: payload.fulfillment === "delivery" && Number(payload.shippingFee) > 0 ? Number(payload.shippingFee) : undefined,
           deliveryAddress: payload.fulfillment === "delivery" ? (payload.deliveryAddress || undefined) : undefined,
           isForSomeoneElse: forSomeoneElse,
           recipientName: forSomeoneElse ? (payload.recipientName || undefined) : undefined,
@@ -996,32 +980,19 @@
       }
       const sku = payload.product?.sku || payload.product?.id || payload.productId;
       const forSomeoneElse = Boolean(payload.forSomeoneElse ?? payload.recipientName);
-      const retouchesObj = {
-        ...(payload.cakeAge ? { cakeAge: payload.cakeAge } : {}),
-        ...(payload.dedicationName ? { dedicationName: payload.dedicationName } : {}),
-        ...(payload.cakeCharacter ? { cakeCharacter: payload.cakeCharacter } : {}),
-        ...(payload.itemSpecifications ? { itemSpecifications: payload.itemSpecifications } : {})
-      };
       const data = await mutateJson("POST", `${API_BASE}/customer/orders`, {
         branchId,
         items: [{
           sku: String(sku),
-          quantity: Math.max(1, Number(payload.quantity) || 1),
-          flavor: payload.itemSpecifications || payload.dedicationName || undefined
+          quantity: Math.max(1, Number(payload.quantity) || 1)
         }],
         deliveryDate: payload.deliveryDate || undefined,
         deliveryTime: payload.deliveryTime || undefined,
         deliveryAddress: payload.deliveryAddress || undefined,
         isPickup: payload.fulfillment === "pickup",
         paymentMethod: normalizePaymentMethod(payload.paymentMethod),
-        specialInstructions: [
-          payload.cakeAge ? `Age: ${payload.cakeAge}` : "",
-          payload.dedicationName ? `Dedication: ${payload.dedicationName}` : "",
-          payload.cakeCharacter ? `Character: ${payload.cakeCharacter}` : "",
-          payload.additionalInformation || ""
-        ].filter(Boolean).join(" | ") || undefined,
+        specialInstructions: payload.additionalInformation || undefined,
         additionalInformation: payload.additionalInformation || undefined,
-        retouches: Object.keys(retouchesObj).length ? retouchesObj : undefined,
         isForSomeoneElse: forSomeoneElse,
         recipientName: forSomeoneElse ? (payload.recipientName || undefined) : undefined,
         recipientPhone: forSomeoneElse ? (payload.recipientContact || undefined) : undefined,
@@ -1101,11 +1072,13 @@
     invalidateCatalogCache() {
       catalogPromise = null;
     },
-    sendEmailVerification() {
-      return mutateJson("POST", `${API_BASE}/auth/email-verification/send`, {});
+    sendEmailVerification(email) {
+      const payload = email ? { email: String(email).trim() } : {};
+      return mutateJson("POST", `${API_BASE}/auth/email-verification/send`, payload);
     },
-    verifyEmailCode(code) {
-      return mutateJson("POST", `${API_BASE}/auth/email-verification/verify`, { code });
+    verifyEmailCode(code, email) {
+      const payload = email ? { code, email: String(email).trim() } : { code };
+      return mutateJson("POST", `${API_BASE}/auth/email-verification/verify`, payload);
     },
     sendPasswordReset(email) {
       return mutateJson("POST", `${API_BASE}/auth/password-reset/send`, { email });
@@ -1140,6 +1113,7 @@
 
     const getIsDelivery = typeof options.getIsDelivery === "function" ? options.getIsDelivery : () => true;
     const onQuote = typeof options.onQuote === "function" ? options.onQuote : () => {};
+    const enforceRange = options.enforceRange !== false;
 
     const wrapEl = document.createElement("div");
     wrapEl.className = "sf-addr-ac-wrap";
@@ -1267,7 +1241,7 @@
           } else {
             const politeMsg = res?.message
               || "We’re sorry! This address is currently outside our delivery range (Sorsogon City Centro to Tiwi Centro). You may still choose Branch Pick-up or message us for special arrangements.";
-            inputEl.setCustomValidity(politeMsg);
+            inputEl.setCustomValidity(enforceRange ? politeMsg : "");
             setFeedback("out", politeMsg);
             onQuote(res || { inRange: false, found: true, message: politeMsg });
           }
@@ -1424,5 +1398,77 @@
     };
     inputEl.__sfShippingController = controller;
     return controller;
+  };
+
+  // Shared booked-date indicator for customer date inputs
+  let bookedDatesPromise = null;
+  function loadBookedDates() {
+    if (!bookedDatesPromise) {
+      bookedDatesPromise = fetch(`${API_BASE}/public/booked-dates`, { credentials: "include" })
+        .then(r => (r.ok ? r.json() : { bookedDates: {} }))
+        .then(d => (d && typeof d.bookedDates === "object" ? d.bookedDates : {}))
+        .catch(() => ({}));
+    }
+    return bookedDatesPromise;
+  }
+
+  window.angelizAttachBookedDateIndicator = function (dateInput) {
+    if (!dateInput || dateInput.dataset.bookedIndicatorBound === "1") return;
+    dateInput.dataset.bookedIndicatorBound = "1";
+    const hint = document.createElement("div");
+    hint.className = "sf-booked-date-hint";
+    hint.style.cssText = "margin-top:5px;font-size:0.78rem;line-height:1.35;color:#6b5058;";
+    dateInput.insertAdjacentElement("afterend", hint);
+
+    let bookedMap = {};
+    const updateHint = () => {
+      const val = String(dateInput.value || "").trim();
+      const todayIso = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+      const upcomingBusy = Object.entries(bookedMap)
+        .filter(([d, c]) => d >= todayIso && Number(c) > 0)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .slice(0, 5);
+      if (val && bookedMap[val]) {
+        const cnt = Number(bookedMap[val]);
+        hint.innerHTML = `<span style="display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;background:#fff3cd;color:#856404;font-weight:700;">● ${cnt} booking${cnt === 1 ? "" : "s"} already scheduled on ${val}</span>`;
+        return;
+      }
+      if (val) {
+        hint.innerHTML = `<span style="display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;background:#e8f8f5;color:#1b6b5c;font-weight:700;">● ${val} is currently open</span>`;
+        return;
+      }
+      if (upcomingBusy.length) {
+        const pills = upcomingBusy
+          .map(([d, c]) => `<span style="display:inline-block;margin:2px 4px 0 0;padding:1px 7px;border-radius:999px;background:#fdf0f3;border:1px solid #f5d5de;color:#9a4560;font-weight:600;">${d} (${c})</span>`)
+          .join("");
+        hint.innerHTML = `<span style="font-weight:600;">Booked dates:</span> ${pills}`;
+      } else {
+        hint.textContent = "";
+      }
+    };
+
+    loadBookedDates().then(map => {
+      bookedMap = map || {};
+      updateHint();
+    });
+    dateInput.addEventListener("change", updateHint);
+    dateInput.addEventListener("input", updateHint);
+  };
+
+  window.angelizMaskSensitive = function (value, kind = "text") {
+    const s = String(value || "").trim();
+    if (!s) return "Not provided";
+    if (kind === "email" && s.includes("@")) {
+      const [local, domain] = s.split("@");
+      const vis = local.slice(0, Math.min(2, local.length));
+      return `${vis}${"*".repeat(Math.max(3, local.length - vis.length))}@${domain}`;
+    }
+    if (kind === "phone") {
+      const digits = s.replace(/\s+/g, "");
+      if (digits.length <= 4) return "*".repeat(digits.length);
+      return `${digits.slice(0, 2)}${"*".repeat(Math.max(4, digits.length - 4))}${digits.slice(-2)}`;
+    }
+    if (s.length <= 6) return "*".repeat(s.length);
+    return `${s.slice(0, 4)}${"*".repeat(Math.min(8, s.length - 6))}${s.slice(-2)}`;
   };
 })();

@@ -117,9 +117,6 @@
   }
 
   $('#newOrderBtn')?.addEventListener('click', openCakeModal);
-  document.addEventListener('ac:quickaction', event => {
-    if(event.detail && event.detail.action === 'custom-cake') openCakeModal();
-  });
 
   function setCakeModalHeader(title, subtitle) {
     $('#cakeModal .modal-title').textContent = title;
@@ -238,7 +235,7 @@
               name: p.name,
               category: p.subCategory || p.classification?.category || p.category?.name || (typeof p.category === 'string' ? p.category : '') || 'Birthday',
               price: p.basePrice != null ? `${sym}${Number(p.basePrice).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : 'To be confirmed',
-              image: p.imageUrl || (Array.isArray(p.imageUrls) && p.imageUrls[0]) || 'signature-cake.jpg',
+              image: p.imageUrl || (Array.isArray(p.imageUrls) && p.imageUrls[0]) || 'brand-logo.jpg',
               description: p.description || '',
               available: p.isActive !== false,
               details: p.details || {
@@ -377,7 +374,7 @@
       const rawImg = String(product.image || '').trim();
       const imageUrl = /^(data:|https?:|\/)/i.test(rawImg)
         ? rawImg
-        : new URL(`../assets/${rawImg || 'signature-cake.jpg'}`, window.location.href).href;
+        : new URL(`../assets/${rawImg || 'brand-logo.jpg'}`, window.location.href).href;
       await window.initializeProductDetailFragment(fragment, product, imageUrl, { favoritesEnabled:false });
     } catch (error) {
       console.error(error);
@@ -438,6 +435,7 @@
             deliveryDate: order.deliveryDate,
             deliveryTime: order.deliveryTime,
             fulfillment: order.fulfillment,
+            shippingFee: order.fulfillment === 'delivery' && Number(order.shippingFee) > 0 ? Number(order.shippingFee) : undefined,
             isPickup: order.fulfillment === 'pickup',
             deliveryAddress: order.deliveryAddress,
             paymentMethod: order.paymentMethod,
@@ -446,14 +444,7 @@
             recipientContact: order.recipientContact,
             recipientAddress: order.recipientAddress,
             giftMessage: order.giftMessage,
-            additionalInformation: order.additionalInformation,
-            dedicationName: order.dedicationName,
-            retouches: {
-              ...(order.cakeAge ? { cakeAge: order.cakeAge } : {}),
-              ...(order.dedicationName ? { dedicationName: order.dedicationName } : {}),
-              ...(order.cakeCharacter ? { cakeCharacter: order.cakeCharacter } : {}),
-              ...(order.itemSpecifications ? { itemSpecifications: order.itemSpecifications } : {})
-            }
+            additionalInformation: order.additionalInformation
           });
           await loadBranchOrdersAndBookings();
           toast(`Preset cake order ${saved.orderNumber || ''} saved.`);
@@ -560,6 +551,7 @@
             deliveryDate: order.dateNeeded,
             deliveryTime: order.timeNeeded,
             fulfillment: order.fulfillment,
+            shippingFee: order.fulfillment === 'delivery' && Number(order.shippingFee) > 0 ? Number(order.shippingFee) : undefined,
             isPickup: order.fulfillment === 'pickup',
             deliveryAddress: order.deliveryAddress,
             isForSomeoneElse: Boolean(order.recipientName),
@@ -585,108 +577,6 @@
       toast(error.message || 'Could not open the storefront customization wizard.', 'warn');
       showCakePathChooser();
     }
-  }
-
-  function addCakeOrderRow(type, order) {
-    const orderNumber = 'ORD-' + String(nextOrderNumber++).padStart(4, '0');
-    const customer = (order.customerName || 'Cake Customer').trim();
-    const product = order.product;
-    const selections = Array.isArray(order.selections)
-      ? order.selections.map(selection => {
-        const sizes = selection.sizes?.map((size, index) => {
-          const measurements = [
-            size.height && `height ${size.height} in`,
-            size.width && `width ${size.width} in`
-          ].filter(Boolean).join(', ');
-          return measurements ? `Tier ${size.tier || index + 1}: ${measurements}` : '';
-        }).filter(Boolean).join('; ');
-        const sizeNote = selection.letBakerDecideSizes ? 'Baker to decide sizes' : sizes;
-        return `${selection.label}: ${selection.value}${sizeNote ? ` (${sizeNote})` : ''}`;
-      }).join('; ')
-      : '';
-    const item = product?.name || order.title || type;
-    const retouches = [
-      order.cakeAge && `Age: ${order.cakeAge}`,
-      order.dedicationName && `Dedication: ${order.dedicationName}`,
-      order.cakeCharacter && `Character: ${order.cakeCharacter}`,
-      order.dedication
-    ].filter(Boolean).join('; ');
-    const specifications = [
-      order.itemSpecifications,
-      order.additionalInformation,
-      order.notes,
-      order.giftMessage && `Gift message: ${order.giftMessage}`,
-      order.referenceImages?.length ? `Reference images: ${order.referenceImages.map(image => typeof image === 'string' ? image : image.name).filter(Boolean).join(', ')}` : ''
-    ]
-      .filter(Boolean)
-      .join('; ');
-    const itemDetails = [item, selections, retouches].filter(Boolean).join(' · ');
-    const preferredDate = fmtDate(order.deliveryDate || order.dateNeeded || '');
-    const sharedRecordId = `branch-ORD-${String(nextOrderNumber).padStart(4, '0')}`;
-    const row = document.createElement('tr');
-    row.dataset.recordId = sharedRecordId;
-    row.dataset.type = 'Custom';
-    row.dataset.status = 'Pending';
-    row.dataset.item = itemDetails;
-    row.dataset.date = preferredDate || 'To be confirmed';
-    row.dataset.time = order.deliveryTime || order.timeNeeded || '';
-    row.dataset.payment = order.paymentMethod || 'Pending';
-    row.dataset.amount = order.orderTotal || product?.price || 'To be confirmed';
-    row.dataset.contact = order.customerPhone || order.contactNumber || '';
-    row.dataset.email = order.customerEmail || order.email || '';
-    row.dataset.fulfillment = order.fulfillment || 'To be confirmed';
-    row.dataset.address = order.deliveryAddress || order.recipientAddress || '';
-    row.dataset.recipient = [
-      order.recipientName,
-      order.recipientContact,
-      order.recipientAddress
-    ].filter(Boolean).join(' · ');
-    row.dataset.notes = specifications;
-    row.dataset.referenceImages = JSON.stringify(order.referenceImages || []);
-    row.dataset.search = `${orderNumber} ${customer} ${itemDetails} ${row.dataset.date} Custom Pending ${row.dataset.payment}`;
-
-    const activeBranchLabel = window.branchAdminApi?.state?.branchName || 'Assigned Branch';
-    [orderNumber, customer, activeBranchLabel, 'Custom', row.dataset.amount, row.dataset.payment].forEach((value, index) => {
-      const cell = document.createElement('td');
-      cell.textContent = value;
-      if (index === 0) cell.className = 'order-id-cell';
-      row.append(cell);
-    });
-    const statusCell = document.createElement('td');
-    const statusBadge = document.createElement('span');
-    statusBadge.className = 'status-badge badge-amber';
-    statusBadge.textContent = 'Pending';
-    statusCell.append(statusBadge);
-    row.append(statusCell);
-    const actionCell = document.createElement('td');
-    const viewButton = document.createElement('button');
-    viewButton.className = 'order-view-button';
-    viewButton.type = 'button';
-    viewButton.dataset.viewOrder = '';
-    viewButton.setAttribute('aria-label', `View order ${orderNumber}`);
-    viewButton.textContent = 'View';
-    actionCell.append(viewButton);
-    row.append(actionCell);
-    if (window.branchAdminApi?.createOrderInquiry) {
-      window.branchAdminApi.createOrderInquiry({
-        id: `inq-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        customerName: customer,
-        email: order.customerEmail || order.email || 'branch-walkin@angelizcakes.site',
-        phone: order.customerPhone || order.contactNumber || undefined,
-        type: 'walk-in-cake',
-        summary: `Walk-in Cake Order (${orderNumber}): ${item}`,
-        notes: [itemDetails, specifications, `Preferred: ${preferredDate || 'TBD'} ${order.deliveryTime || ''}`].filter(Boolean).join(' | '),
-        status: 'new'
-      }).catch(err => {
-        console.error('Could not persist cake order inquiry to database:', err);
-        toast(err.message || 'Could not save cake order.', 'warn');
-      });
-    }
-    $('#ordTable tbody').prepend(row);
-    const cakeKpiEl = $('#kpiCakeOrders');
-    if (cakeKpiEl) cakeKpiEl.textContent = String(Number(cakeKpiEl.textContent || 0) + 1);
-    applyFilters();
-    return orderNumber;
   }
 
   /* ============================================================
@@ -777,7 +667,7 @@
               dbId: p.id,
               name: p.name,
               price: p.basePrice != null ? `${sym}${Number(p.basePrice).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '',
-              image: p.imageUrl || 'signature-cake.jpg'
+              image: p.imageUrl || 'brand-logo.jpg'
             }));
           }
           const items = Array.isArray(catPayload.cateringPackages) ? catPayload.cateringPackages : [];
@@ -795,7 +685,7 @@
               category: item.category,
               title: item.title,
               description: item.description,
-              image: item.imageUrl || 'catering.jpg',
+              image: item.imageUrl || 'brand-logo.jpg',
               pax: item.pax || opts[0]?.label || '',
               defaultPriceOptionLabel: opts[0]?.label || item.pax || 'Standard',
               price: rawPrice != null ? `${sym}${Number(rawPrice).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : 'To be confirmed',
@@ -925,176 +815,6 @@
     };
   }
 
-  function _legacyUnusedPackageRow(placement) {
-    const orderNumber = 'ORD-' + String(nextOrderNumber++).padStart(4, '0');
-    const id = `branch-${orderNumber}`;
-    const order = placement.order;
-    const isBooking = Boolean(placement.bookingOnly || placement.packageOffering.bookingOnly);
-    const packageOffering = placement.packageOffering;
-    const activeBranchLabel = window.branchAdminApi?.state?.branchName || 'Assigned Branch';
-    const itemNames = placement.items.map(item => {
-      const product = window.angelizStorefrontProducts.find(candidate => candidate.id === item.productId);
-      return product ? product.name : 'Package item';
-    });
-    const packageInclusions = placement.inclusions?.length
-      ? placement.inclusions
-      : packageOffering.inclusions;
-    const includedItems = Array.isArray(packageInclusions)
-      ? packageInclusions.map(item => String(item.name || item).trim()).filter(Boolean)
-      : [];
-    const packageDetails = itemNames.length ? itemNames : includedItems;
-    const itemSummary = [packageOffering.title, ...packageDetails].filter(Boolean).join(' · ');
-    const preferredDate = fmtDate(order.deliveryDate || '');
-    const customer = (order.customerName || 'Package Customer').trim();
-    const notes = [
-      order.additionalInformation,
-      order.giftMessage && `Gift message: ${order.giftMessage}`
-    ].filter(Boolean).join('; ');
-    const record = {
-      id,
-      orderNumber,
-      referenceNumber: `${id}-${placement.placedAt.getTime()}`, 
-      recordType: isBooking ? 'booking' : 'order',
-      recordSource: 'branch-admin',
-      bookingOnly: isBooking,
-      branchName: 'Yashano Mall Branch',
-      customerName: customer,
-      customerEmail: order.customerEmail || '',
-      customerPhone: order.customerPhone || '',
-      type: 'Package',
-      title: packageOffering.title,
-      packageId: packageOffering.id,
-      packageOffering: { ...packageOffering },
-      items: placement.items,
-      inclusions: placement.inclusions,
-      unselectedInclusions: placement.unselectedInclusions,
-      pax: placement.pax || packageOffering.pax || '',
-      fulfillment: order.fulfillment || '',
-      deliveryAddress: order.deliveryAddress || order.recipientAddress || '',
-      recipientName: order.recipientName || '',
-      recipientContact: order.recipientContact || '',
-      recipientAddress: order.recipientAddress || '',
-      deliveryDate: order.deliveryDate || '',
-      deliveryTime: order.deliveryTime || '',
-      requestedFor: [order.deliveryDate, order.deliveryTime].filter(Boolean).join(' '),
-      paymentStatus: placement.paymentStatus || order.paymentStatus || (isBooking ? 'unpaid-booking' : 'pending-preview'),
-      paymentMethod: order.paymentMethod || '',
-      total: placement.total || packageOffering.price || 'Price to be confirmed',
-      confirmedPrice: order.confirmedPrice || '',
-      priceStatus: placement.priceStatus || '',
-      productionStatus: isBooking ? 'Preparing' : 'Pending',
-      bookingStatus: isBooking ? 'Preparing' : undefined,
-      additionalInformation: order.additionalInformation || '',
-      giftMessage: order.giftMessage || '',
-      notes,
-      createdAt: placement.placedAt.toISOString()
-    };
-    const row = document.createElement('tr');
-    row.dataset.type = 'Package';
-    row.dataset.status = isBooking ? 'Booking Requested' : 'Pending';
-    row.dataset.booking = String(isBooking);
-    row.dataset.recordId = id;
-    row.dataset.customer = customer;
-    row.dataset.item = itemSummary;
-    row.dataset.date = preferredDate || 'To be confirmed';
-    row.dataset.time = order.deliveryTime || '';
-    row.dataset.payment = order.paymentMethod || 'Pending';
-    row.dataset.amount = packageOffering.price || 'To be confirmed';
-    row.dataset.contact = order.customerPhone || '';
-    row.dataset.email = order.customerEmail || '';
-    row.dataset.fulfillment = order.fulfillment || 'To be confirmed';
-    row.dataset.address = order.deliveryAddress || order.recipientAddress || '';
-    row.dataset.recipient = [
-      order.recipientName,
-      order.recipientContact,
-      order.recipientAddress
-    ].filter(Boolean).join(' · ');
-    row.dataset.notes = notes;
-    row.dataset.branch = 'Yashano Mall Branch';
-    row.dataset.referenceNumber = `${id}-${placement.placedAt.getTime()}`;
-    row.dataset.packageId = packageOffering.id;
-    row.dataset.pax = placement.pax || packageOffering.pax || '';
-    row.dataset.bookingStatus = isBooking ? 'Booking Requested' : '';
-    row.dataset.paymentStatus = placement.paymentStatus || order.paymentStatus || (isBooking ? 'unpaid-booking' : 'pending-preview');
-    row.dataset.search = `${orderNumber} ${customer} ${itemSummary} ${row.dataset.date} ${row.dataset.time} Package Pending ${row.dataset.payment}`;
-
-    const values = [orderNumber, customer, 'Yashano Mall Branch', 'Package', row.dataset.amount, row.dataset.payment];
-    values.forEach((value, index) => {
-      const cell = document.createElement('td');
-      cell.textContent = value;
-      if (index === 0) cell.className = 'order-id-cell';
-      row.append(cell);
-    });
-    const statusCell = document.createElement('td');
-    const statusBadge = document.createElement('span');
-    statusBadge.className = 'status-badge badge-amber';
-    statusBadge.textContent = 'Pending';
-    statusCell.append(statusBadge);
-    row.append(statusCell);
-    const actionCell = document.createElement('td');
-    const viewButton = document.createElement('button');
-    viewButton.className = 'order-view-button';
-    viewButton.type = 'button';
-    viewButton.dataset.viewOrder = '';
-    viewButton.setAttribute('aria-label', `View order ${orderNumber}`);
-    viewButton.textContent = 'View';
-    actionCell.append(viewButton);
-    row.append(actionCell);
-    if (isBooking) {
-      const bookingRow = document.createElement('tr');
-      bookingRow.dataset.type = row.dataset.type;
-      bookingRow.dataset.status = row.dataset.bookingStatus;
-      bookingRow.dataset.item = row.dataset.item;
-      bookingRow.dataset.date = row.dataset.date;
-      bookingRow.dataset.time = row.dataset.time;
-      bookingRow.dataset.payment = row.dataset.payment;
-      bookingRow.dataset.amount = row.dataset.amount;
-      bookingRow.dataset.contact = row.dataset.contact;
-      bookingRow.dataset.email = row.dataset.email;
-      bookingRow.dataset.fulfillment = row.dataset.fulfillment;
-      bookingRow.dataset.address = row.dataset.address;
-      bookingRow.dataset.recipient = row.dataset.recipient;
-      bookingRow.dataset.notes = row.dataset.notes;
-      bookingRow.dataset.search = row.dataset.search;
-      bookingRow.dataset.booking = 'true';
-      bookingRow.dataset.recordId = id;
-      [orderNumber, customer, 'Yashano Mall Branch', packageOffering.title, [row.dataset.date, row.dataset.time].filter(Boolean).join(' '), row.dataset.amount, row.dataset.payment].forEach(value => {
-        const cell = document.createElement('td');
-        cell.textContent = value || '—';
-        bookingRow.append(cell);
-      });
-      const bookingStatusCell = document.createElement('td');
-      const bookingStatusBadge = document.createElement('span');
-      bookingStatusBadge.className = 'status-badge badge-amber';
-      bookingStatusBadge.textContent = 'Booking Requested';
-      bookingStatusCell.append(bookingStatusBadge);
-      bookingRow.append(bookingStatusCell);
-      const bookingAction = document.createElement('td');
-      const bookingView = document.createElement('button');
-      bookingView.className = 'order-view-button';
-      bookingView.type = 'button';
-      bookingView.dataset.viewOrder = '';
-      bookingView.textContent = 'View';
-      bookingAction.append(bookingView);
-      bookingRow.append(bookingAction);
-      bookingRows.prepend(bookingRow);
-      const pendingPkgEl = $('#kpiPendingPackageOrders');
-      const totalPkgEl = $('#kpiPackageOrders');
-      if (pendingPkgEl) pendingPkgEl.textContent = String(Number(pendingPkgEl.textContent || 0) + 1);
-      if (totalPkgEl) totalPkgEl.textContent = String(Number(totalPkgEl.textContent || 0) + 1);
-    } else {
-      $('#ordTable tbody').prepend(row);
-      const cakeKpiEl = $('#kpiCakeOrders');
-      if (cakeKpiEl) cakeKpiEl.textContent = String(Number(cakeKpiEl.textContent || 0) + 1);
-    }
-    applyFilters();
-    toast(`${id} created as ${orderNumber}.`);
-    return {
-      orderNumber,
-      referenceNumber: `${id}-${placement.placedAt.getTime()}`
-    };
-  }
-
   $('#newPackageOrderBtn')?.addEventListener('click', openPackageModal);
   $('#closePackageOrderBtn')?.addEventListener('click', () => hideOverlay('#packageOrderModal'));
   $('#packageSelectionGrid')?.addEventListener('click', event => {
@@ -1119,33 +839,18 @@
   const s = $('#ordStatus');
   const t = $('#ordType');
 
-  function addOrderViewAction(row){
-    if(row.querySelector('[data-view-order]')) return;
-    const cell = document.createElement('td');
-    const button = document.createElement('button');
-    button.className = 'order-view-button';
-    button.type = 'button';
-    button.textContent = 'View';
-    button.setAttribute('aria-label', `View order ${row.cells[0].textContent.trim()}`);
-    button.dataset.viewOrder = '';
-    cell.append(button);
-    row.append(cell);
-  }
-
   const PRODUCTION_STATUSES = [
+    'Pending',
+    'Confirmed',
     'Preparing',
-    'Baking',
-    'Decorating',
     'Ready',
     'Completed',
     'Cancelled'
   ];
   const BOOKING_STATUSES = [
-    'Booking Requested',
+    'Pending',
     'Confirmed',
     'Preparing',
-    'Baking',
-    'Decorating',
     'Ready',
     'Completed',
     'Cancelled'
@@ -1236,34 +941,74 @@
     if (branchBookingStatusUpdater) branchBookingStatusUpdater.hidden = true;
     if (branchOrderStatusSelect) {
       const matched = PRODUCTION_STATUSES.find(
-        s => s.toLowerCase() === String(order.productionStatus || order.status || 'Preparing').toLowerCase()
-      ) || 'Preparing';
+        s => s.toLowerCase() === String(order.productionStatus || order.status || 'Pending').toLowerCase()
+      ) || 'Pending';
       branchOrderStatusSelect.value = matched;
     }
+    const oFulf = $('#branchOrderFulfillment');
+    const oEta = $('#branchOrderEta');
+    if (oFulf) oFulf.value = order.isPickup ? 'pickup' : 'delivery';
+    if (oEta) oEta.value = (order.retouches && typeof order.retouches === 'object' ? order.retouches.estimatedArrivalTime : '') || '';
     if (branchOrderStatusFeedback) branchOrderStatusFeedback.textContent = '';
+
+    const formatInclusionList = raw => {
+      if (!raw) return [];
+      if (Array.isArray(raw)) {
+        return raw.map(entry => {
+          if (typeof entry === 'string') return entry.trim();
+          if (entry && typeof entry === 'object') {
+            const label = String(entry.name || entry.title || entry.label || entry.item || '').trim();
+            const qty = Number(entry.quantity ?? entry.qty ?? 0);
+            if (!label) return '';
+            return qty > 1 ? `${label} (×${qty})` : label;
+          }
+          return '';
+        }).filter(Boolean);
+      }
+      if (typeof raw === 'object') {
+        if (Array.isArray(raw.inclusions)) return formatInclusionList(raw.inclusions);
+        if (Array.isArray(raw.items)) return formatInclusionList(raw.items);
+        if (Array.isArray(raw.selectedItems)) return formatInclusionList(raw.selectedItems);
+      }
+      return [];
+    };
+
+    const combineUniqueNotes = (...values) => {
+      const seen = new Set();
+      return values.map(v => String(v || '').trim()).filter(t => {
+        if (!t) return false;
+        const k = t.toLowerCase();
+        if (seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      }).join(' | ');
+    };
 
     orderDetailsSections.replaceChildren();
     orderDetailsSections.append(createOrderDetailCard('Order Summary', [
       { label: 'Order #', value: orderNum },
-      { label: 'Reference #', value: order.referenceNumber || 'Not provided' },
+      ...(order.referenceNumber && order.referenceNumber !== orderNum ? [{ label: 'Reference #', value: order.referenceNumber }] : []),
       { label: 'Branch', value: order.branch?.name || `Branch #${order.branchId}` },
-      { label: 'Channel', value: order.channel || 'web' },
       { label: 'Order Type', value: orderTypeLabel },
-      { label: 'Production Status', value: order.productionStatus || order.status || 'Preparing' },
-      { label: 'Payment Method', value: order.paymentMethod || 'Not provided' },
-      { label: 'Payment Status', value: order.paymentStatus || 'pending' }
-    ]));
-
-    orderDetailsSections.append(createOrderDetailCard('Customer Information', [
-      { label: 'Full Name', value: customerName },
-      { label: 'Email', value: order.customer?.email || 'Not provided' },
-      { label: 'Phone', value: order.customer?.phone || 'Not provided' }
+      { label: 'Status', value: order.productionStatus || order.status || 'Preparing' },
+      { label: 'Payment Status', value: order.paymentStatus || 'pending' },
+      ...(order.paymentMethod ? [{ label: 'Payment Method', value: order.paymentMethod }] : []),
+      { label: 'Ordered On', value: formatDateValue(order.createdAt) }
     ]));
 
     const items = Array.isArray(order.items) ? order.items : [];
+    const customItem = items.find(i => i.customCakeRequest)?.customCakeRequest || null;
+
+    orderDetailsSections.append(createOrderDetailCard('Customer Information', [
+      { label: 'Full Name', value: customItem?.contactName || customerName },
+      { label: 'Email', value: customItem?.contactEmail || order.customer?.email || 'Not provided' },
+      { label: 'Phone', value: customItem?.contactPhone || order.customer?.phone || 'Not provided' }
+    ]));
     if (items.length) {
       const itemFields = items.map((item, idx) => {
-        const name = item.product?.name || (item.customCakeRequest ? `Custom Cake (${item.customCakeRequest.occasion})` : `Item #${idx + 1}`);
+        const baseName = item.product?.name || (item.customCakeRequest ? `Custom Cake (${item.customCakeRequest.occasion})` : `Item #${idx + 1}`);
+        const qty = Number(item.quantity || 1);
+        const name = qty > 1 ? `${baseName} (×${qty})` : baseName;
         const customText = typeof item.customizations === 'string' && !item.customizations.trim().startsWith('{')
           ? ` · ${item.customizations}`
           : '';
@@ -1274,27 +1019,48 @@
       });
       orderDetailsSections.append(createOrderDetailCard('Order Items', itemFields));
 
-      const customItem = items.find(i => i.customCakeRequest)?.customCakeRequest;
       if (customItem) {
-        const stepNotesText = customItem.stepNotes && typeof customItem.stepNotes === 'object'
-          ? Object.entries(customItem.stepNotes).map(([k, v]) => `${k}: ${v}`).join(' | ')
+        const rawStepNotes = (customItem.stepNotes && typeof customItem.stepNotes === 'object') ? customItem.stepNotes : {};
+        const cakeShapeValue = String(rawStepNotes['Cake Shape'] || '').trim();
+        const stepNotesText = Object.entries(rawStepNotes)
+          .filter(([k, v]) => k !== 'Cake Shape' && String(v || '').trim())
+          .map(([k, v]) => `${k}: ${v}`)
+          .join(' | ');
+        const addOnsText = Array.isArray(customItem.addOns)
+          ? customItem.addOns.filter(Boolean).join(', ')
+          : String(customItem.addOns || '').trim();
+        const tierDimsText = Array.isArray(customItem.tierDimensions) && customItem.tierDimensions.length
+          ? customItem.tierDimensions.map((td, i) => {
+              const tNum = td?.tier || (i + 1);
+              const tPrefix = `Tier ${tNum}${tNum === 1 ? ' (Bottom)' : ''}`;
+              if (td?.label) return `${tPrefix}: ${td.label}`;
+              const parts = [
+                td?.length ? `L ${td.length}"` : '',
+                td?.width ? `W ${td.width}"` : '',
+                td?.height ? `H ${td.height}"` : ''
+              ].filter(Boolean);
+              return parts.length ? `${tPrefix}: ${parts.join(' × ')}` : '';
+            }).filter(Boolean).join(' | ')
           : '';
+        const sizeVal = customItem.size || 'Standard';
+        const showLayers = Boolean(customItem.layers && customItem.layers !== sizeVal);
+        const showTiers = Boolean(customItem.tiers && customItem.tiers !== sizeVal);
         orderDetailsSections.append(createOrderDetailCard('Custom Cake Details', [
-          { label: 'Occasion', value: customItem.occasion },
-          { label: 'Theme & Color', value: customItem.theme },
+          { label: 'Occasion', value: customItem.occasion || 'Not provided' },
+          { label: 'Theme & Color', value: customItem.theme || 'Not provided' },
           { label: 'Structure', value: customItem.structureType || 'Tier' },
-          ...(customItem.layers ? [{ label: 'Layers', value: customItem.layers }] : []),
-          ...(customItem.tiers ? [{ label: 'Tiers', value: customItem.tiers }] : []),
-          { label: 'Size / Dimensions', value: customItem.size },
-          { label: 'Flavor', value: customItem.flavor },
+          ...(cakeShapeValue ? [{ label: 'Cake Shape', value: cakeShapeValue }] : []),
+          ...(showLayers ? [{ label: 'Layers', value: customItem.layers }] : []),
+          ...(showTiers ? [{ label: 'Tiers', value: customItem.tiers }] : []),
+          { label: 'Size / Dimensions', value: sizeVal },
+          ...(tierDimsText ? [{ label: 'Tier Breakdown', value: tierDimsText }] : []),
+          { label: 'Flavor', value: customItem.flavor || 'Standard' },
           { label: 'Base Frosting', value: customItem.baseFrosting || customItem.frosting || 'Standard' },
           { label: 'Outer Finish', value: customItem.outerFinish || 'Standard' },
-          { label: 'Add-ons', value: customItem.addOns || 'None' },
-          { label: 'Total Base Pricing', value: fmtMoney(customItem.selectionBasePrice) },
-          { label: 'Fulfillment Fee', value: fmtMoney(customItem.fulfillmentFee) },
+          { label: 'Add-ons', value: addOnsText || 'None' },
           { label: 'Dedication', value: customItem.dedication || 'None' },
-          ...(stepNotesText ? [{ label: 'Step Notes', value: stepNotesText }] : []),
-          { label: 'Notes', value: customItem.notes || 'None' }
+          ...(stepNotesText ? [{ label: 'Additional Step Notes', value: stepNotesText }] : []),
+          ...(customItem.notes ? [{ label: 'Baker Notes', value: customItem.notes }] : [])
         ]));
 
         const refImgs = Array.isArray(customItem.referenceImages) ? customItem.referenceImages : [];
@@ -1330,26 +1096,32 @@
       if (retouchEntries.length) orderDetailsSections.append(createOrderDetailCard('Cake Retouches', retouchEntries));
     }
 
-    orderDetailsSections.append(createOrderDetailCard('Recipient & Fulfillment', [
-      { label: 'Ordering for someone else?', value: order.isForSomeoneElse ? 'Yes' : 'No' },
-      { label: 'Recipient Name', value: order.recipientName || 'Not provided' },
-      { label: 'Recipient Phone', value: order.recipientPhone || 'Not provided' },
-      { label: 'Recipient Address', value: order.recipientAddress || 'Not provided' },
-      { label: 'Gift Message', value: order.giftMessage || 'Not provided' },
-      { label: 'Fulfillment', value: order.isPickup ? 'Pickup' : 'Delivery' },
-      { label: 'Delivery Address', value: [order.deliveryAddress, order.deliveryCity, order.deliveryPostalCode].filter(Boolean).join(', ') || 'Not provided' },
+    const deliveryFullAddress = [order.deliveryAddress, order.deliveryCity, order.deliveryPostalCode].filter(Boolean).join(', ');
+    const hasGiftRecipient = Boolean(order.isForSomeoneElse || order.recipientName || order.recipientPhone || order.recipientAddress || order.giftMessage);
+    orderDetailsSections.append(createOrderDetailCard('Schedule & Fulfillment', [
       { label: 'Requested Date', value: formatDateValue(order.deliveryDate) },
-      { label: 'Requested Time', value: order.deliveryTime || 'Not provided' }
+      { label: 'Requested Time', value: order.deliveryTime || 'Not provided' },
+      { label: 'Fulfillment', value: order.isPickup ? 'Pickup' : 'Delivery' },
+      ...(!order.isPickup ? [{ label: 'Delivery Address', value: deliveryFullAddress || 'Not provided' }] : []),
+      ...(hasGiftRecipient ? [
+        { label: 'Recipient Name', value: order.recipientName || 'Not provided' },
+        ...(order.recipientPhone ? [{ label: 'Recipient Phone', value: order.recipientPhone }] : []),
+        ...(order.recipientAddress ? [{ label: 'Recipient Address', value: order.recipientAddress }] : []),
+        ...(order.giftMessage ? [{ label: 'Gift Message', value: order.giftMessage }] : [])
+      ] : [{ label: 'Recipient', value: 'Self' }])
     ]));
 
+    const orderNotes = combineUniqueNotes(order.specialInstructions, order.additionalInformation);
+    const fulfillmentFeeNum = Number(customItem?.fulfillmentFee || 0);
+    const basePriceNum = Number(customItem?.selectionBasePrice ?? customItem?.sizePrice ?? 0);
     orderDetailsSections.append(createOrderDetailCard('Pricing & Notes', [
+      ...(customItem ? [{ label: 'Base Price', value: basePriceNum > 0 ? fmtMoney(basePriceNum) : '---- (Owner to quote)' }] : []),
       { label: 'Subtotal', value: fmtMoney(order.subtotal) },
-      { label: 'Discount', value: fmtMoney(order.discountAmount) },
-      { label: 'Tax', value: fmtMoney(order.taxAmount) },
+      ...(Number(order.discountAmount || 0) > 0 ? [{ label: 'Discount', value: `-${fmtMoney(order.discountAmount)}` }] : []),
+      ...(fulfillmentFeeNum > 0 ? [{ label: 'Delivery Fee', value: fmtMoney(fulfillmentFeeNum) }] : []),
+      ...(Number(order.taxAmount || 0) > 0 ? [{ label: 'Tax', value: fmtMoney(order.taxAmount) }] : []),
       { label: 'Total Amount', value: fmtMoney(order.totalAmount) },
-      { label: 'Special Instructions', value: order.specialInstructions || 'None' },
-      { label: 'Additional Information', value: order.additionalInformation || 'None' },
-      { label: 'Created', value: formatDateValue(order.createdAt) }
+      { label: 'Notes', value: orderNotes || 'None' }
     ]));
   }
 
@@ -1369,41 +1141,118 @@
     if (branchBookingStatusSelect) {
       branchBookingStatusSelect.value = BOOKING_STATUSES.includes(booking.bookingStatus)
         ? booking.bookingStatus
-        : 'Booking Requested';
+        : 'Pending';
     }
+    const bFulf = $('#branchBookingFulfillment');
+    const bEta = $('#branchBookingEta');
+    if (bFulf) bFulf.value = String(booking.fulfillmentMethod || '').toLowerCase() === 'pickup' ? 'pickup' : 'delivery';
+    if (bEta) bEta.value = (booking.menu && typeof booking.menu === 'object' ? booking.menu.estimatedArrivalTime : '') || '';
     if (branchBookingStatusFeedback) branchBookingStatusFeedback.textContent = '';
 
+    const formatInclusionList = raw => {
+      if (!raw) return [];
+      if (Array.isArray(raw)) {
+        return raw.map(entry => {
+          if (typeof entry === 'string') return entry.trim();
+          if (entry && typeof entry === 'object') {
+            const label = String(entry.name || entry.title || entry.label || entry.item || '').trim();
+            const qty = Number(entry.quantity ?? entry.qty ?? 0);
+            if (!label) return '';
+            return qty > 1 ? `${label} (×${qty})` : label;
+          }
+          return '';
+        }).filter(Boolean);
+      }
+      if (typeof raw === 'object') {
+        if (Array.isArray(raw.inclusions)) return formatInclusionList(raw.inclusions);
+        if (Array.isArray(raw.items)) return formatInclusionList(raw.items);
+        if (Array.isArray(raw.selectedItems)) return formatInclusionList(raw.selectedItems);
+      }
+      return [];
+    };
+
+    const combineNotes = (...values) => {
+      const seen = new Set();
+      return values.map(v => String(v || '').trim()).filter(t => {
+        if (!t) return false;
+        const k = t.toLowerCase();
+        if (seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      }).join(' | ');
+    };
+
+    const isBookingPickup = String(booking.fulfillmentMethod || '').trim().toLowerCase() === 'pickup';
+    const paxText = booking.guestCount != null
+      ? `${booking.guestCount} pax`
+      : (booking.menu?.priceOption?.label || '');
+    const fulfillmentLabel = isBookingPickup
+      ? 'Pickup'
+      : (booking.fulfillmentMethod ? String(booking.fulfillmentMethod).replace(/^\w/, c => c.toUpperCase()) : 'Delivery');
+
     orderDetailsSections.replaceChildren();
-    orderDetailsSections.append(createOrderDetailCard('Complete Booking Details', [
+    orderDetailsSections.append(createOrderDetailCard('Booking Summary', [
       { label: 'Booking #', value: bookingNum },
-      { label: 'Reference #', value: booking.referenceNumber || 'Not provided' },
+      ...(booking.referenceNumber && booking.referenceNumber !== bookingNum ? [{ label: 'Reference #', value: booking.referenceNumber }] : []),
       { label: 'Branch', value: booking.branch?.name || (booking.branchId ? `Branch #${booking.branchId}` : 'Unassigned') },
-      { label: 'Customer', value: booking.clientName || booking.customer?.name || 'Not provided' },
-      { label: 'Email', value: booking.email || booking.customer?.email || 'Not provided' },
-      { label: 'Phone', value: booking.phone || booking.customer?.phone || 'Not provided' },
-      { label: 'Package / Event', value: pkgTitle },
-      { label: 'Package ID', value: booking.packageId || booking.menu?.packageId || 'Not provided' },
-      { label: 'Event Type', value: booking.eventType || 'Not provided' },
-      { label: 'Venue', value: booking.venue || 'Not provided' },
-      { label: 'Pax', value: booking.guestCount != null ? String(booking.guestCount) : (booking.menu?.priceOption?.label || 'Not provided') },
-      { label: 'Requested Date', value: formatDateValue(booking.eventDate) },
-      { label: 'Requested Time', value: booking.eventTime || 'Not provided' },
-      { label: 'Fulfillment', value: booking.fulfillmentMethod || 'Not provided' },
-      { label: 'Delivery Address', value: booking.deliveryAddress || 'Not provided' },
-      { label: 'Booking Status', value: booking.bookingStatus || booking.status || 'Booking Requested' },
+      { label: 'Package', value: pkgTitle },
+      ...(paxText ? [{ label: 'Pax', value: paxText }] : []),
+      { label: 'Status', value: booking.bookingStatus || booking.status || 'Booking Requested' },
       { label: 'Payment Status', value: booking.paymentStatus || 'unpaid' },
-      { label: 'Payment Method', value: booking.paymentMethod || 'Not provided' },
-      { label: 'Price Status', value: booking.priceStatus || 'Not provided' },
-      { label: 'Confirmed Price', value: booking.confirmedPrice != null ? fmtMoney(booking.confirmedPrice) : 'To be confirmed' },
-      { label: 'Total', value: fmtMoney(booking.total) },
-      { label: 'Deposit', value: fmtMoney(booking.deposit) },
-      { label: 'Recipient', value: [booking.recipientName, booking.recipientContact, booking.recipientAddress].filter(Boolean).join(' · ') || 'Self' },
-      { label: 'Gift Message', value: booking.giftMessage || 'Not provided' },
-      { label: 'Additional Information', value: booking.additionalInformation || 'Not provided' },
-      { label: 'Notes', value: booking.notes || 'Not provided' },
-      { label: 'Included Items', value: booking.inclusions ? JSON.stringify(booking.inclusions) : (booking.menu ? JSON.stringify(booking.menu) : 'Not provided') },
-      { label: 'Unselected Items', value: booking.unselectedInclusions ? JSON.stringify(booking.unselectedInclusions) : 'None' },
-      { label: 'Created', value: formatDateValue(booking.createdAt) }
+      ...(booking.paymentMethod ? [{ label: 'Payment Method', value: booking.paymentMethod }] : []),
+      { label: 'Booked On', value: formatDateValue(booking.createdAt) }
+    ]));
+
+    orderDetailsSections.append(createOrderDetailCard('Customer Information', [
+      { label: 'Full Name', value: booking.clientName || booking.customer?.name || 'Not provided' },
+      { label: 'Email', value: booking.email || booking.customer?.email || 'Not provided' },
+      { label: 'Phone', value: booking.phone || booking.customer?.phone || 'Not provided' }
+    ]));
+
+    const includedList = formatInclusionList(booking.inclusions?.length ? booking.inclusions : booking.menu);
+    const unselectedList = formatInclusionList(booking.unselectedInclusions);
+    const packageItemCard = createOrderDetailCard('Package Inclusions', [
+      { label: 'Included Items', value: includedList.length ? `${includedList.length} item${includedList.length === 1 ? '' : 's'}` : 'Standard package inclusions' },
+      ...(unselectedList.length ? [{ label: 'Removed / Unselected', value: unselectedList.join(', ') }] : [])
+    ]);
+    if (includedList.length) {
+      const ul = document.createElement('ul');
+      ul.className = 'storefront-order-inclusions';
+      includedList.forEach(itemText => {
+        const li = document.createElement('li');
+        li.textContent = itemText;
+        ul.append(li);
+      });
+      packageItemCard.append(ul);
+    }
+    orderDetailsSections.append(packageItemCard);
+
+    const addressText = String(booking.deliveryAddress || '').trim();
+    const venueText = String(booking.venue || '').trim();
+    const showVenue = venueText && venueText.toLowerCase() !== addressText.toLowerCase() && venueText.toLowerCase() !== 'branch pickup' && venueText.toLowerCase() !== 'to be confirmed';
+    const hasBookingRecipient = Boolean(booking.isForSomeoneElse || booking.recipientName || booking.recipientContact || booking.recipientAddress || booking.giftMessage);
+
+    orderDetailsSections.append(createOrderDetailCard('Schedule & Fulfillment', [
+      { label: 'Event Date', value: formatDateValue(booking.eventDate) },
+      { label: 'Event Time', value: booking.eventTime || 'Not provided' },
+      { label: 'Fulfillment', value: fulfillmentLabel },
+      ...(!isBookingPickup ? [{ label: 'Delivery Address', value: addressText || venueText || 'Not provided' }] : []),
+      ...(showVenue ? [{ label: 'Venue', value: venueText }] : []),
+      ...(hasBookingRecipient ? [
+        { label: 'Recipient Name', value: booking.recipientName || 'Not provided' },
+        ...(booking.recipientContact ? [{ label: 'Recipient Contact', value: booking.recipientContact }] : []),
+        ...(booking.recipientAddress ? [{ label: 'Recipient Address', value: booking.recipientAddress }] : []),
+        ...(booking.giftMessage ? [{ label: 'Gift Message', value: booking.giftMessage }] : [])
+      ] : [{ label: 'Recipient', value: 'Self' }])
+    ]));
+
+    const bookingNotes = combineNotes(booking.notes, booking.additionalInformation);
+    orderDetailsSections.append(createOrderDetailCard('Pricing & Notes', [
+      ...(booking.confirmedPrice != null
+        ? [{ label: 'Confirmed Price', value: fmtMoney(booking.confirmedPrice) }]
+        : [{ label: 'Estimated Total', value: booking.total != null && Number(booking.total) > 0 ? fmtMoney(booking.total) : 'To be confirmed' }]),
+      ...(Number(booking.deposit || 0) > 0 ? [{ label: 'Deposit', value: fmtMoney(booking.deposit) }] : []),
+      { label: 'Notes', value: bookingNotes || 'None' }
     ]));
   }
 
@@ -1425,11 +1274,10 @@
       renderBranchOrderDetails(order);
     }
     showOverlay('#orderDetailsModal');
-    $('#closeOrderDetailsBtn')?.focus();
+    $('#orderDetailsModal [data-close]')?.focus();
   };
   $('#ordTable tbody')?.addEventListener('click', openOrderDetails);
   bookingRows?.addEventListener('click', openOrderDetails);
-  $('#closeOrderDetailsBtn')?.addEventListener('click', () => hideOverlay('#orderDetailsModal'));
 
   if (updateBranchOrderStatusBtn) {
     updateBranchOrderStatusBtn.addEventListener('click', async () => {
@@ -1439,6 +1287,25 @@
       updateBranchOrderStatusBtn.disabled = true;
       try {
         const csrfToken = await fetchBranchCsrfToken();
+        const fulfVal = $('#branchOrderFulfillment')?.value || (activeBackendOrder.isPickup ? 'pickup' : 'delivery');
+        const isPickup = fulfVal === 'pickup';
+        const etaVal = String($('#branchOrderEta')?.value || '').trim();
+        let shippingFee = 0;
+        if (!isPickup) {
+          const addr = [activeBackendOrder.deliveryAddress, activeBackendOrder.deliveryCity, activeBackendOrder.deliveryPostalCode].filter(Boolean).join(', ')
+            || [activeBackendOrder.customer?.address, activeBackendOrder.customer?.city, activeBackendOrder.customer?.postalCode].filter(Boolean).join(', ');
+          if (addr) {
+            try {
+              const qr = await fetch('/api/v1/public/shipping/quote', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ address: addr })
+              });
+              const qd = qr.ok ? await qr.json() : null;
+              if (qd?.inRange && Number(qd.shippingFee) > 0) shippingFee = Number(qd.shippingFee);
+            } catch (_e) {}
+          }
+        }
         const res = await fetch(`/api/v1/admin/orders/${encodeURIComponent(activeBackendOrder.id)}/status`, {
           method: 'PATCH',
           credentials: 'include',
@@ -1446,7 +1313,12 @@
             'Content-Type': 'application/json',
             'X-CSRF-Token': csrfToken
           },
-          body: JSON.stringify({ productionStatus: nextStatus })
+          body: JSON.stringify({
+            productionStatus: nextStatus,
+            isPickup,
+            shippingFee,
+            estimatedArrivalTime: etaVal
+          })
         });
         const payload = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(payload.error || 'Could not update production status.');
@@ -1478,6 +1350,8 @@
       updateBranchBookingStatusBtn.disabled = true;
       try {
         const csrfToken = await fetchBranchCsrfToken();
+        const bFulfVal = $('#branchBookingFulfillment')?.value || 'delivery';
+        const bEtaVal = String($('#branchBookingEta')?.value || '').trim();
         const res = await fetch(`/api/v1/admin/bookings/${encodeURIComponent(activeBackendBooking.id)}/status`, {
           method: 'PATCH',
           credentials: 'include',
@@ -1485,7 +1359,11 @@
             'Content-Type': 'application/json',
             'X-CSRF-Token': csrfToken
           },
-          body: JSON.stringify({ bookingStatus: nextStatus })
+          body: JSON.stringify({
+            bookingStatus: nextStatus,
+            fulfillmentMethod: bFulfVal,
+            estimatedArrivalTime: bEtaVal
+          })
         });
         const payload = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(payload.error || 'Could not update booking status.');
@@ -1509,30 +1387,75 @@
     });
   }
 
+  const p = $('#ordPeriod');
+
+  function matchesPeriodFilter(isoDateStr, period) {
+    if (!period) return true;
+    if (!isoDateStr || !/^\d{4}-\d{2}-\d{2}$/.test(isoDateStr)) return false;
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    const todayIso = `${y}-${m}-${d}`;
+    if (period === 'today') return isoDateStr === todayIso;
+    if (period === 'month') return isoDateStr.slice(0, 7) === `${y}-${m}`;
+    if (period === 'week') {
+      const startOfToday = new Date(y, now.getMonth(), now.getDate());
+      const dow = (startOfToday.getDay() + 6) % 7; // Monday = 0
+      const weekStart = new Date(startOfToday);
+      weekStart.setDate(weekStart.getDate() - dow);
+      const weekEnd = new Date(weekStart);
+      weekEnd.setDate(weekEnd.getDate() + 6);
+      const toIso = dt => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+      return isoDateStr >= toIso(weekStart) && isoDateStr <= toIso(weekEnd);
+    }
+    return true;
+  }
+
+  function toBranchLocalIsoDate(raw) {
+    if (!raw) return '';
+    const str = String(raw).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+    const dt = new Date(str);
+    if (Number.isNaN(dt.getTime())) return str.slice(0, 10);
+    return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+  }
+
   function applyFilters(){
     const term = q.value.toLowerCase().trim();
     const st = s.value.toLowerCase().trim();
     const tp = t.value.toLowerCase().trim();
+    const pr = p ? p.value.toLowerCase().trim() : '';
+    const hasFilter = Boolean(term || st || tp || pr);
+    let totalDataRows = 0;
     let shown = 0;
 
     $$('#ordTable tbody tr, #bookingRows tr').forEach(tr => {
       if (tr.querySelector('.table-empty') || tr.querySelector('[role="alert"]')) return;
+      totalDataRows += 1;
       const rowStatus = String(tr.dataset.status || '').toLowerCase();
       const rowType = String(tr.dataset.type || '').toLowerCase();
+      const typeMatches = !tp || rowType === tp || rowType.includes(tp);
+      const periodMatches = !pr
+        || matchesPeriodFilter(tr.dataset.createdIsoDate || '', pr)
+        || matchesPeriodFilter(tr.dataset.scheduledIsoDate || '', pr)
+        || matchesPeriodFilter(tr.dataset.isoDate || '', pr);
       const ok =
         (!term || (tr.dataset.search || tr.textContent).toLowerCase().indexOf(term) !== -1) &&
         (!st || rowStatus === st || rowStatus.includes(st)) &&
-        (!tp || rowType === tp || rowType.includes(tp));
+        typeMatches &&
+        periodMatches;
       tr.style.display = ok ? '' : 'none';
       if(ok) shown++;
     });
 
-    $('#ordEmpty').style.display = shown ? 'none' : 'block';
+    $('#ordEmpty').style.display = (hasFilter && totalDataRows > 0 && shown === 0) ? 'block' : 'none';
   }
 
   q.addEventListener('input', applyFilters);
   s.addEventListener('change', applyFilters);
   t.addEventListener('change', applyFilters);
+  p?.addEventListener('change', applyFilters);
 
   /* ============================================================
      init — load branch orders & bookings from backend (read-only status)
@@ -1589,6 +1512,9 @@
             tr.dataset.type = orderType;
             tr.dataset.status = prodStatus;
             tr.dataset.item = itemSummary || orderType;
+            tr.dataset.createdIsoDate = toBranchLocalIsoDate(order.createdAt || order.orderDate);
+        tr.dataset.scheduledIsoDate = toBranchLocalIsoDate(order.deliveryDate);
+        tr.dataset.isoDate = tr.dataset.createdIsoDate || tr.dataset.scheduledIsoDate;
             tr.dataset.date = fmtDate((order.deliveryDate || '').slice(0, 10)) || 'To be confirmed';
             tr.dataset.time = order.deliveryTime || '';
             tr.dataset.payment = order.paymentMethod || paymentText;
@@ -1647,6 +1573,9 @@
             tr.dataset.type = 'Package';
             tr.dataset.status = bStatus;
             tr.dataset.item = pkgTitle;
+            tr.dataset.createdIsoDate = toBranchLocalIsoDate(booking.createdAt);
+        tr.dataset.scheduledIsoDate = toBranchLocalIsoDate(booking.eventDate);
+        tr.dataset.isoDate = tr.dataset.createdIsoDate || tr.dataset.scheduledIsoDate;
             tr.dataset.date = reqDate || 'To be confirmed';
             tr.dataset.time = booking.eventTime || '';
             tr.dataset.payment = booking.paymentMethod || paymentText;

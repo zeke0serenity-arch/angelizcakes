@@ -108,7 +108,7 @@ body {
 .ac-toggle:hover {
   background: #fff8fa;
   box-shadow: 0 6px 16px rgba(212, 122, 151, 0.2);
-  color: #0284c7;
+  color: #9a4560;
 }
 
 .owner-admin-icon-button svg,
@@ -237,7 +237,7 @@ body {
   height: 100vh;
   overflow: hidden;
   border-right: 1px solid #f5d5de;
-  background: linear-gradient(180deg, #fff8fa, #fdf0f3 60%, #f0f9ff);
+  background: linear-gradient(180deg, #fff8fa, #fdf0f3 60%, #f2fffd);
   box-shadow: 2px 0 24px rgba(212, 122, 151, 0.08);
   color: #3a2830;
   font-family: "Inter", "Segoe UI", system-ui, sans-serif;
@@ -307,14 +307,8 @@ body {
     padding-left: 8px;
   }
 
-  .ac-sidebar:not(.pinned) .ac-nav-label,
-  .ac-sidebar:not(.pinned) .ac-quick .ac-label {
+  .ac-sidebar:not(.pinned) .ac-nav-label {
     display: none;
-  }
-
-  .ac-sidebar:not(.pinned) .ac-quick {
-    padding-right: 8px;
-    padding-left: 8px;
   }
 }
 
@@ -333,7 +327,7 @@ body {
   height: 64px;
   padding: 3px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #e8a0b5, #38bdf8);
+  background: linear-gradient(135deg, #e8a0b5, #b6fff4);
   box-shadow: 0 4px 14px rgba(212, 122, 151, 0.2);
   transition: width 0.28s ease, height 0.28s ease;
 }
@@ -372,7 +366,7 @@ body {
   height: 100%;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, #fdf0f3, #e0f2fe);
+  background: linear-gradient(135deg, #fdf0f3, #e0fff9);
   color: #9a4560;
   font-size: 22px;
   font-weight: 800;
@@ -495,13 +489,13 @@ body {
 }
 
 .ac-link:hover {
-  background: linear-gradient(135deg, #e0f2fe, #fce4ea);
+  background: linear-gradient(135deg, #e0fff9, #fce4ea);
   box-shadow: 0 4px 14px rgba(212, 122, 151, 0.16);
   color: #9a4560;
 }
 
 .ac-link.active {
-  background: linear-gradient(90deg, #fce4ea, #e0f2fe);
+  background: linear-gradient(90deg, #fce4ea, #e0fff9);
   box-shadow: 0 2px 8px rgba(212, 122, 151, 0.12);
   color: #9a4560;
   font-weight: 600;
@@ -514,61 +508,11 @@ body {
   left: 0;
   width: 3px;
   border-radius: 0 4px 4px 0;
-  background: linear-gradient(180deg, #38bdf8, #d47a97);
+  background: linear-gradient(180deg, #b6fff4, #d47a97);
   content: "";
 }
 
 .ac-sidebar:not(.pinned) .ac-link {
-  justify-content: center;
-  gap: 0;
-  padding-right: 0;
-  padding-left: 0;
-}
-
-.ac-quick {
-  display: flex;
-  flex-shrink: 0;
-  flex-direction: column;
-  gap: 8px;
-  padding: 14px 14px 18px;
-  border-top: 1px solid #fce4ea;
-  background: #fdf0f3;
-}
-
-.ac-quick-btn {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  gap: 10px;
-  padding: 11px 10px;
-  border: 1px solid #f5d5de;
-  border-radius: 12px;
-  background: linear-gradient(135deg, #fce4ea, #e0f2fe);
-  color: #9a4560;
-  cursor: pointer;
-  font-family: inherit;
-  font-size: 12.5px;
-  font-weight: 700;
-  transition: background 0.18s, box-shadow 0.18s, gap 0.25s ease, padding 0.25s ease;
-}
-
-.ac-quick-btn:hover {
-  background: linear-gradient(135deg, #e0f2fe, #fce4ea);
-  box-shadow: 0 4px 14px rgba(212, 122, 151, 0.16);
-}
-
-.ac-quick-btn svg {
-  width: 17px;
-  height: 17px;
-  flex-shrink: 0;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.ac-sidebar:not(.pinned) .ac-quick-btn {
   justify-content: center;
   gap: 0;
   padding-right: 0;
@@ -607,11 +551,6 @@ body {
 
   .ac-sidebar:not(.pinned) .ac-profile-header {
     padding-top: 36px;
-  }
-
-  .ac-quick {
-    padding-top: 10px;
-    padding-bottom: 12px;
   }
 }
 
@@ -696,20 +635,6 @@ body {
   .ac-sidebar:not(.pinned) .ac-link {
     justify-content: flex-start;
     gap: 12px;
-    padding: 11px 10px;
-  }
-
-  .ac-sidebar:not(.pinned) .ac-quick {
-    padding: 14px 14px 18px;
-  }
-
-  .ac-sidebar:not(.pinned) .ac-quick .ac-label {
-    display: inline-block;
-  }
-
-  .ac-sidebar:not(.pinned) .ac-quick-btn {
-    justify-content: flex-start;
-    gap: 10px;
     padding: 11px 10px;
   }
 

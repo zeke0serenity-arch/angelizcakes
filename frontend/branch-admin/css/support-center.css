@@ -186,17 +186,17 @@
 }
 
 #ownerAdminViewMount .support-prototype-note {
-  border-color: #e3f0f8;
+  border-color: #e0fff9;
   background: #f7fbfd;
 }
 
 #ownerAdminViewMount .support-prototype-note h2 {
-  color: #2f6480;
+  color: #9a4560;
 }
 
 #ownerAdminViewMount .support-prototype-note .support-card-icon {
-  background: #e3f0f8;
-  color: #2f6480;
+  background: #e0fff9;
+  color: #9a4560;
 }
 
 #ownerAdminViewMount .support-prototype-note > p {

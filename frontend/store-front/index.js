@@ -21,7 +21,7 @@ const safeExternalUrl = url => (/^https?:\/\//i.test(String(url || "").trim()) ?
 const imageAsset = image => {
   const val = String(image || "").trim();
   if (/^(https?:\/\/|\/|data:image\/)/i.test(val)) return val;
-  return `../assets/${val || "signature-cake.jpg"}`;
+  return `../assets/${val || "brand-logo.jpg"}`;
 };
 const socialLinks = document.querySelector(".ah-social-links");
 if (socialLinks) {
@@ -114,7 +114,11 @@ function renderHomepage() {
             <h3 class="card-title">${escapeHTML(product.name)}</h3>
             <p class="card-desc">${escapeHTML(product.description)}</p>
             <div class="home-card-action-row">
-              <p class="card-desc home-card-price">${product.originalPrice ? `<span style="text-decoration:line-through;opacity:0.6;font-size:0.85em;margin-right:6px;">${escapeHTML(product.originalPrice)}</span>` : ""}${escapeHTML(product.price)}${product.promoLabel ? ` <span style="display:inline-block;margin-left:4px;padding:1px 6px;border-radius:999px;background:#fce4ec;color:#ad1457;font-size:0.75em;font-weight:700;">${escapeHTML(product.promoLabel)}</span>` : ""}</p>
+              <div class="card-desc home-card-price" style="display:flex;flex-direction:column;align-items:flex-start;gap:2px;">
+                <span style="font-weight:700;">Est. ${escapeHTML(product.price)}</span>
+                ${product.originalPrice ? `<span style="text-decoration:line-through;opacity:0.65;font-size:0.82em;">${escapeHTML(product.originalPrice)}</span>` : ""}
+                ${product.promoLabel ? `<span style="display:inline-block;padding:1px 7px;border-radius:999px;background:#fce4ec;color:#ad1457;font-size:0.74em;font-weight:700;">${escapeHTML(product.promoLabel)}</span>` : ""}
+              </div>
               <button class="home-product-view" type="button" data-view-product="${escapeHTML(product.id)}">View</button>
             </div>
           </div>
@@ -297,10 +301,9 @@ function renderHomepage() {
   aboutImage.src = imageAsset(storefront.about.image);
   aboutImage.alt = `${storefront.about.name} bakery`;
   const locationSubtitle = document.querySelector("#locations .section-subtext");
-  if (locationSubtitle) locationSubtitle.textContent = storefront.location.description;
-  document.querySelectorAll("#menu .section-header .section-subtext").forEach(text => {
-    text.textContent = `Browse ${storefront.products.length} available treats across ${storefront.categories.length} categories.`;
-  });
+  if (locationSubtitle) {
+    locationSubtitle.textContent = String(storefront.location.description || "").replace(/\.\s*offering\b.*$/i, ".").trim();
+  }
 
   document.getElementById("contactCards").innerHTML = `
     <div class="contact-card-item">
@@ -329,7 +332,7 @@ function renderHomepage() {
     const email = String(fields.get("email") || "").trim();
     const subject = String(fields.get("subject") || "Angeliz Cakes inquiry");
     const details = String(fields.get("details") || "").trim();
-    contactStatus.textContent = "Sending your inquiry…";
+    contactStatus.textContent = "";
     window.storefrontApi.post("/api/storefront/inquiries", { name, email, subject, details })
       .then(() => {
         contactStatus.textContent = "Thank you! Your inquiry has been received. Our team will get back to you soon.";
@@ -509,7 +512,7 @@ const heroItems = storefront.heroSlides.map((slide, index) => {
   image.addEventListener("error", () => {
     if (!image.dataset.fallbackApplied) {
       image.dataset.fallbackApplied = "true";
-      image.src = "../assets/signature-cake.jpg";
+      image.src = "../assets/brand-logo.jpg";
       return;
     }
     image.hidden = true;
@@ -688,12 +691,12 @@ if (!window.__storefrontCoreHeaderBound) {
     setNavigationOpen(isOpening);
   });
 
-  navMenu.querySelectorAll(".nav-link").forEach(link => {
+  navMenu.querySelectorAll("a.nav-link[href]").forEach(link => {
     link.addEventListener("click", () => setNavigationOpen(false));
   });
 }
 
-const sectionLinks = [...navMenu.querySelectorAll(".nav-link")]
+const sectionLinks = [...navMenu.querySelectorAll("a.nav-link[href]")]
   .map(link => ({
     link,
     section: document.getElementById(new URL(link.href, location.href).hash.slice(1))
@@ -711,6 +714,10 @@ function updateActiveNavigation() {
     link.classList.toggle("active", Boolean(active));
     if (active) link.setAttribute("aria-current", "location");
     else link.removeAttribute("aria-current");
+  });
+  navMenu.querySelectorAll(".nav-dropdown").forEach(dropdown => {
+    const hasActiveChild = Boolean(dropdown.querySelector(".nav-sublink.active"));
+    dropdown.querySelector(".nav-dropdown-toggle")?.classList.toggle("active", hasActiveChild);
   });
 }
 

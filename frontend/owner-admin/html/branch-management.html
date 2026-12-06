@@ -49,7 +49,12 @@
 
   <!-- REPORTS SECTION -->
   <section class="section">
-    <div class="section-title">Daily Branch Operation Summary</div>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
+      <div class="section-title" style="margin:0;">Daily Branch Operation Summary</div>
+      <select id="branchReportBranchFilter" aria-label="Filter daily reports by branch" style="padding:7px 12px;border-radius:10px;border:1px solid #e4c5d0;background:#fff;color:#3a2830;font:inherit;font-size:0.86rem;min-width:200px;">
+        <option value="">All Branches</option>
+      </select>
+    </div>
     <div class="card">
       <div class="table-wrap">
         <table class="table">
@@ -67,6 +72,38 @@
           </thead>
           <tbody id="branchReportRows">
             <tr><td colspan="8" class="muted">No branch reports have been submitted yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- BRANCH STOCK REQUESTS SECTION -->
+  <section class="section">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
+      <div class="section-title" style="margin:0;">Branch Stock Requests</div>
+      <select id="stockRequestBranchFilter" aria-label="Filter stock requests by branch" style="padding:7px 12px;border-radius:10px;border:1px solid #e4c5d0;background:#fff;color:#3a2830;font:inherit;font-size:0.86rem;min-width:200px;">
+        <option value="">All Branches</option>
+      </select>
+    </div>
+    <div class="card">
+      <div class="table-wrap">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>From Branch</th>
+              <th>Request From</th>
+              <th>Product</th>
+              <th>Qty</th>
+              <th>Needed By</th>
+              <th>Reason</th>
+              <th>Status</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="stockRequestRows">
+            <tr><td colspan="9" class="muted">Loading branch stock requests…</td></tr>
           </tbody>
         </table>
       </div>
@@ -91,7 +128,7 @@
 <!-- Add Branch Modal -->
 <div class="modal-overlay" id="branchModal">
   <div class="modal">
-    <div class="modal-header"><div class="modal-title">Add New Branch</div><button class="modal-close" onclick="closeModal('branchModal')">×</button></div>
+    <div class="modal-header"><div class="modal-title">Add New Branch</div></div>
     <div class="modal-body">
       <div class="form-row">
         <div class="form-group"><label class="form-label">Branch Name *</label><input class="form-input" id="branchName" placeholder="e.g. Branch C — Uptown"></div>
@@ -143,7 +180,6 @@
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="editBranchTitle">
     <div class="modal-header">
       <div class="modal-title" id="editBranchTitle">Edit Branch</div>
-      <button class="modal-close" type="button" onclick="closeModal('editBranchModal')" aria-label="Close">×</button>
     </div>
     <div class="modal-body">
       <div class="form-row">
@@ -231,7 +267,7 @@
 <!-- Create Admin Account Modal -->
 <div class="modal-overlay" id="adminModal">
   <div class="modal">
-    <div class="modal-header"><div class="modal-title">Create Admin Account</div><button class="modal-close" onclick="closeModal('adminModal')">×</button></div>
+    <div class="modal-header"><div class="modal-title">Create Admin Account</div></div>
     <div class="modal-body">
       <div class="note-box">Note: The Main Branch is managed directly. Use this form to create a new admin or manager account.</div>
       
@@ -265,7 +301,6 @@
   <div class="modal" style="max-width:750px;">
     <div class="modal-header">
       <div class="modal-title" id="reportViewTitle">Daily Branch Operation Summary</div>
-      <button class="modal-close" onclick="closeModal('reportViewModal')">×</button>
     </div>
     <div class="modal-body" id="reportViewContent">
       <!-- Content will be dynamically injected here based on branch and date -->

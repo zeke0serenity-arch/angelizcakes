@@ -27,9 +27,14 @@
   /* ============================================================
      DATA MODEL
      ============================================================ */
-  const baseDate = new Date();
+  let baseDate = new Date();
   baseDate.setHours(12, 0, 0, 0);
-  const iso = d => d.toISOString().slice(0,10);
+  const iso = d => {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  };
   const shift = (days) => {
     const d = new Date(baseDate);
     d.setDate(d.getDate() - days);
@@ -153,12 +158,13 @@
     if(period === 'today'){
       const labels = ['POS', 'Website', 'Services'];
       let p = 0, w = 0, o = 0;
-      SALES.filter(r => r.date === iso(baseDate)).forEach(r => {
+      const todayISO = iso(baseDate);
+      SALES.filter(r => r.date === todayISO).forEach(r => {
         if(r.type === 'POS') p += r.sales;
         else if(r.type === 'Website') w += r.sales;
         else o += r.sales;
       });
-      return { labels, pos: [p], web: [w], other: [o] };
+      return { labels, isBar: true, bars: [p, w, o], pos: [p], web: [w], other: [o] };
     }
 
     const days = PERIODS[period].days;
@@ -166,24 +172,35 @@
     const pos = [], web = [], other = [];
 
     const step = days <= 7 ? 1 : (days <= 30 ? 5 : 30);
+    const offsets = [];
     for(let i = days - 1; i >= 0; i -= step){
-      const d = new Date(baseDate);
-      d.setDate(d.getDate() - i);
-      labels.push(d.toLocaleDateString('en-US', { month:'short', day:'numeric' }));
+      offsets.push(i);
+    }
+    if(offsets[offsets.length - 1] !== 0) offsets.push(0);
 
-      const dayISO = iso(d);
+    offsets.forEach((endOffset, idx) => {
+      const startOffset = idx === 0 ? days - 1 : offsets[idx - 1] - 1;
+      const startDate = new Date(baseDate);
+      startDate.setDate(startDate.getDate() - Math.max(startOffset, endOffset));
+      const endDate = new Date(baseDate);
+      endDate.setDate(endDate.getDate() - endOffset);
+
+      labels.push(endDate.toLocaleDateString('en-US', { month:'short', day:'numeric' }));
+
+      const startISO = iso(startDate);
+      const endISO = iso(endDate);
 
       let p = 0, w = 0, o = 0;
       SALES.forEach(r => {
-        if(r.date === dayISO){
+        if(r.date >= startISO && r.date <= endISO){
           if(r.type === 'POS') p += r.sales;
           else if(r.type === 'Website') w += r.sales;
           else o += r.sales;
         }
       });
       pos.push(p); web.push(w); other.push(o);
-    }
-    return { labels, pos, web, other };
+    });
+    return { labels, isBar: false, pos, web, other };
   }
 
   function drawChart(animate){
@@ -234,6 +251,31 @@
     const n = data.labels.length;
     const stepX = n > 1 ? cw / (n - 1) : cw;
 
+    const progress = animate ? chartAnim : 1;
+
+    if (data.isBar && Array.isArray(data.bars)) {
+      const barColors = ['#C56F91', '#0e9e8b', '#32d4be'];
+      const slotW = cw / data.bars.length;
+      const barW = Math.min(64, slotW * 0.45);
+      data.bars.forEach((v, i) => {
+        const cx = padL + slotW * i + slotW / 2;
+        const barH = (v / niceMax) * ch * progress;
+        const y = padT + ch - barH;
+        ctx.fillStyle = barColors[i] || '#0e9e8b';
+        ctx.beginPath();
+        ctx.roundRect ? ctx.roundRect(cx - barW / 2, y, barW, Math.max(barH, 2), [6, 6, 0, 0]) : ctx.rect(cx - barW / 2, y, barW, Math.max(barH, 2));
+        ctx.fill();
+        ctx.fillStyle = '#3A2830';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        ctx.fillText(peso(v), cx, Math.max(padT + 10, y - 4));
+        ctx.fillStyle = '#8A7780';
+        ctx.textBaseline = 'top';
+        ctx.fillText(data.labels[i], cx, H - padB + 8);
+      });
+      return;
+    }
+
     data.labels.forEach((lbl, i) => {
       const x = padL + stepX * i;
       if(n <= 14 || i % Math.ceil(n / 7) === 0){
@@ -241,8 +283,6 @@
         ctx.fillText(lbl, x, H - padB + 8);
       }
     });
-
-    const progress = animate ? chartAnim : 1;
 
     function drawSeries(arr, color, fillColor){
       const pts = arr.map((v, i) => {
@@ -281,9 +321,9 @@
       });
     }
 
-    drawSeries(data.other, '#0284c7', 'rgba(2, 132, 199,0.08)');
-    drawSeries(data.web, '#3E7C9E', 'rgba(62,124,158,0.08)');
-    drawSeries(data.pos, '#C56F91', 'rgba(197,111,145,0.10)');
+    drawSeries(data.other, '#32d4be', 'rgba(50, 212, 190, 0.12)');
+    drawSeries(data.web, '#0e9e8b', 'rgba(14, 158, 139, 0.12)');
+    drawSeries(data.pos, '#C56F91', 'rgba(197, 111, 145, 0.12)');
   }
 
   function animateChart(){
@@ -386,6 +426,8 @@
   });
 
   async function loadBranchSalesFromDb(){
+    baseDate = new Date();
+    baseDate.setHours(12, 0, 0, 0);
     if (!window.branchAdminApi?.getOrdersAndBookings) {
       refresh();
       return;
@@ -406,9 +448,16 @@
         if (st === 'cancelled' || bSt === 'cancelled' || paySt === 'refunded' || paySt === 'failed') return false;
         return st === 'completed' || bSt === 'completed' || paySt === 'paid' || paySt === 'completed';
       });
+      const toLocalDateStr = raw => {
+        if (!raw) return iso(baseDate);
+        const s = String(raw).trim();
+        if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+        const parsed = new Date(s);
+        return Number.isNaN(parsed.getTime()) ? s.slice(0, 10) : iso(parsed);
+      };
       const rows = [];
       orders.forEach(o => {
-        const dt = String(o.createdAt || o.orderDate || iso(baseDate)).slice(0, 10);
+        const dt = toLocalDateStr(o.createdAt || o.orderDate);
         const type = String(o.channel || '').toLowerCase() === 'pos' ? 'POS' : 'Website';
         const payment = o.paymentMethod || 'Cash';
         const items = Array.isArray(o.items) && o.items.length ? o.items : null;
@@ -439,7 +488,7 @@
         }
       });
       bookings.forEach(b => {
-        const dt = String(b.createdAt || b.eventDate || iso(baseDate)).slice(0, 10);
+        const dt = toLocalDateStr(b.createdAt || b.eventDate);
         rows.push({
           id: b.bookingNumber || `PKG-${b.id}`,
           date: dt,
@@ -459,6 +508,16 @@
       toast('Could not load branch sales: ' + (err.message || 'Connection failed'), 'warn');
     }
   }
+
+  document.getElementById('submitReportBtn')?.addEventListener('click', () => {
+    if (typeof window.branchAdminNavigate === 'function') {
+      window.branchAdminNavigate('daily-branch-report').then(() => {
+        document.getElementById('successCake')?.focus();
+      });
+    } else {
+      window.location.hash = '#daily-branch-report';
+    }
+  });
 
   window.refreshSalesFinancialReports = loadBranchSalesFromDb;
   loadBranchSalesFromDb();

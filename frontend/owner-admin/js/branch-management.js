@@ -182,25 +182,29 @@ function findBranchCard(id){
 let pendingCreateBranchImage = '';
 let pendingEditBranchImage = '';
 
-function previewBranchPhoto(event, previewId, mode) {
+async function previewBranchPhoto(event, previewId, mode) {
   const file = event.target?.files?.[0];
   const preview = document.getElementById(previewId);
   if (!file) return;
-  if (file.size > 2 * 1024 * 1024) {
-    alert('Branch photo must be 2 MB or smaller.');
-    event.target.value = '';
-    return;
-  }
-  const reader = new FileReader();
-  reader.onload = ev => {
-    const dataUrl = String(ev.target?.result || '');
+  const optimizer = window.angelizImageOptimizer;
+  try {
+    const dataUrl = optimizer
+      ? await optimizer.optimizeToDataUrl(file, { maxDimension: 1200, maxBytes: 700 * 1024, quality: 0.82 })
+      : await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = ev => resolve(String(ev.target?.result || ''));
+          reader.onerror = () => reject(new Error('Could not read selected image.'));
+          reader.readAsDataURL(file);
+        });
     if (mode === 'create') pendingCreateBranchImage = dataUrl;
     else pendingEditBranchImage = dataUrl;
     if (preview) {
       preview.innerHTML = `<img src="${dataUrl.replace(/"/g, '&quot;')}" alt="Branch preview" style="max-height:90px;border-radius:8px;object-fit:cover;">`;
     }
-  };
-  reader.readAsDataURL(file);
+  } catch (err) {
+    alert(err?.message || 'Could not process branch photo.');
+    event.target.value = '';
+  }
 }
 
 function openBranchEdit(id){
@@ -450,25 +454,38 @@ async function loadBranchesFromDb() {
   }
 }
 
+let editingAdminEmail = null;
+
 function openAdminModal(){
+  editingAdminEmail = null;
   ['adminFName','adminLName','adminEmail','adminPhone','adminPassword','adminConfirmPassword'].forEach(id=>document.getElementById(id).value='');
   document.getElementById('adminRole').value='Branch Manager';
   document.getElementById('adminStatus').value='Active';
   openModal('adminModal');
 }
 
-function editAdmin(name,branch,email){
-  const parts = String(name || '').trim().split(/\s+/);
+function editAdmin(adminOrName, branch, email){
+  const admin = (adminOrName && typeof adminOrName === 'object')
+    ? adminOrName
+    : { name: adminOrName, branchName: branch, email };
+  editingAdminEmail = admin.email || null;
+  const parts = String(admin.name || '').trim().split(/\s+/);
   document.getElementById('adminFName').value = parts[0] || '';
   document.getElementById('adminLName').value = parts.slice(1).join(' ') || '';
-  document.getElementById('adminEmail').value = email || '';
+  document.getElementById('adminEmail').value = admin.email || '';
+  document.getElementById('adminPhone').value = admin.phone || '';
+  document.getElementById('adminRole').value = admin.role || 'Branch Manager';
+  document.getElementById('adminStatus').value = admin.status || 'Active';
   document.getElementById('adminPassword').value = '';
   document.getElementById('adminConfirmPassword').value = '';
   const branchSelect = document.getElementById('adminBranch');
   if (branchSelect) {
-    const target = String(branch || '').trim().toLowerCase();
+    const target = String(admin.branchName || '').trim().toLowerCase();
+    const targetId = admin.branchId != null ? String(admin.branchId) : '';
     const matchOpt = [...branchSelect.options].find(opt =>
-      opt.value.toLowerCase() === target || opt.textContent.trim().toLowerCase() === target
+      (targetId && opt.value === targetId) ||
+      opt.value.toLowerCase() === target ||
+      opt.textContent.trim().toLowerCase() === target
     );
     if (matchOpt) branchSelect.value = matchOpt.value;
   }
@@ -495,7 +512,7 @@ function renderAdminManagerRow(admin) {
   row.children[1].textContent = branch;
   row.children[2].textContent = role;
   row.querySelector('.badge').textContent = status;
-  row.querySelector('button').addEventListener('click', () => editAdmin(fullName, branch, admin.email || ''));
+  row.querySelector('button').addEventListener('click', () => editAdmin(admin));
   return row;
 }
 
@@ -527,13 +544,14 @@ async function saveAdmin(){
   const pass=document.getElementById('adminPassword').value;
   const confirmPass=document.getElementById('adminConfirmPassword').value;
 
-  if(!fname||!lname||!email||!phone||!pass){
+  const isEditing = Boolean(editingAdminEmail);
+  if(!fname||!lname||!email||!phone||(!isEditing && !pass)){
     alert('Please fill in all required fields.'); return;
   }
-  if(pass.length < 12){
+  if(pass && pass.length < 12){
     alert('Temporary password must be at least 12 characters.'); return;
   }
-  if(pass !== confirmPass){
+  if(pass && pass !== confirmPass){
     alert('Passwords do not match.'); return;
   }
 
@@ -550,18 +568,21 @@ async function saveAdmin(){
     status
   };
 
+  const adminRequestBody = {
+    firstName: fname,
+    lastName: lname,
+    email,
+    ...(editingAdminEmail ? { previousEmail: editingAdminEmail } : {}),
+    phone,
+    role,
+    branchName: branch,
+    status,
+    password: pass
+  };
+
   try {
     const payload = window.ownerAdminApi?.createBranchAdmin
-      ? await window.ownerAdminApi.createBranchAdmin({
-          firstName: fname,
-          lastName: lname,
-          email,
-          phone,
-          role,
-          branchName: branch,
-          status,
-          password: pass
-        })
+      ? await window.ownerAdminApi.createBranchAdmin(adminRequestBody)
       : await (async () => {
           const csrfRes = await fetch('/api/v1/auth/csrf', { credentials: 'include' });
           const csrfData = csrfRes.ok ? await csrfRes.json() : {};
@@ -572,16 +593,7 @@ async function saveAdmin(){
               'Content-Type': 'application/json',
               ...(csrfData.csrfToken ? { 'X-CSRF-Token': csrfData.csrfToken } : {})
             },
-            body: JSON.stringify({
-              firstName: fname,
-              lastName: lname,
-              email,
-              phone,
-              role,
-              branchName: branch,
-              status,
-              password: pass
-            })
+            body: JSON.stringify(adminRequestBody)
           });
           const data = await res.json().catch(() => ({}));
           if (!res.ok) throw new Error(data.error || 'Could not save branch admin account.');
@@ -623,7 +635,8 @@ async function loadBranchReportsFromDb() {
         successfulOrders: rd.successfulOrders || {},
         sales: rd.sales || {},
         deliveryLog: Array.isArray(rd.deliveryLog) ? rd.deliveryLog : [],
-        notes: rd.notes || ''
+        notes: rd.notes || '',
+        rawReportData: rd
       };
     });
     renderBranchReports();
@@ -634,10 +647,156 @@ async function loadBranchReportsFromDb() {
   }
 }
 
+let dbStockRequestsCache = [];
+
+async function loadStockRequestsFromDb() {
+  const tbody = document.getElementById('stockRequestRows');
+  if (!tbody) return;
+  try {
+    const res = await fetch('/api/v1/admin/stock-requests', { credentials: 'include' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Could not load stock requests.');
+    const items = Array.isArray(data?.items) ? data.items : [];
+    dbStockRequestsCache = items.map(n => ({
+      id: String(n.id),
+      createdAt: n.createdAt ? String(n.createdAt).slice(0, 10) : '',
+      sourceBranchName: n.sourceBranchName || 'Branch',
+      targetBranchName: n.targetBranchName || 'Owner / Main',
+      productName: n.productName || n.title || 'Product',
+      qty: Number(n.qty || 0),
+      neededBy: n.preferredDate || '—',
+      reason: n.ownerNote ? `${n.reason || 'Restock'} (Owner: ${n.ownerNote})` : (n.reason || n.message || ''),
+      status: n.status || 'Pending',
+      rawDetails: n.details || {}
+    }));
+    renderStockRequests();
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="9" role="alert" style="color:#a61d24;">Error loading stock requests: ${String(err.message || 'Connection failed').replace(/[<>&]/g, '')}</td></tr>`;
+  }
+}
+
+async function updateStockRequestStatus(reqId, nextStatus) {
+  const item = dbStockRequestsCache.find(r => r.id === String(reqId));
+  if (!item || !window.ownerAdminApi?.mutateJson) return;
+  const noteInput = window.prompt(
+    nextStatus === 'Approved'
+      ? `Optional delivery/dispatch note for ${item.sourceBranchName}:`
+      : `Optional reason for rejecting ${item.sourceBranchName}'s request:`,
+    ''
+  );
+  if (noteInput === null) return;
+  try {
+    await window.ownerAdminApi.mutateJson(
+      'PATCH',
+      `/api/v1/admin/stock-requests/${encodeURIComponent(item.id)}/decision`,
+      { status: nextStatus, ownerNote: String(noteInput || '').trim() }
+    );
+    await loadStockRequestsFromDb();
+  } catch (err) {
+    alert(err.message || 'Could not update stock request status.');
+  }
+}
+
+function renderStockRequests() {
+  const tbody = document.getElementById('stockRequestRows');
+  if (!tbody) return;
+  const branchSelect = document.getElementById('stockRequestBranchFilter');
+  if (branchSelect) {
+    const prev = branchSelect.value;
+    const branchNames = [...new Set([
+      ...(typeof branches !== 'undefined' && Array.isArray(branches) ? branches.map(b => b.name).filter(Boolean) : []),
+      ...dbStockRequestsCache.map(r => r.sourceBranchName).filter(Boolean)
+    ])].sort();
+    branchSelect.replaceChildren();
+    const allOpt = document.createElement('option');
+    allOpt.value = '';
+    allOpt.textContent = 'All Branches';
+    branchSelect.append(allOpt);
+    branchNames.forEach(name => {
+      const opt = document.createElement('option');
+      opt.value = name;
+      opt.textContent = name;
+      branchSelect.append(opt);
+    });
+    if (branchNames.includes(prev)) branchSelect.value = prev;
+    if (!branchSelect.dataset.bound) {
+      branchSelect.dataset.bound = '1';
+      branchSelect.addEventListener('change', renderStockRequests);
+    }
+  }
+  const selectedBranch = branchSelect ? branchSelect.value : '';
+  const list = selectedBranch
+    ? dbStockRequestsCache.filter(r => r.sourceBranchName === selectedBranch)
+    : dbStockRequestsCache;
+
+  tbody.replaceChildren();
+  if (!list.length) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 9;
+    td.className = 'muted';
+    td.textContent = selectedBranch ? `No stock requests from ${selectedBranch}.` : 'No branch stock requests have been submitted yet.';
+    tr.appendChild(td);
+    tbody.appendChild(tr);
+    return;
+  }
+
+  list.forEach(req => {
+    const tr = document.createElement('tr');
+    [
+      req.createdAt || '—',
+      req.sourceBranchName,
+      req.targetBranchName,
+      req.productName,
+      req.qty ? `${req.qty} units` : '—',
+      req.neededBy,
+      req.reason
+    ].forEach(val => {
+      const td = document.createElement('td');
+      td.textContent = val;
+      tr.appendChild(td);
+    });
+
+    const statusTd = document.createElement('td');
+    const badge = document.createElement('span');
+    const stLower = String(req.status || 'Pending').toLowerCase();
+    badge.className = `badge ${stLower === 'approved' ? 'badge-teal' : stLower === 'rejected' ? 'badge-red' : (stLower === 'received' || stLower === 'reviewed') ? 'badge-blue' : 'badge-amber'}`;
+    badge.textContent = req.status || 'Pending';
+    statusTd.appendChild(badge);
+    tr.appendChild(statusTd);
+
+    const actionTd = document.createElement('td');
+    if (stLower === 'pending') {
+      const approveBtn = document.createElement('button');
+      approveBtn.type = 'button';
+      approveBtn.className = 'btn btn-teal btn-sm';
+      approveBtn.textContent = 'Approve';
+      approveBtn.style.marginRight = '6px';
+      approveBtn.addEventListener('click', () => updateStockRequestStatus(req.id, 'Approved'));
+
+      const rejectBtn = document.createElement('button');
+      rejectBtn.type = 'button';
+      rejectBtn.className = 'btn btn-outline btn-sm';
+      rejectBtn.textContent = 'Reject';
+      rejectBtn.addEventListener('click', () => updateStockRequestStatus(req.id, 'Rejected'));
+
+      actionTd.append(approveBtn, rejectBtn);
+    } else {
+      const doneSpan = document.createElement('span');
+      doneSpan.className = 'muted';
+      doneSpan.textContent = req.status;
+      actionTd.appendChild(doneSpan);
+    }
+    tr.appendChild(actionTd);
+    tbody.appendChild(tr);
+  });
+}
+
 window.refreshOwnerBranchManagement = function () {
   loadBranchesFromDb();
   loadBranchAdmins();
   loadBranchReportsFromDb();
+  loadStockRequestsFromDb();
 };
 
 window.refreshOwnerBranchManagement();
@@ -666,11 +825,39 @@ function reportOrderSummary(report) {
 function renderBranchReports() {
   const tbody = document.getElementById('branchReportRows');
   if (!tbody) return;
-  const reports = readBranchReports().sort((a, b) => String(b.submittedAt).localeCompare(String(a.submittedAt)));
+  const allReports = readBranchReports().sort((a, b) => String(b.submittedAt).localeCompare(String(a.submittedAt)));
+  const branchSelect = document.getElementById('branchReportBranchFilter');
+  if (branchSelect) {
+    const prev = branchSelect.value;
+    const branchNames = [...new Set([
+      ...(typeof branches !== 'undefined' && Array.isArray(branches) ? branches.map(b => b.name).filter(Boolean) : []),
+      ...allReports.map(r => r.branchName).filter(Boolean)
+    ])].sort();
+    branchSelect.replaceChildren();
+    const allOpt = document.createElement('option');
+    allOpt.value = '';
+    allOpt.textContent = 'All Branches';
+    branchSelect.append(allOpt);
+    branchNames.forEach(name => {
+      const opt = document.createElement('option');
+      opt.value = name;
+      opt.textContent = name;
+      branchSelect.append(opt);
+    });
+    if (branchNames.includes(prev)) branchSelect.value = prev;
+    if (!branchSelect.dataset.bound) {
+      branchSelect.dataset.bound = '1';
+      branchSelect.addEventListener('change', renderBranchReports);
+    }
+  }
+  const selectedBranch = branchSelect ? branchSelect.value : '';
+  const reports = selectedBranch
+    ? allReports.filter(r => String(r.branchName || '') === selectedBranch)
+    : allReports;
   tbody.replaceChildren();
   if (!reports.length) {
     const row = document.createElement('tr');
-    const cell = reportCell('No branch reports have been submitted in this browser.');
+    const cell = reportCell(selectedBranch ? `No daily reports submitted for ${selectedBranch}.` : 'No branch reports have been submitted yet.');
     cell.colSpan = 8;
     cell.className = 'muted';
     row.appendChild(cell);
@@ -680,7 +867,13 @@ function renderBranchReports() {
 
   reports.forEach(report => {
     const row = document.createElement('tr');
-    const deliveryCount = Array.isArray(report.deliveryLog) ? report.deliveryLog.reduce((sum, delivery) => sum + (Array.isArray(delivery.items) && delivery.items.length ? 1 : 0), 0) : 0;
+    const deliveryCount = Array.isArray(report.deliveryLog)
+      ? report.deliveryLog.reduce((sum, delivery) => {
+          if (!delivery || typeof delivery !== 'object') return sum;
+          if (Array.isArray(delivery.items)) return sum + (delivery.items.length ? 1 : 0);
+          return sum + (delivery.productName || delivery.name || delivery.batchCode ? 1 : 0);
+        }, 0)
+      : 0;
     row.append(
       reportCell(report.reportDate),
       reportCell(report.branchName),
@@ -772,11 +965,20 @@ function openReportView(reportId) {
   const deliveries = Array.isArray(report.deliveryLog) ? report.deliveryLog : [];
   if (!deliveries.length) appendReportMetric(deliveryBlock, 'Delivery log', 'No deliveries recorded for this date.');
   deliveries.forEach(delivery => {
-    const title = `${delivery.reference || 'Delivery'} · ${delivery.source || 'Supplier not specified'}`;
-    appendReportMetric(deliveryBlock, title, delivery.deliveryDate || date);
-    (Array.isArray(delivery.items) ? delivery.items : []).forEach(item => {
-      appendReportMetric(deliveryBlock, item.name || 'Item', `${Number(item.qty) || 0} pcs${item.expiry ? ` · expires ${item.expiry}` : ''}`);
-    });
+    if (!delivery || typeof delivery !== 'object') return;
+    if (Array.isArray(delivery.items)) {
+      const title = `${delivery.reference || 'Delivery'} · ${delivery.source || 'Supplier not specified'}`;
+      appendReportMetric(deliveryBlock, title, delivery.deliveryDate || date);
+      delivery.items.forEach(item => {
+        appendReportMetric(deliveryBlock, item.name || 'Item', `${Number(item.qty) || 0} pcs${item.expiry ? ` · expires ${item.expiry}` : ''}`);
+      });
+    } else {
+      const itemLabel = delivery.productName || delivery.name || 'Delivered Batch';
+      const batchPart = delivery.batchCode ? `Batch ${delivery.batchCode}` : '';
+      const qtyPart = `${Number(delivery.quantity ?? delivery.qty ?? 0)} pcs`;
+      const expPart = delivery.expiresAt ? `exp ${String(delivery.expiresAt).slice(0, 10)}` : (delivery.expiry ? `exp ${delivery.expiry}` : '');
+      appendReportMetric(deliveryBlock, itemLabel, [qtyPart, batchPart, expPart].filter(Boolean).join(' · '));
+    }
   });
 
   const notes = appendReportBlock(content, 'Notes & Remarks');
@@ -793,7 +995,8 @@ async function markCurrentReportReviewed() {
   const reports = readBranchReports();
   const report = reports.find(item => item.id === currentReportId);
   if (!report) return;
-  const updated = { ...report, status: 'Reviewed', reviewedAt: new Date().toISOString() };
+  const baseData = (report.rawReportData && typeof report.rawReportData === 'object') ? report.rawReportData : {};
+  const updated = { ...baseData, status: 'Reviewed', reviewedAt: new Date().toISOString() };
   try {
     await window.ownerAdminApi.updateBranchReport(report.id, { reportData: updated });
     await loadBranchReportsFromDb();

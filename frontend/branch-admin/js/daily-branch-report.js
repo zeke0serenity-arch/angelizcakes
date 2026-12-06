@@ -1,7 +1,6 @@
 (() => {
   'use strict';
 
-  const REPORT_STORAGE_KEY = 'angeliz_branch_daily_reports_v1';
   const DELIVERY_STORAGE_KEY = 'angeliz_branch_deliveries_v1';
   const TRANSACTION_STORAGE_KEY = 'angeliz_pos_transactions';
   const managerName = () => window.branchAdminApi?.state?.profile?.name || document.querySelector('.ac-name')?.textContent.trim() || 'Branch Manager';
@@ -16,16 +15,6 @@
     return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-');
   }
 
-  function readArray(key) {
-    try {
-      const value = JSON.parse(localStorage.getItem(key) || '[]');
-      return Array.isArray(value) ? value : [];
-    } catch (error) {
-      console.error(`Could not read ${key}.`, error);
-      return [];
-    }
-  }
-
   function showToast(message, type = 'info') {
     const container = document.getElementById('toastContainer');
     const toast = document.createElement('div');
@@ -37,14 +26,6 @@
       toast.classList.remove('show');
       setTimeout(() => toast.remove(), 320);
     }, 2800);
-  }
-
-  function transactionsForDate(date) {
-    return readArray(TRANSACTION_STORAGE_KEY).filter(transaction => {
-      if (!transaction || typeof transaction.timestamp !== 'string') return false;
-      const timestamp = new Date(transaction.timestamp);
-      return !Number.isNaN(timestamp.getTime()) && localDate(timestamp) === date;
-    });
   }
 
   async function renderAutoFields() {
@@ -197,9 +178,6 @@
   });
   window.addEventListener('storage', event => {
     if ([TRANSACTION_STORAGE_KEY, DELIVERY_STORAGE_KEY].includes(event.key)) renderAutoFields();
-  });
-  document.addEventListener('ac:quickaction', event => {
-    if (event.detail?.action === 'submit-report') document.getElementById('successCake').focus();
   });
 
   function updateCashVariance() {

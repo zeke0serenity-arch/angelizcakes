@@ -13,7 +13,7 @@
     toastTimer = setTimeout(() => t.classList.remove('show'), 2400);
   }
 
-  const CURRENCIES = ['PHP (₱)', 'USD ($)', 'EUR (€)', 'SGD (S$)', 'JPY (¥)'];
+  const SYSTEM_CURRENCY = 'PHP (₱)';
   const TIMEZONES = [
     'Asia/Manila',
     'UTC',
@@ -28,10 +28,10 @@
     businessName: 'Angeliz Cakes',
     currency: 'PHP (₱)',
     timezone: 'Asia/Manila',
-    mfaRoles: [],
-    sessionTimeoutMinutes: 30
+    mfaRoles: []
   };
   let trustedDevices = [];
+  let activeDeviceContext = null; // null = Super Admin, or { adminId, name, email }
 
   function formatMfaLabel(roles) {
     if (!Array.isArray(roles) || !roles.length) return 'Disabled (No roles)';
@@ -44,23 +44,28 @@
     if ($('set-currency')) $('set-currency').textContent = currentSettings.currency;
     if ($('set-timezone')) $('set-timezone').textContent = currentSettings.timezone;
     if ($('sec-twofa')) $('sec-twofa').textContent = formatMfaLabel(currentSettings.mfaRoles);
-    if ($('sec-session')) $('sec-session').textContent = `${currentSettings.sessionTimeoutMinutes} min idle`;
   }
 
   function renderTrustedDevices() {
     const list = $('trustedDeviceList');
     if (!list) return;
+    const trustBtn = $('trustCurrentDeviceBtn');
+    const hasCurrent = trustedDevices.some(d => Boolean(d.isCurrent));
+    if (trustBtn) trustBtn.hidden = hasCurrent;
     if (!trustedDevices.length) {
-      list.innerHTML = '<p class="device-empty">No trusted devices registered yet. Devices are added automatically after a Super Admin completes one-time code verification.</p>';
+      list.innerHTML = '<p class="device-empty">No trusted devices registered yet. Click "Trust This Device" below or complete a one-time email verification login.</p>';
       return;
     }
     list.innerHTML = trustedDevices.map(device => {
       const lastUsed = device.lastUsedAt ? new Date(device.lastUsedAt).toLocaleString('en-PH') : 'Unknown';
       const detail = [device.ipAddress ? `IP: ${device.ipAddress}` : '', `Last used: ${lastUsed}`].filter(Boolean).join(' · ');
+      const currentTag = device.isCurrent
+        ? ' <span style="display:inline-block;margin-left:6px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;background:#e0fff9;color: #9a4560;">Current device</span>'
+        : '';
       return `
         <div class="device-row">
           <div>
-            <div class="strong">${esc(device.deviceName || 'Trusted Device')}</div>
+            <div class="strong">${esc(device.deviceName || 'Trusted Device')}${currentTag}</div>
             <div class="muted">${esc(detail)}</div>
           </div>
           <button class="btn btn-outline btn-sm" type="button" data-remove-device="${esc(device.id)}">Revoke</button>
@@ -69,15 +74,29 @@
     }).join('');
   }
 
-  async function showDeviceManager() {
-    openModal('Manage Trusted Devices', `
-      <p class="device-note">Trusted devices registered to your Super Admin account via one-time email verification code. Future logins on these devices skip the code prompt until revoked.</p>
+  async function showDeviceManager(branchAdmin = null) {
+    activeDeviceContext = branchAdmin
+      ? { adminId: branchAdmin.id, name: branchAdmin.name || branchAdmin.email || 'Branch Admin', email: branchAdmin.email || '' }
+      : null;
+    const modalTitle = activeDeviceContext
+      ? `Manage Trusted Devices · ${activeDeviceContext.name}`
+      : 'Manage Trusted Devices';
+    const modalNote = activeDeviceContext
+      ? 'Trusted devices registered to this Branch Admin account skip the one-time email verification code on future logins until revoked. Only Owner Admin can manage these devices.'
+      : 'Trusted devices registered to your Super Admin account skip the one-time email verification code on future logins until revoked.';
+    openModal(modalTitle, `
+      <p class="device-note">${esc(modalNote)}</p>
+      <div style="margin-bottom:12px;">
+        <button class="btn btn-primary btn-sm" type="button" id="trustCurrentDeviceBtn" hidden>Trust This Device</button>
+      </div>
       <div class="device-list" id="trustedDeviceList"><p class="muted">Loading trusted devices…</p></div>
     `, null, 'Close');
     try {
-      const res = await window.ownerAdminApi.getTrustedDevices();
+      const res = activeDeviceContext
+        ? await window.ownerAdminApi.getBranchAdminTrustedDevices(activeDeviceContext.adminId)
+        : await window.ownerAdminApi.getTrustedDevices();
       trustedDevices = Array.isArray(res.items) ? res.items : [];
-      if ($('sec-sessions')) {
+      if (!activeDeviceContext && $('sec-sessions')) {
         $('sec-sessions').textContent = `${trustedDevices.length} device${trustedDevices.length === 1 ? '' : 's'}`;
       }
       renderTrustedDevices();
@@ -87,17 +106,16 @@
     }
   }
 
-  $('manageDevices')?.addEventListener('click', showDeviceManager);
+  $('manageDevices')?.addEventListener('click', () => showDeviceManager(null));
 
   $('editSettings')?.addEventListener('click', () => {
-    const currencyOpts = CURRENCIES.map(c => `<option value="${esc(c)}"${currentSettings.currency === c ? ' selected' : ''}>${esc(c)}</option>`).join('');
     const tzOpts = TIMEZONES.map(tz => `<option value="${esc(tz)}"${currentSettings.timezone === tz ? ' selected' : ''}>${esc(tz)}</option>`).join('');
     openModal('Edit System Settings', `
       <label class="field">Business Name
         <input id="s-business" value="${esc(currentSettings.businessName)}">
       </label>
-      <label class="field">Currency (applies system-wide)
-        <select id="s-currency">${currencyOpts}</select>
+      <label class="field">Currency (system-wide)
+        <input id="s-currency" value="${esc(SYSTEM_CURRENCY)}" readonly disabled>
       </label>
       <label class="field">Timezone
         <select id="s-timezone">${tzOpts}</select>
@@ -105,7 +123,7 @@
     `, async () => {
       const next = {
         businessName: $('s-business').value.trim() || 'Angeliz Cakes',
-        currency: $('s-currency').value,
+        currency: SYSTEM_CURRENCY,
         timezone: $('s-timezone').value
       };
       try {
@@ -124,7 +142,6 @@
 
   $('manageSecurity')?.addEventListener('click', () => {
     const hasRole = r => Array.isArray(currentSettings.mfaRoles) && currentSettings.mfaRoles.includes(r);
-    const curMin = Number(currentSettings.sessionTimeoutMinutes || 30);
     openModal('Security & Access', `
       <fieldset class="field" style="border:1px solid #eadbe0;border-radius:10px;padding:12px;">
         <legend style="font-size:13px;font-weight:700;padding:0 6px;">Multi-Factor Authentication (Select Roles)</legend>
@@ -132,28 +149,19 @@
           <input type="checkbox" id="mfa-super_admin" value="super_admin"${hasRole('super_admin') ? ' checked' : ''}> Super Admin (with Trusted Device remembering)
         </label>
         <label style="display:flex;align-items:center;gap:8px;margin-top:6px;font-weight:500;">
-          <input type="checkbox" id="mfa-admin" value="admin"${hasRole('admin') ? ' checked' : ''}> Branch Admin
+          <input type="checkbox" id="mfa-admin" value="admin"${hasRole('admin') ? ' checked' : ''}> Branch Admin (with Trusted Device remembering)
         </label>
         <label style="display:flex;align-items:center;gap:8px;margin-top:6px;font-weight:500;">
           <input type="checkbox" id="mfa-customer" value="customer"${hasRole('customer') ? ' checked' : ''}> Customer
         </label>
       </fieldset>
-      <label class="field" style="margin-top:12px;">Session Timeout (counts from idle standby)
-        <select id="sec-f-session">
-          <option value="15"${curMin === 15 ? ' selected' : ''}>15 min idle</option>
-          <option value="30"${curMin === 30 ? ' selected' : ''}>30 min idle</option>
-          <option value="60"${curMin === 60 ? ' selected' : ''}>60 min idle</option>
-        </select>
-      </label>
     `, async () => {
       const selectedRoles = ['super_admin', 'admin', 'customer'].filter(r => $(`mfa-${r}`)?.checked);
-      const timeoutMinutes = Number($('sec-f-session').value) || 30;
       try {
         const res = await window.ownerAdminApi.updateSystemSettings({
-          mfaRoles: selectedRoles,
-          sessionTimeoutMinutes: timeoutMinutes
+          mfaRoles: selectedRoles
         });
-        currentSettings = { ...currentSettings, ...(res.settings || { mfaRoles: selectedRoles, sessionTimeoutMinutes: timeoutMinutes }) };
+        currentSettings = { ...currentSettings, ...(res.settings || { mfaRoles: selectedRoles }) };
         applySettingsToDom();
         window.ownerAdminApi.applySystemSettings?.(currentSettings);
         showToast('Security settings saved');
@@ -197,7 +205,6 @@
     }
   });
   $('modalCancel')?.addEventListener('click', closeModal);
-  $('modalClose')?.addEventListener('click', closeModal);
   $('modal')?.addEventListener('click', e => { if (e.target === $('modal')) closeModal(); });
   document.addEventListener('keydown', e => {
     const modal = $('modal');
@@ -206,46 +213,28 @@
     }
   });
   $('modalBody')?.addEventListener('click', async e => {
-    const gpsBtn = e.target.closest('#useCurrentGpsBtn');
-    if (gpsBtn) {
-      if (!navigator.geolocation) {
-        alert('Browser geolocation is not supported on this device.');
-        return;
-      }
-      gpsBtn.disabled = true;
-      gpsBtn.textContent = 'Getting GPS…';
-      navigator.geolocation.getCurrentPosition(
-        pos => {
-          const latEl = $('geo-lat');
-          const lngEl = $('geo-lng');
-          if (latEl) latEl.value = pos.coords.latitude.toFixed(6);
-          if (lngEl) lngEl.value = pos.coords.longitude.toFixed(6);
-          gpsBtn.disabled = false;
-          gpsBtn.textContent = 'Use My Current Location';
-          showToast('GPS coordinates filled');
-        },
-        err => {
-          gpsBtn.disabled = false;
-          gpsBtn.textContent = 'Use My Current Location';
-          alert(err.message || 'Could not read current GPS location. Please allow location access or enter coordinates manually.');
-        },
-        { enableHighAccuracy: true, timeout: 10000 }
-      );
-      return;
-    }
-    const clearGeoBtn = e.target.closest('#clearGeofenceBtn');
-    if (clearGeoBtn) {
-      const adminId = clearGeoBtn.dataset.adminId;
-      if (!adminId || !confirm('Remove the login geofence restriction for this Branch Admin?')) return;
-      clearGeoBtn.disabled = true;
+    const trustBtn = e.target.closest('#trustCurrentDeviceBtn');
+    if (trustBtn) {
+      trustBtn.disabled = true;
       try {
-        await window.ownerAdminApi.deleteAdminGeofence(adminId);
-        closeModal();
-        showToast('Branch admin geofence cleared');
-        await loadSystemManagementFromDb();
+        if (activeDeviceContext) {
+          await window.ownerAdminApi.trustCurrentDeviceForBranchAdmin(activeDeviceContext.adminId);
+          const res = await window.ownerAdminApi.getBranchAdminTrustedDevices(activeDeviceContext.adminId);
+          trustedDevices = Array.isArray(res.items) ? res.items : [];
+          updateBranchAdminDeviceButton(activeDeviceContext.adminId, trustedDevices.length);
+        } else {
+          await window.ownerAdminApi.trustCurrentDevice();
+          const res = await window.ownerAdminApi.getTrustedDevices();
+          trustedDevices = Array.isArray(res.items) ? res.items : [];
+          if ($('sec-sessions')) {
+            $('sec-sessions').textContent = `${trustedDevices.length} device${trustedDevices.length === 1 ? '' : 's'}`;
+          }
+        }
+        renderTrustedDevices();
+        showToast('This device is now trusted');
       } catch (err) {
-        alert(err.message || 'Could not clear geofence.');
-        clearGeoBtn.disabled = false;
+        alert(err.message || 'Could not trust this device.');
+        trustBtn.disabled = false;
       }
       return;
     }
@@ -254,12 +243,18 @@
     const deviceId = button.dataset.removeDevice;
     button.disabled = true;
     try {
-      await window.ownerAdminApi.deleteTrustedDevice(deviceId);
-      trustedDevices = trustedDevices.filter(d => String(d.id) !== String(deviceId));
-      renderTrustedDevices();
-      if ($('sec-sessions')) {
-        $('sec-sessions').textContent = `${trustedDevices.length} device${trustedDevices.length === 1 ? '' : 's'}`;
+      if (activeDeviceContext) {
+        await window.ownerAdminApi.deleteBranchAdminTrustedDevice(activeDeviceContext.adminId, deviceId);
+        trustedDevices = trustedDevices.filter(d => String(d.id) !== String(deviceId));
+        updateBranchAdminDeviceButton(activeDeviceContext.adminId, trustedDevices.length);
+      } else {
+        await window.ownerAdminApi.deleteTrustedDevice(deviceId);
+        trustedDevices = trustedDevices.filter(d => String(d.id) !== String(deviceId));
+        if ($('sec-sessions')) {
+          $('sec-sessions').textContent = `${trustedDevices.length} device${trustedDevices.length === 1 ? '' : 's'}`;
+        }
       }
+      renderTrustedDevices();
       showToast('Trusted device revoked');
     } catch (err) {
       alert(err.message || 'Could not revoke trusted device.');
@@ -267,68 +262,13 @@
     }
   });
 
-  function openSetLocationModal(admin) {
-    const fence = admin.geofence || null;
-    const labelVal = fence?.label || admin.branchName || '';
-    const latVal = fence?.latitude != null ? String(fence.latitude) : '';
-    const lngVal = fence?.longitude != null ? String(fence.longitude) : '';
-    const radVal = fence?.radiusMeters != null ? String(fence.radiusMeters) : '100';
-    const enforcedChecked = fence ? fence.enforced !== false : true;
-    openModal(
-      `Set Login Location · ${admin.name || admin.email}`,
-      `
-        <p class="device-note">Restrict this Branch Admin account to sign in only within the specified GPS radius around their branch.</p>
-        <label class="field">Location Label
-          <input id="geo-label" value="${esc(labelVal)}" placeholder="e.g. Main Branch — Legazpi">
-        </label>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px;">
-          <label class="field">Latitude
-            <input id="geo-lat" type="number" step="any" value="${esc(latVal)}" placeholder="13.139100">
-          </label>
-          <label class="field">Longitude
-            <input id="geo-lng" type="number" step="any" value="${esc(lngVal)}" placeholder="123.743800">
-          </label>
-        </div>
-        <div style="margin:8px 0;">
-          <button class="btn btn-outline btn-sm" id="useCurrentGpsBtn" type="button">Use My Current Location</button>
-          ${fence ? `<button class="btn btn-outline btn-sm" id="clearGeofenceBtn" data-admin-id="${esc(admin.id)}" type="button" style="margin-left:6px;color:#b91c1c;">Clear Location</button>` : ''}
-        </div>
-        <label class="field">Allowed Radius (meters, 20 – 1,000)
-          <input id="geo-radius" type="number" min="20" max="1000" value="${esc(radVal)}">
-        </label>
-        <label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-weight:600;font-size:13px;">
-          <input type="checkbox" id="geo-enforced"${enforcedChecked ? ' checked' : ''}>
-          Enforce geofencing on Branch Admin login
-        </label>
-      `,
-      async () => {
-        const latitude = Number($('geo-lat')?.value);
-        const longitude = Number($('geo-lng')?.value);
-        const radiusMeters = Number($('geo-radius')?.value || 250);
-        const label = ($('geo-label')?.value || '').trim();
-        const enforced = Boolean($('geo-enforced')?.checked);
-        if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
-          alert('Please enter valid latitude and longitude (or click "Use My Current Location").');
-          return false;
-        }
-        try {
-          await window.ownerAdminApi.setAdminGeofence(admin.id, {
-            label,
-            latitude,
-            longitude,
-            radiusMeters,
-            enforced
-          });
-          showToast('Branch admin login location saved');
-          await loadSystemManagementFromDb();
-          return true;
-        } catch (err) {
-          alert(err.message || 'Could not save branch admin location.');
-          return false;
-        }
-      },
-      'Save Location'
-    );
+  function updateBranchAdminDeviceButton(adminId, count) {
+    const btn = document.querySelector(`button[data-branch-admin-devices="${CSS.escape(String(adminId))}"]`);
+    if (!btn) return;
+    btn.textContent = count > 0 ? `Devices (${count})` : 'Manage Devices';
+    btn.title = count > 0
+      ? `${count} trusted device${count === 1 ? '' : 's'} registered for this Branch Admin`
+      : 'Manage trusted devices for this Branch Admin';
   }
 
   async function loadSystemManagementFromDb() {
@@ -391,13 +331,13 @@
           const btn = document.createElement('button');
           btn.className = 'btn btn-outline btn-sm';
           btn.type = 'button';
-          btn.textContent = a.geofence
-            ? `Location (${a.geofence.radiusMeters}m)`
-            : 'Set Location';
-          btn.title = a.geofence
-            ? `${a.geofence.label || 'Geofenced'}: ${a.geofence.latitude}, ${a.geofence.longitude} (${a.geofence.enforced ? 'Enforced' : 'Paused'})`
-            : 'Set allowed GPS login location for this Branch Admin';
-          btn.addEventListener('click', () => openSetLocationModal(a));
+          btn.dataset.branchAdminDevices = String(a.id);
+          const devCount = Number(a.trustedDeviceCount || 0);
+          btn.textContent = devCount > 0 ? `Devices (${devCount})` : 'Manage Devices';
+          btn.title = devCount > 0
+            ? `${devCount} trusted device${devCount === 1 ? '' : 's'} registered for this Branch Admin`
+            : 'Manage trusted devices for this Branch Admin';
+          btn.addEventListener('click', () => showDeviceManager(a));
           tdAction.append(btn);
           tr.append(tdName, tdEmail, tdBranch, tdStatus, tdAction);
           adminRowsBody.append(tr);
@@ -438,7 +378,7 @@
               link.href = `https://maps.google.com/?q=${encodeURIComponent(`${item.latitude},${item.longitude}`)}`;
               link.target = '_blank';
               link.rel = 'noopener noreferrer';
-              link.style.color = '#0284c7';
+              link.style.color = '#0d7a6c';
               link.style.fontWeight = '600';
               link.textContent = item.location || `${item.latitude}, ${item.longitude}`;
               tdLoc.append(link);

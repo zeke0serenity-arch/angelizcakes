@@ -45,14 +45,15 @@
     return csrfTokenCache;
   }
 
-  async function mutateJson(method, url, body) {
+  async function mutateJson(method, url, body, extraHeaders = {}) {
     const token = await getCsrfToken();
     try {
       return await requestJson(url, {
         method,
         headers: {
           "Content-Type": "application/json",
-          "X-CSRF-Token": token
+          "X-CSRF-Token": token,
+          ...extraHeaders
         },
         body: body !== undefined ? JSON.stringify(body) : undefined
       });
@@ -63,7 +64,8 @@
           method,
           headers: {
             "Content-Type": "application/json",
-            "X-CSRF-Token": fresh
+            "X-CSRF-Token": fresh,
+            ...extraHeaders
           },
           body: body !== undefined ? JSON.stringify(body) : undefined
         });
@@ -153,19 +155,6 @@
     }
   }
 
-  let idleTimer = null;
-  let idleMinutes = 30;
-  let idleBound = false;
-
-  function resetIdleTimer() {
-    if (!authState.authenticated) return;
-    window.clearTimeout(idleTimer);
-    idleTimer = window.setTimeout(() => {
-      alert(`Your session timed out after ${idleMinutes} minutes of inactivity.`);
-      logout();
-    }, Math.max(1, idleMinutes) * 60 * 1000);
-  }
-
   async function syncSystemSettings() {
     try {
       const res = await requestJson(`${API_BASE}/system-settings`, { cache: "no-store" });
@@ -173,14 +162,6 @@
         window.angelizSystemSettings = res.settings;
         const m = String(res.settings.currency || "PHP (₱)").match(/\(([^)]+)\)/);
         window.angelizCurrencySymbol = m ? m[1] : "₱";
-        idleMinutes = Number(res.settings.sessionTimeoutMinutes) || 30;
-        if (!idleBound) {
-          idleBound = true;
-          ["mousemove", "mousedown", "keydown", "touchstart", "scroll"].forEach(evt => {
-            window.addEventListener(evt, resetIdleTimer, { passive: true });
-          });
-        }
-        resetIdleTimer();
       }
     } catch (_err) {}
   }
@@ -197,7 +178,6 @@
   }
 
   async function logout() {
-    window.clearTimeout(idleTimer);
     try {
       await mutateJson("POST", `${API_BASE}/auth/logout`, {});
     } catch (_err) {
@@ -279,16 +259,14 @@
       return mutateJson("POST", `${API_BASE}/admin/branch-inventory/receive`, payload);
     },
     submitStockRequest(payload) {
-      const urg = String(payload.urgency || "Normal").toLowerCase();
-      return mutateJson("POST", `${API_BASE}/admin/notifications`, {
-        id: `stock-req-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        branchId: authState.branchId || undefined,
-        category: "Inventory",
-        categoryKey: "inventory",
-        priority: urg === "urgent" || urg === "high" ? "high" : "normal",
-        iconType: "inventory",
-        title: `Stock Request: ${payload.productName} (${payload.qty} units)`,
-        message: `Urgency: ${payload.urgency || "Normal"} | Needed by: ${payload.date || "ASAP"} | ${payload.reason || "Restock requested by branch manager."}`
+      return mutateJson("POST", `${API_BASE}/admin/stock-requests`, {
+        ref: payload.ref,
+        productId: payload.productId,
+        productName: payload.productName,
+        qty: payload.qty,
+        targetBranchId: payload.targetBranchId || null,
+        date: payload.date,
+        reason: payload.reason
       });
     },
     getBranchReportSummary(reportDate) {
@@ -339,7 +317,9 @@
     },
     markInternalThreadRead(branchId) {
       const targetId = authState.branchId || branchId;
-      return mutateJson("PATCH", `${API_BASE}/admin/internal-messages/${encodeURIComponent(targetId)}/read`, {});
+      return mutateJson("PATCH", `${API_BASE}/admin/internal-messages/${encodeURIComponent(targetId)}/read`, {}, {
+        "X-Skip-Loading-Overlay": "1"
+      });
     },
     getStaff() {
       return requestJson(`${API_BASE}/admin/staff`);

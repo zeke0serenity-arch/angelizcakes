@@ -16,10 +16,17 @@
   <main class="page">
 
     <!-- Page head -->
-    <div class="page-head">
+    <div class="page-head" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
       <div>
         <h1 class="page-title">Point of Sale Terminal</h1>
         <p class="page-sub">Build walk-in orders, review totals, and complete counter sales.</p>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <span id="posPrinterStatus" style="font-size:0.8rem;font-weight:700;padding:5px 10px;border-radius:999px;background:#fdf0f3;color:#6b5058;border:1px solid #f5d5de;">Printer: Not paired</span>
+        <button type="button" id="posPairPrinterBtn" style="display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:10px;border:1px solid #8c4e60;background:#8c4e60;color:#fff;font-weight:700;font-size:0.84rem;cursor:pointer;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+          Pair Printer
+        </button>
       </div>
     </div>
 
@@ -116,10 +123,10 @@
   </main>
 
   <footer class="footer">
-    <span>© 2024 Angeliz Cakes · Yashano Mall Branch</span>
+    <span id="posFooterBranch">© 2024 Angeliz Cakes · Branch POS</span>
     <div class="footer-links">
-      <a href="../shared/legal/privacy-policy.html" target="_blank" rel="noopener" data-footer="Privacy Policy">Privacy Policy</a>
-      <a href="../shared/legal/terms-and-conditions.html" target="_blank" rel="noopener" data-footer="Terms of Service">Terms of Service</a>
+      <a href="/shared/legal/privacy-policy.html" target="_blank" rel="noopener" data-footer="Privacy Policy">Privacy Policy</a>
+      <a href="/shared/legal/terms-and-conditions.html" target="_blank" rel="noopener" data-footer="Terms of Service">Terms of Service</a>
       <a data-footer="Support">Support</a>
     </div>
   </footer>
@@ -130,7 +137,6 @@
 <div class="modal" id="genericModal">
   <div class="modal-header">
     <h3 class="modal-title" id="modalTitle">Title</h3>
-    <button class="modal-close" onclick="closeModal()">×</button>
   </div>
   <div class="modal-body" id="modalBody"></div>
   <div class="modal-footer" id="modalFooter"></div>

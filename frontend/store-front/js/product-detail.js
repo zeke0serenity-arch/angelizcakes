@@ -71,7 +71,12 @@ window.initializeProductDetailFragment = async function initializeProductDetailF
   view.querySelector("[data-product-name]").textContent = product.name;
   view.querySelector("[data-product-summary-description]").textContent = details.description || product.description || "";
   view.querySelector("[data-product-summary-description]").hidden = !(details.description || product.description);
-  view.querySelector("[data-product-price]").textContent = product.price || "Ask for pricing";
+  const priceEl = view.querySelector("[data-product-price]");
+  if (product.originalPrice && product.price) {
+    priceEl.innerHTML = `<span style="display:flex;flex-direction:column;align-items:flex-start;gap:3px;"><span>Est. ${product.price}</span><span style="text-decoration:line-through;opacity:0.62;font-size:0.74em;">${product.originalPrice}</span>${product.promoLabel ? `<small style="padding:2px 8px;border-radius:999px;background:#fce4ec;color:#ad1457;font-size:0.62em;font-weight:700;">${product.promoLabel}</small>` : ""}</span>`;
+  } else {
+    priceEl.textContent = product.price ? `Est. ${product.price}` : "Ask for pricing";
+  }
   view.querySelector("[data-product-ingredients]").textContent = details.ingredients;
   const allergensEl = view.querySelector("[data-product-allergens]");
   if (allergensEl) {

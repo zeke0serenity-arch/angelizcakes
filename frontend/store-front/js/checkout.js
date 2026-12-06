@@ -35,7 +35,6 @@ window.initializeCheckoutFragment = function initializeCheckoutFragment(root, pr
   const receiptDate = root.querySelector("[data-receipt-date]");
   const receiptMethod = root.querySelector("[data-receipt-method]");
   const receiptPrice = root.querySelector("[data-receipt-price]");
-  const retouchesTitle = root.querySelector("#retouchesTitle");
   const shippingTotal = root.querySelector("[data-checkout-shipping]");
   const orderTotal = root.querySelector("[data-checkout-total]");
   const priceNote = root.querySelector("[data-checkout-price-note]");
@@ -43,7 +42,7 @@ window.initializeCheckoutFragment = function initializeCheckoutFragment(root, pr
     !form || !productImage || !deliveryAddressField || !pickupLocationField
     || !deliveryAddress || !recipientToggle || !recipientToggleGroup || !recipientFields
     || !form.elements.recipientName || !form.elements.recipientContact || !form.elements.recipientAddress
-    || !productName || !productPrice || !retouchesTitle || !shippingTotal
+    || !productName || !productPrice || !shippingTotal
     || !orderTotal || !priceNote || !form.elements.customerName
     || !form.elements.customerEmail || !form.elements.customerPhone
     || !form.elements.deliveryDate || !form.elements.deliveryTime || !form.elements.fulfillment
@@ -67,15 +66,6 @@ window.initializeCheckoutFragment = function initializeCheckoutFragment(root, pr
   productImage.alt = product.name;
   productName.textContent = product.name;
   productPrice.textContent = product.price || "To be confirmed";
-  const cakeCategories = new Set([
-    "cakes", "wedding", "birthday", "debut", "anniversary",
-    "baptism", "monthly milestone", "house blessing", "gender reveal cakes"
-  ]);
-  const isCakeProduct = cakeCategories.has(String(product.category || "").toLowerCase()) || /cake/i.test(String(product.category || product.name || ""));
-  retouchesTitle.textContent = isCakeProduct ? "Cake Retouches" : "Special Requests";
-  root.querySelectorAll(".cake-only").forEach(field => {
-    field.hidden = !isCakeProduct;
-  });
 
   const primaryBranch = (Array.isArray(window.storefrontData?.locations) && window.storefrontData.locations[0])
     || window.storefrontData?.location
@@ -135,6 +125,7 @@ window.initializeCheckoutFragment = function initializeCheckoutFragment(root, pr
   const localDate = new Date();
   const timezoneOffset = localDate.getTimezoneOffset() * 60000;
   form.elements.deliveryDate.min = new Date(localDate.getTime() - timezoneOffset).toISOString().slice(0, 10);
+  window.angelizAttachBookedDateIndicator?.(form.elements.deliveryDate);
   placeOrderButton.addEventListener("click", async () => {
     placeOrderButton.disabled = true;
     await deliveryShippingCtrl?.ensureQuoted?.();
@@ -153,10 +144,6 @@ window.initializeCheckoutFragment = function initializeCheckoutFragment(root, pr
         customerName: form.elements.customerName.value.trim(),
         customerEmail: form.elements.customerEmail.value.trim(),
         customerPhone: form.elements.customerPhone.value.trim(),
-        cakeAge: form.elements.cakeAge.value.trim(),
-        dedicationName: form.elements.dedicationName.value.trim(),
-        cakeCharacter: form.elements.cakeCharacter.value.trim(),
-        itemSpecifications: form.elements.itemSpecifications.value.trim(),
         forSomeoneElse: Boolean(recipientToggle.checked),
         recipientName: recipientToggle.checked ? form.elements.recipientName.value.trim() : "",
         recipientContact: recipientToggle.checked ? form.elements.recipientContact.value.trim() : "",
@@ -165,6 +152,9 @@ window.initializeCheckoutFragment = function initializeCheckoutFragment(root, pr
         deliveryDate: form.elements.deliveryDate.value,
         deliveryTime: form.elements.deliveryTime.value,
         fulfillment: form.elements.fulfillment.value,
+        shippingFee: form.elements.fulfillment.value !== "pickup" && activeShippingQuote?.inRange
+          ? Number(activeShippingQuote.shippingFee || 0)
+          : 0,
         deliveryAddress: deliveryAddress.value.trim(),
         paymentMethod: "",
         orderTotal: orderTotal.textContent.trim(),

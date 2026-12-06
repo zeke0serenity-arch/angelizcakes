@@ -200,16 +200,22 @@
     renderTable();
   }
 
+  let otherBranches = [];
+
   async function loadInventoryFromDb(){
     if (!window.branchAdminApi?.getPosProducts) {
       renderAll();
       return;
     }
     try {
-      const [prodRes, lotRes] = await Promise.all([
+      const [prodRes, lotRes, catRes] = await Promise.all([
         window.branchAdminApi.getPosProducts(),
-        window.branchAdminApi.getInventoryLots ? window.branchAdminApi.getInventoryLots() : Promise.resolve({ items: [] })
+        window.branchAdminApi.getInventoryLots ? window.branchAdminApi.getInventoryLots() : Promise.resolve({ items: [] }),
+        window.branchAdminApi.getCatalog ? window.branchAdminApi.getCatalog().catch(() => ({ branches: [] })) : Promise.resolve({ branches: [] })
       ]);
+      const currentBranchId = Number(window.branchAdminApi?.state?.branchId || 0);
+      const rawBranches = Array.isArray(catRes?.branches) ? catRes.branches : [];
+      otherBranches = rawBranches.filter(b => b && b.isActive !== false && Number(b.id) !== currentBranchId);
       const prods = (Array.isArray(prodRes.items) ? prodRes.items : [])
         .filter(item => item && item.showPOS === true && !item.allowCustomization && item.isActive !== false);
       const lots = Array.isArray(lotRes.items) ? lotRes.items : [];
@@ -444,7 +450,22 @@
       }
       deliverySeq++;
       hideOverlay('#deliveryModal');
+      if (activeReceivingStockReqId) {
+        const reqToClose = activeReceivingStockReqId;
+        activeReceivingStockReqId = null;
+        try {
+          const csrfRes = await fetch('/api/v1/auth/csrf', { credentials: 'include' });
+          const csrfData = await csrfRes.json().catch(() => ({}));
+          await fetch(`/api/v1/admin/stock-requests/${encodeURIComponent(reqToClose)}/decision`, {
+            method: 'PATCH',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfData.csrfToken || '' },
+            body: JSON.stringify({ status: 'Received' })
+          });
+        } catch (_e) {}
+      }
       await loadInventoryFromDb();
+      await loadBranchStockRequests();
       toast('Delivery saved. ' + totalUnits + ' units added.');
     } catch (error) {
       renderDeliveryItems();
@@ -471,14 +492,25 @@
     $('#reqQty').placeholder = 'e.g. ' + suggest;
   }
 
+  function fillRequestBranchSelect(){
+    const sel = $('#reqBranch');
+    if (!sel) return;
+    const opts = otherBranches.map(b => (
+      '<option value="' + esc(b.id) + '">' + esc(b.name || ('Branch #' + b.id)) + '</option>'
+    ));
+    opts.push('<option value="owner">Owner / Main Supply</option>');
+    sel.innerHTML = opts.join('');
+    sel.value = otherBranches.length ? String(otherBranches[0].id) : 'owner';
+  }
+
   function openRequestModal(productId){
     $('#reqRef').value = 'REQ-' + String(requestSeq).padStart(4,'0');
     $('#reqQty').value = '';
     $('#reqReason').value = '';
-    $('#reqUrgency').value = 'Normal';
     $('#reqDate').value = isoDate(3);
 
     fillRequestSelect();
+    fillRequestBranchSelect();
 
     if(productId){
       $('#reqProduct').value = productId;
@@ -493,6 +525,10 @@
   $('#submitRequestBtn').addEventListener('click', async () => {
     const productId = $('#reqProduct').value;
     const qty = parseInt($('#reqQty').value, 10);
+    const branchSelect = $('#reqBranch');
+    const rawBranchVal = branchSelect ? branchSelect.value : 'owner';
+    const targetBranchId = rawBranchVal && rawBranchVal !== 'owner' ? Number(rawBranchVal) : null;
+    const targetBranchName = branchSelect?.selectedOptions?.[0]?.textContent || 'Owner / Main Supply';
 
     if(!productId){ toast('Please choose a product first.', 'warn'); return; }
     if(!qty || qty < 1){ toast('Please enter how many units you need.', 'warn'); return; }
@@ -505,7 +541,8 @@
       productId: product.id,
       productName: product.name,
       qty: qty,
-      urgency: $('#reqUrgency').value,
+      targetBranchId: targetBranchId,
+      targetBranchName: targetBranchName,
       date: $('#reqDate').value || isoDate(3),
       reason: $('#reqReason').value.trim(),
       status: 'Submitted'
@@ -520,7 +557,8 @@
       requests.unshift(reqPayload);
       requestSeq++;
       hideOverlay('#requestModal');
-      toast('Stock request sent to the owner.');
+      await loadBranchStockRequests();
+      toast('Stock request sent to ' + targetBranchName + '.');
     } catch (err) {
       toast(err.message || 'Could not submit stock request.', 'warn');
     } finally {
@@ -533,9 +571,6 @@
      ============================================================ */
   $('#logDeliveryBtn').addEventListener('click', openDeliveryModal);
   $('#requestStockBtn').addEventListener('click', () => openRequestModal(''));
-  document.addEventListener('ac:quickaction', event => {
-    if(event.detail && event.detail.action === 'request-stock') openRequestModal('');
-  });
 
   document.addEventListener('click', e => {
     const btn = e.target.closest('[data-request]');
@@ -547,8 +582,93 @@
   $('#invFilter').addEventListener('change', renderTable);
 
   /* ============================================================
+     MY STOCK REQUESTS (Branch <-> Owner round-trip)
+     ============================================================ */
+  let activeReceivingStockReqId = null;
+  let branchStockRequests = [];
+
+  async function loadBranchStockRequests() {
+    const tbody = $('#branchStockRequestRows');
+    if (!tbody) return;
+    try {
+      const res = await fetch('/api/v1/admin/stock-requests', { credentials: 'include' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Could not load stock requests.');
+      branchStockRequests = Array.isArray(data.items) ? data.items : [];
+      renderBranchStockRequests();
+    } catch (err) {
+      tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:#a61d24;padding:16px;">${String(err.message || 'Could not load stock requests.').replace(/[<>&]/g, '')}</td></tr>`;
+    }
+  }
+
+  function renderBranchStockRequests() {
+    const tbody = $('#branchStockRequestRows');
+    if (!tbody) return;
+    tbody.replaceChildren();
+    if (!branchStockRequests.length) {
+      tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:#6b5058;padding:18px;">No stock requests submitted yet.</td></tr>';
+      return;
+    }
+    branchStockRequests.forEach(req => {
+      const tr = document.createElement('tr');
+      const stLower = String(req.status || 'Pending').toLowerCase();
+      [
+        req.createdAt ? String(req.createdAt).slice(0, 10) : '—',
+        req.productName || 'Product',
+        req.qty ? `${req.qty} units` : '—',
+        req.targetBranchName || 'Owner / Main',
+        req.preferredDate || '—'
+      ].forEach(val => {
+        const td = document.createElement('td');
+        td.textContent = val;
+        tr.appendChild(td);
+      });
+
+      const statusTd = document.createElement('td');
+      const badge = document.createElement('span');
+      badge.style.cssText = `display:inline-block;padding:2px 9px;border-radius:999px;font-size:0.76rem;font-weight:700;${
+        stLower === 'approved' ? 'background:#e8f8f5;color:#1b6b5c;'
+        : stLower === 'received' ? 'background:#e3f2fd;color:#1565c0;'
+        : stLower === 'rejected' ? 'background:#fdecea;color:#b71c1c;'
+        : 'background:#fff3cd;color:#856404;'
+      }`;
+      badge.textContent = req.status || 'Pending';
+      statusTd.appendChild(badge);
+      tr.appendChild(statusTd);
+
+      const noteTd = document.createElement('td');
+      noteTd.textContent = req.ownerNote || '—';
+      tr.appendChild(noteTd);
+
+      const actionTd = document.createElement('td');
+      if (stLower === 'approved') {
+        const logBtn = document.createElement('button');
+        logBtn.type = 'button';
+        logBtn.className = 'btn-primary';
+        logBtn.style.cssText = 'padding:5px 10px;font-size:0.78rem;';
+        logBtn.textContent = 'Log Receipt';
+        logBtn.addEventListener('click', () => {
+          activeReceivingStockReqId = req.id;
+          openDeliveryModal();
+          const matchProd = catalog.find(p =>
+            (req.productId && (String(p.id) === String(req.productId) || String(p.dbId) === String(req.productId)))
+            || String(p.name || '').toLowerCase() === String(req.productName || '').toLowerCase()
+          );
+          if (matchProd && $('#delProduct')) $('#delProduct').value = matchProd.id;
+          if ($('#delQty') && req.qty) $('#delQty').value = String(req.qty);
+        });
+        actionTd.appendChild(logBtn);
+      } else {
+        actionTd.innerHTML = `<span style="color:#6b5058;font-size:0.8rem;">${stLower === 'received' ? 'Completed' : (stLower === 'rejected' ? 'Closed' : 'Awaiting owner')}</span>`;
+      }
+      tr.appendChild(actionTd);
+      tbody.appendChild(tr);
+    });
+  }
+
+  /* ============================================================
      init
      ============================================================ */
-  loadInventoryFromDb();
+  loadInventoryFromDb().then(loadBranchStockRequests);
 
 })();

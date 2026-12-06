@@ -1,12 +1,12 @@
 :root {
   --pink-bg: #fce4ea;
   --pink-deep: #9a4560;
-  --pink-deep-hover: #0284c7;
+  --pink-deep-hover: #0a6357;
   --input-bg: #ffffff;
   --ink: #3a2830;
   --muted-ink: #6b5058;
   --white: #ffffff;
-  --rose-link: #0284c7;
+  --rose-link: #0d7a6c;
   --card-border: #f5d5de;
   --slide-ease: cubic-bezier(0.65, 0, 0.35, 1);
   --slide-dur: 0.65s;
@@ -22,7 +22,7 @@ html,
 body {
   height: 100%;
   font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-  background: linear-gradient(135deg, #fdf0f3 0%, #fce4ea 40%, #e0f2fe 100%);
+  background: linear-gradient(135deg, #fdf0f3 0%, #fce4ea 40%, #e0fff9 100%);
   color: var(--ink);
   overflow-x: hidden;
   -webkit-text-size-adjust: 100%;
@@ -83,14 +83,16 @@ body {
 .auth-back-pill {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: clamp(7px, 1.2vw, 9px) clamp(12px, 2vw, 16px);
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  padding: 0;
   border-radius: 999px;
   background: rgba(255, 248, 250, 0.96);
   backdrop-filter: blur(10px);
   color: #9a4560;
   text-decoration: none;
-  font-size: clamp(0.74rem, 1.3vw, 0.84rem);
+  font-size: 15px;
   font-weight: 700;
   border: 1px solid #f5d5de;
   box-shadow: 0 4px 14px rgba(58, 40, 48, 0.1);
@@ -99,7 +101,7 @@ body {
 
 .auth-back-pill:hover {
   background: #ffffff;
-  color: #0284c7;
+  color: #9a4560;
   transform: translateY(-1px);
 }
 
@@ -109,7 +111,7 @@ body {
   width: 100vw;
   min-height: 100dvh;
   overflow: hidden;
-  background: linear-gradient(135deg, #fdf0f3 0%, #fce4ea 40%, #e0f2fe 100%);
+  background: linear-gradient(135deg, #fdf0f3 0%, #fce4ea 40%, #e0fff9 100%);
 }
 
 .auth-backdrop-photo {
@@ -297,9 +299,9 @@ body {
 
 .auth-field input:focus {
   outline: none;
-  border-color: #0284c7;
+  border-color: #b6fff4;
   background: #fff;
-  box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.14);
+  box-shadow: 0 0 0 3px rgba(182, 255, 244, 0.14);
 }
 
 .auth-submit-btn {
@@ -322,8 +324,9 @@ body {
 }
 
 .auth-submit-btn:hover {
-  background: linear-gradient(135deg, #38bdf8, #0284c7);
-  box-shadow: 0 8px 20px rgba(2, 132, 199, 0.25);
+  background: linear-gradient(135deg, #b6fff4 0%, #69ffe8 28%, #32d4be 52%, #0e9e8b 78%, #0b8575 100%);
+  color: #3a2830;
+  box-shadow: 0 8px 20px rgba(182, 255, 244, 0.55);
   transform: translateY(-1px);
 }
 
@@ -427,9 +430,9 @@ body {
 
 .auth-google-circle:hover {
   transform: translateY(-2px) scale(1.05);
-  color: #0284c7;
-  border-color: #0284c7;
-  box-shadow: 0 10px 22px rgba(2, 132, 199, 0.2);
+  color: #9a4560;
+  border-color: #b6fff4;
+  box-shadow: 0 10px 22px rgba(182, 255, 244, 0.2);
 }
 
 /* Tablet (769px - 1024px): keep wave stack wide enough so 56% safe zone fits comfortably */
@@ -467,7 +470,7 @@ body {
     top: 165px;
     bottom: 0;
     height: calc(100dvh - 165px);
-    background: linear-gradient(180deg, #fff8fa 0%, #fdf0f3 60%, #e0f2fe 100%);
+    background: linear-gradient(180deg, #fff8fa 0%, #fdf0f3 60%, #e0fff9 100%);
     border-top-left-radius: 26px;
     border-top-right-radius: 26px;
     box-shadow: 0 -10px 28px rgba(58, 40, 48, 0.16);

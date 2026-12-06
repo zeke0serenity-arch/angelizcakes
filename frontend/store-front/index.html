@@ -21,13 +21,27 @@
 
     <nav class="nav-menu" id="navMenu" aria-label="Primary navigation">
       <a href="#home" class="nav-link active">Home</a>
-      <a href="#menu" class="nav-link">Menu</a>
-      <a href="#customize" class="nav-link">Customize</a>
-      <a href="#services" class="nav-link">Services</a>
+      <div class="nav-dropdown">
+        <button class="nav-link nav-dropdown-toggle" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="navServicesMenu">
+          Services <i class="fa-solid fa-chevron-down nav-dropdown-caret" aria-hidden="true"></i>
+        </button>
+        <div class="nav-dropdown-menu" id="navServicesMenu">
+          <a href="#menu" class="nav-link nav-sublink">Cakes</a>
+          <a href="#customize" class="nav-link nav-sublink">Customize</a>
+          <a href="#services" class="nav-link nav-sublink">Food Packages</a>
+        </div>
+      </div>
       <a href="#gallery" class="nav-link">Gallery</a>
-      <a href="#locations" class="nav-link">Locations</a>
-      <a href="#about" class="nav-link">About</a>
-      <a href="#contact" class="nav-link">Contact</a>
+      <div class="nav-dropdown">
+        <button class="nav-link nav-dropdown-toggle" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="navAboutMenu">
+          About Us <i class="fa-solid fa-chevron-down nav-dropdown-caret" aria-hidden="true"></i>
+        </button>
+        <div class="nav-dropdown-menu" id="navAboutMenu">
+          <a href="#locations" class="nav-link nav-sublink">Visit Us</a>
+          <a href="#about" class="nav-link nav-sublink">Our Story</a>
+          <a href="#contact" class="nav-link nav-sublink">Get in Touch</a>
+        </div>
+      </div>
     </nav>
 
     <div class="nav-actions">
@@ -42,9 +56,16 @@
         <i class="fa-regular fa-heart" aria-hidden="true"></i>
         <span class="badge" id="favCount">0</span>
       </button>
-      <button class="nav-icon-btn profile-nav-btn" id="profileIcon" type="button" aria-label="Open customer profile" aria-controls="storefrontBodyMount" aria-expanded="false">
-        <i class="fa-regular fa-user" aria-hidden="true"></i>
+      <button class="nav-icon-btn" id="navMsgIcon" type="button" aria-label="Message Owner or Branch" aria-controls="msgOverlay" aria-expanded="false" title="Messages">
+        <i class="fa-regular fa-comments" aria-hidden="true"></i>
       </button>
+      <div class="profile-nav-wrap">
+        <button class="nav-icon-btn profile-nav-btn" id="profileIcon" type="button" aria-label="Open customer profile" aria-controls="storefrontBodyMount" aria-expanded="false">
+          <i class="fa-regular fa-user" aria-hidden="true"></i>
+          <span class="badge profile-update-badge" id="profileUpdateBadge" hidden>0</span>
+        </button>
+        <span class="profile-nav-firstname" id="profileFirstName" hidden></span>
+      </div>
     </div>
 
     <button class="nav-toggle" id="navToggle" type="button" aria-label="Open navigation menu" aria-controls="navMenu" aria-expanded="false">
@@ -101,9 +122,9 @@
         <h4 class="footer-heading">EXPLORE</h4>
         <ul class="footer-links">
           <li><a href="#home">Home</a></li>
-          <li><a href="#menu">Menu</a></li>
+          <li><a href="#menu">Cakes</a></li>
           <li><a href="#customize">Customize Cake</a></li>
-          <li><a href="#contact">Contact Us</a></li>
+          <li><a href="#contact">Get in Touch</a></li>
         </ul>
       </div>
       <div class="footer-col">
@@ -155,6 +176,34 @@
   </div>
 
   <script src="../shared/mutation-overlay.js"></script>
+  <script src="../shared/image-optimizer.js"></script>
+  <div class="panel-overlay" id="msgOverlay" aria-hidden="true">
+    <aside class="side-panel" role="dialog" aria-modal="true" aria-labelledby="msgDrawerTitle">
+      <div class="panel-header">
+        <div>
+          <span class="panel-eyebrow">DIRECT MESSAGES</span>
+          <h3 id="msgDrawerTitle">Message Us</h3>
+        </div>
+        <button class="icon-close" type="button" data-close-msg-panel aria-label="Close Messages">
+          <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+        </button>
+      </div>
+      <div style="padding:12px 16px;border-bottom:1px solid #f5d5de;">
+        <label style="display:block;font-size:0.78rem;font-weight:700;color:#5a4048;margin-bottom:4px;" for="sfMsgRecipientSelect">Send to</label>
+        <select id="sfMsgRecipientSelect" style="width:100%;padding:8px 10px;border-radius:10px;border:1px solid #f5d5de;font:inherit;color:#3a2830;background:#fff;">
+          <option value="owner">Owner (Main Cake Shop)</option>
+        </select>
+      </div>
+      <div id="sfMsgThreadList" style="flex:1;overflow-y:auto;padding:14px 16px;display:flex;flex-direction:column;gap:10px;">
+        <p style="font-size:0.86rem;color:#6b5058;">Sign in to message the owner or a branch directly.</p>
+      </div>
+      <form id="sfMsgSendForm" style="padding:12px 16px;border-top:1px solid #f5d5de;display:flex;gap:8px;">
+        <input id="sfMsgInput" type="text" placeholder="Type your message…" maxlength="1000" required style="flex:1;padding:9px 12px;border-radius:10px;border:1px solid #f5d5de;font:inherit;">
+        <button type="submit" style="padding:9px 14px;border:0;border-radius:10px;background:#8c4e60;color:#fff;font-weight:700;cursor:pointer;">Send</button>
+      </form>
+    </aside>
+  </div>
+
   <script src="js/storefront-api.js"></script>
   <script src="storefront-ajax.js"></script>
 </body>

@@ -13,8 +13,8 @@
   --ink:#3d2a30;
   --ink-soft:#5c4450;
   --muted:#8a6b74;
-  --green-500:#5fbf8a;
-  --green-700:#2f7d55;
+  --green-500:#b6fff4;
+  --green-700:#0d7a6c;
   --amber-500:#e5a24a;
   --amber-700:#a06c1f;
   --red-500:#d94a6e;
@@ -92,14 +92,14 @@ button{font-family:inherit}
 .kpi-card{background:#fff;border:1px solid var(--pink-150);border-radius:16px;padding:16px;box-shadow:var(--shadow-sm);position:relative;overflow:hidden;transition:transform .22s,box-shadow .22s,border-color .22s}
 .kpi-card:hover{transform:translateY(-2px);box-shadow:var(--shadow-md);border-color:var(--pink-300)}
 .kpi-card::after{content:"";position:absolute;right:-30px;top:-30px;width:100px;height:100px;border-radius:50%;background:rgba(255,179,193,.14);pointer-events:none}
-.kpi-card.kpi-green::after{background:rgba(95,191,138,.14)}
+.kpi-card.kpi-green::after{background:rgba(182, 255, 244,.14)}
 .kpi-card.kpi-amber::after{background:rgba(229,162,74,.14)}
 .kpi-card.kpi-info::after{background:rgba(226,115,150,.14)}
 .kpi-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
 .kpi-label{font-size:10.5px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
 .kpi-icon{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;color:var(--pink-700);background:rgba(255,143,163,.18)}
 .kpi-icon .ico{width:16px;height:16px}
-.kpi-green .kpi-icon{background:rgba(95,191,138,.16);color:var(--green-700)}
+.kpi-green .kpi-icon{background:rgba(182, 255, 244,.16);color:var(--green-700)}
 .kpi-amber .kpi-icon{background:rgba(229,162,74,.16);color:var(--amber-700)}
 .kpi-info .kpi-icon{background:rgba(226,115,150,.18);color:var(--pink-700)}
 .kpi-value{font-size:24px;font-weight:800;letter-spacing:-.7px;line-height:1.05;font-variant-numeric:tabular-nums;color:var(--ink)}
@@ -142,7 +142,7 @@ button{font-family:inherit}
 .tile-photo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
 
 .stock-badge{position:absolute;top:6px;right:6px;padding:2px 7px;border-radius:999px;font-size:9px;font-weight:800;letter-spacing:.03em;white-space:nowrap;background:#fff;box-shadow:0 2px 6px rgba(0,0,0,.15);z-index:2}
-.stock-badge.in-stock{background:rgba(95,191,138,.95);color:#fff}
+.stock-badge.in-stock{background:rgba(14, 158, 139, .95);color:#fff}
 .stock-badge.low{background:rgba(229,162,74,.95);color:#fff}
 .stock-badge.out{background:rgba(217,74,110,.95);color:#fff}
 
@@ -280,7 +280,7 @@ button{font-family:inherit}
 .toast-container{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:10px;z-index:300;pointer-events:none;align-items:center}
 .toast{padding:12px 18px;background:var(--ink);color:#fff;border-radius:12px;font-size:13px;font-weight:600;box-shadow:0 10px 30px rgba(0,0,0,.2);opacity:0;transform:translateY(20px);transition:.3s;max-width:min(420px,calc(100vw - 32px));text-align:center}
 .toast.show{opacity:1;transform:translateY(0)}
-.toast-success{background:#2f7d55}
+.toast-success{background:#b6fff4;color:#3A2830}
 .toast-error{background:#a8455f}
 .toast-info{background:var(--pink-700)}
 

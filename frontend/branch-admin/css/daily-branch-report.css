@@ -1,7 +1,7 @@
 .daily-report-page{
   --pink-50:#fcf6f7; --pink-100:#fff0f3; --pink-150:#f2e3e6; --pink-300:#ffb3c1;
   --pink-400:#ff8fa3; --pink-600:#e27396; --pink-700:#b65272;
-  --ink:#3d2a30; --muted:#8a6b74; --green-700:#2f7d55;
+  --ink:#3d2a30; --muted:#8a6b74; --green-700:#0d7a6c;
   --shadow-lg:0 20px 44px rgba(182,82,114,.16);
   --grad-pink:linear-gradient(135deg,#ff8fa3 0%,#e27396 55%,#b65272 100%);
   --radius:16px;
@@ -86,8 +86,8 @@ input[readonly]{background:#f7edf0; color:var(--ink); font-weight:800; cursor:no
 
 /* Checkbox */
 .confirm-box{
-  display:flex; align-items:center; gap:10px; background:rgba(95,191,138,.08);
-  border:1px solid rgba(95,191,138,.2); padding:14px; border-radius:10px; cursor:pointer;
+  display:flex; align-items:center; gap:10px; background:rgba(182, 255, 244,.08);
+  border:1px solid rgba(182, 255, 244,.2); padding:14px; border-radius:10px; cursor:pointer;
 }
 .confirm-box input{width:18px; height:18px; accent-color:var(--green-700); cursor:pointer;}
 .confirm-text{font-size:12.5px; font-weight:700; color:var(--green-700);}
@@ -109,7 +109,7 @@ input[readonly]{background:#f7edf0; color:var(--ink); font-weight:800; cursor:no
   background:var(--ink); box-shadow:0 10px 30px rgba(0,0,0,.2); opacity:0; transform:translateY(10px); transition:.3s;
 }
 .toast.show{opacity:1; transform:translateY(0);}
-.toast-success{background:#2f7d55;}
+.toast-success{background:#b6fff4;color:#3A2830;}
 .toast-error{background:#a8455f;}
 
 /* Responsive */

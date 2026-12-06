@@ -3,10 +3,10 @@
   // Specialty offerings shown in the chart
   const channels = [
     { key:'cakes', label:'Custom Cakes', color:'#E8A0B5' },
-    { key:'grazing', label:'Grazing Tables', color:'#7dd3fc' },
-    { key:'pastry', label:'Pastry Buffets', color:'#A8C8E8' },
+    { key:'grazing', label:'Grazing Tables', color:'#0e9e8b' },
+    { key:'pastry', label:'Pastry Buffets', color:'#32d4be' },
     { key:'party', label:'Party Packages', color:'#D47A97' },
-    { key:'bundles', label:'Food Bundles', color:'#0284c7' }
+    { key:'bundles', label:'Food Bundles', color:'#0a6357' }
   ];
 
   // Values per period: [custom cakes, grazing tables, pastry buffets, party packages, food bundles]
@@ -74,7 +74,7 @@
 
       parts.push(`<text x="${center}" y="${H-14}" text-anchor="middle" font-size="11" fill="#8B6B78" font-family="Inter,sans-serif">${item.label}</text>`);
       parts.push(`<rect x="${x}" y="${y}" width="${barWidth}" height="${height}" rx="7" fill="${item.color}"/>`);
-      parts.push(`<text x="${center}" y="${y-9}" text-anchor="middle" font-size="10" font-weight="700" fill="#0284c7" font-family="Inter,sans-serif">${fmtFull(item.value)}</text>`);
+      parts.push(`<text x="${center}" y="${y-9}" text-anchor="middle" font-size="10" font-weight="700" fill="#3A2830" font-family="Inter,sans-serif">${fmtFull(item.value)}</text>`);
     });
 
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
@@ -181,10 +181,11 @@
           const amt = Number(b.confirmedPrice ?? b.total ?? 0);
           overall += amt;
           packages += amt;
-          const cat = String(b.package?.category || b.eventType || '').toLowerCase();
-          if (cat.includes('graz')) grazing += amt;
-          else if (cat.includes('pastry')) pastry += amt;
-          else if (cat.includes('party')) party += amt;
+          const pkgKey = String(b.packageId || b.package?.id || '').toLowerCase();
+          const cat = String(b.package?.category || b.packageTitle || b.eventType || '').toLowerCase();
+          if (pkgKey.startsWith('graz') || cat.includes('graz')) grazing += amt;
+          else if (pkgKey.startsWith('pastry') || cat.includes('pastry')) pastry += amt;
+          else if (pkgKey.startsWith('party') || cat.includes('party')) party += amt;
           else bundles += amt;
         });
         chartData[period] = [cakes, grazing, pastry, party, bundles];

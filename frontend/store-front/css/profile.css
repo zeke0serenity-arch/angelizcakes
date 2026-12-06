@@ -104,10 +104,10 @@
   display: inline-flex;
   margin-top: 15px;
   padding: 7px 11px;
-  border: 1px solid #d5e9d8;
+  border: 1px solid #ccf9f1;
   border-radius: 99px;
-  background: #f0faf1;
-  color: #356342;
+  background: #f2fffd;
+  color: #9a4560;
   font-size: 11px;
   font-weight: 700;
 }
@@ -325,9 +325,9 @@
 .profile-page-heading {
   position: relative;
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 20px;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 16px;
   margin-bottom: 26px;
 }
 
@@ -342,7 +342,8 @@
 .profile-page-heading > div > p:last-child {
   margin: 0;
   color: #6f5c53;
-  line-height: 1.6;
+  font-size: 0.85rem;
+  line-height: 1.5;
 }
 
 .profile-eyebrow {
@@ -363,19 +364,21 @@
 
 .profile-back-button {
   display: inline-flex;
+  width: 42px;
+  height: 42px;
   min-height: 42px;
-  flex: 0 0 auto;
+  flex: 0 0 42px;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  padding: 9px 16px;
+  padding: 0;
   border: 1px solid #8c4e60;
   border-radius: 999px;
   background: #fff;
   color: #8c4e60;
   cursor: pointer;
-  font-size: 12px;
+  font-size: 15px;
   font-weight: 800;
+  text-decoration: none;
 }
 
 .profile-back-button:hover {
@@ -1332,8 +1335,8 @@
   align-items: center;
   gap: 14px;
   padding: 18px;
-  background: linear-gradient(135deg, #f3fbf5, #fff);
-  border-color: #c9e6d0;
+  background: linear-gradient(135deg, #f2fffd, #fff);
+  border-color: #ccf9f1;
 }
 
 .profile-delivery-icon {
@@ -1342,8 +1345,8 @@
   height: 46px;
   place-items: center;
   border-radius: 50%;
-  background: #e6f5ea;
-  color: #176b3e;
+  background: #e0fff9;
+  color: #9a4560;
 }
 
 .profile-delivery-banner h2 {
@@ -1367,15 +1370,15 @@
   gap: 7px;
   padding: 9px 13px;
   border-radius: 9px;
-  background: #087a3b;
-  color: #fff;
+  background: linear-gradient(135deg, #b6fff4 0%, #69ffe8 28%, #32d4be 52%, #0e9e8b 78%, #0b8575 100%);
+  color: #3a2830;
   font-size: 11px;
   font-weight: 800;
   white-space: nowrap;
 }
 
 .profile-grabfood-link:hover {
-  background: #05612f;
+  background: #0a6357;
   color: #fff;
 }
 

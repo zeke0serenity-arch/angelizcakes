@@ -1,7 +1,6 @@
 import asyncio
 import os
 import secrets
-from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
 import requests
@@ -228,7 +227,6 @@ google = oauth.register(
             'https://www.googleapis.com/auth/userinfo.email',
             'https://www.googleapis.com/auth/userinfo.profile',
             'https://www.googleapis.com/auth/user.addresses.read',
-            'https://www.googleapis.com/auth/user.birthday.read',
             'https://www.googleapis.com/auth/user.emails.read',
             'https://www.googleapis.com/auth/user.phonenumbers.read',
         ]),
@@ -309,9 +307,23 @@ def oauth_redirect_uri(endpoint: str) -> str:
     return url_for(endpoint, _external=True)
 
 
+def _safe_oauth_next(raw_next: str | None) -> str | None:
+    if not raw_next:
+        return None
+    candidate = str(raw_next).strip()
+    if not candidate.startswith("/") or candidate.startswith("//") or "\\" in candidate:
+        return None
+    return candidate
+
+
 @app.route('/login/google')
 def google_login():
     try:
+        next_target = _safe_oauth_next(request.args.get('next'))
+        if next_target:
+            session['oauth_next'] = next_target
+        else:
+            session.pop('oauth_next', None)
         redirect_uri = oauth_redirect_uri('google_authorize_callback')
         return google.authorize_redirect(redirect_uri)
     except requests.RequestException:
@@ -337,11 +349,10 @@ def google_authorize_callback():
     street_address = None
     city = None
     postal_code = None
-    birthday_dt = None
     try:
         people_response = google.get(
             'https://people.googleapis.com/v1/people/me',
-            params={'personFields': 'phoneNumbers,addresses,birthdays,emailAddresses'},
+            params={'personFields': 'phoneNumbers,addresses,emailAddresses'},
         )
         people_response.raise_for_status()
         people_data = people_response.json()
@@ -382,23 +393,6 @@ def google_authorize_callback():
                     street_address = raw_street[:250] if raw_street else None
                     city = raw_city[:120] if raw_city else None
                     postal_code = raw_postal[:30] if raw_postal else None
-
-            birthdays = people_data.get('birthdays', [])
-            if isinstance(birthdays, list):
-                for entry in birthdays:
-                    if not isinstance(entry, dict):
-                        continue
-                    bdate = entry.get('date')
-                    if isinstance(bdate, dict):
-                        year = bdate.get('year')
-                        month = bdate.get('month')
-                        day = bdate.get('day')
-                        if all(isinstance(v, int) for v in (year, month, day)) and year >= 1900:
-                            try:
-                                birthday_dt = datetime(year, month, day, tzinfo=timezone.utc)
-                                break
-                            except ValueError:
-                                continue
     except requests.HTTPError as error:
         if error.response is not None and error.response.status_code == 403:
             app.logger.warning(
@@ -455,7 +449,6 @@ def google_authorize_callback():
                             'address': street_address,
                             'city': city,
                             'postalCode': postal_code,
-                            'birthday': birthday_dt,
                         })
                     else:
                         existing_google_account = await transaction.googleaccount.find_unique(
@@ -487,8 +480,6 @@ def google_authorize_callback():
                     missing_profile_updates['city'] = city
                 if postal_code is not None and not customer.postalCode:
                     missing_profile_updates['postalCode'] = postal_code
-                if birthday_dt is not None and not customer.birthday:
-                    missing_profile_updates['birthday'] = birthday_dt
                 if missing_profile_updates:
                     customer = await transaction.customer.update(
                         where={'id': customer.id},
@@ -533,6 +524,7 @@ def google_authorize_callback():
         app.logger.exception('Could not create or link the Google customer account')
         return jsonify({'error': 'Could not complete Google sign-in'}), 503
 
+    next_target = _safe_oauth_next(session.get('oauth_next'))
     session.clear()
     session['identity'] = {
         'id': customer.id,
@@ -541,7 +533,7 @@ def google_authorize_callback():
         'name': customer.name,
     }
     session['csrf_token'] = secrets.token_urlsafe(32)
-    return redirect(url_for('homepage'))
+    return redirect(next_target or url_for('homepage'))
 
 if __name__ == '__main__':
     if app_environment == 'production':

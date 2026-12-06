@@ -1,14 +1,13 @@
 <main id="storefrontProfile" class="customer-profile-page">
 <div class="profile-dashboard profile-fragment">
   <header class="profile-page-heading">
+    <a class="profile-back-button" href="../index.html#home" data-storefront-back aria-label="Back" title="Back">
+      <i class="fa-solid fa-arrow-left" aria-hidden="true"></i>
+    </a>
     <div>
       <h1 tabindex="-1">My Account</h1>
       <p>Manage your details, saved favorites, and customer activity.</p>
     </div>
-    <a class="profile-back-button" href="../index.html#home" data-storefront-back aria-label="Go back to the previous view">
-      <i class="fa-solid fa-arrow-left" aria-hidden="true"></i>
-      <span>Back</span>
-    </a>
   </header>
 
   <div class="profile-dashboard-layout">
@@ -78,22 +77,17 @@
               <input id="profileName" name="fullName" type="text" autocomplete="name" required>
             </div>
             <div class="profile-field">
-              <label for="profileBirthday">Birthday <span class="optional">(Optional)</span></label>
-              <input id="profileBirthday" name="birthday" type="date" autocomplete="bday">
-            </div>
-            <div class="profile-field">
               <label for="customerProfileEmail">Email Address <span aria-hidden="true">*</span></label>
-              <input id="customerProfileEmail" name="email" type="email" autocomplete="email" aria-describedby="customerProfileEmailHelp" required readonly>
+              <input id="customerProfileEmail" name="email" type="email" autocomplete="email" required>
               <div class="profile-verification-controls">
-                <input class="profile-verification-code" id="emailVerificationCode" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="Code" aria-label="Email verification code" data-verification-code="email" hidden>
+                <input class="profile-verification-code" id="emailVerificationCode" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="OTP" aria-label="Email OTP" data-verification-code="email" hidden>
                 <button class="profile-verify-button" type="button" data-profile-verify="email" hidden>Verify</button>
               </div>
-              <small class="profile-field-help" id="customerProfileEmailHelp">Email address cannot be changed once set.</small>
             </div>
             <div class="profile-field">
               <label for="profilePhone">Mobile Number <span class="optional">(Optional)</span></label>
               <input id="profilePhone" name="phone" type="tel" inputmode="numeric" autocomplete="tel" pattern="09[0-9]{9}" minlength="11" maxlength="11" title="Enter an 11-digit Philippine mobile number starting with 09." aria-describedby="profilePhoneHelp">
-              <small class="profile-field-help" id="profilePhoneHelp">Optional. Use 11 digits starting with 09. Once saved, it cannot be changed.</small>
+              <small class="profile-field-help" id="profilePhoneHelp">Optional. Use 11 digits starting with 09.</small>
             </div>
             <div class="profile-field profile-field-full">
               <label for="profileAddress">Default Delivery / Event Address <span class="optional">(Optional)</span></label>

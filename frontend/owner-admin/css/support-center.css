@@ -13,7 +13,7 @@
 body {
   min-height: 100vh;
   margin: 0;
-  background: linear-gradient(135deg, #fdf0f3 0%, #fce4ea 40%, #e0f2fe 100%);
+  background: linear-gradient(135deg, #fdf0f3 0%, #fce4ea 40%, #e0fff9 100%);
   background-attachment: fixed;
   color: var(--support-text);
   font-family: Inter, "Segoe UI", system-ui, sans-serif;
@@ -32,7 +32,7 @@ body {
 
 .support-eyebrow {
   margin: 0 0 6px;
-  color: #0284c7;
+  color: #9a4560;
   font-size: 10px;
   font-weight: 800;
   letter-spacing: 0.12em;
@@ -40,7 +40,7 @@ body {
 
 .page-title {
   margin: 0;
-  background: linear-gradient(90deg, #b85a7a, #0284c7);
+  background: linear-gradient(90deg, #b85a7a, #7ee8db);
   background-clip: text;
   color: transparent;
   font-size: 28px;

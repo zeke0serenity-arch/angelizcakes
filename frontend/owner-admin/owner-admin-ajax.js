@@ -24,6 +24,12 @@
       script: "js/service-management.js",
       onShow: "refreshOwnerServiceManagement",
     },
+    "staff-shift-management": {
+      fragment: "html/staff-shift-management.html",
+      stylesheet: "css/staff-shift-management.css",
+      script: "js/staff-shift-management.js",
+      onShow: "refreshOwnerStaffShifts",
+    },
     "sales-financial-reports": {
       fragment: "html/sales-financial-reports.html",
       stylesheet: "css/sales-financial-reports.css",
@@ -842,34 +848,6 @@
       return;
     }
 
-    const quickAction = target.closest(".ac-quick-btn");
-    if (quickAction && sidebarMount.contains(quickAction)) {
-      const action = quickAction.dataset.action;
-      if (action === "add-product" || action === "custom-cake-presets" || action === "package") {
-        // Load Service Management before opening its page-owned form.
-        if (window.location.hash !== "#service-management") {
-          window.history.pushState({ view: "service-management" }, "", "#service-management");
-        }
-        navigateToView("service-management").then(() => {
-          if (viewMount.dataset.activeView === "service-management") {
-            const messages = {
-              "add-product": "Opening Add Product…",
-              "custom-cake-presets": "Opening Add Custom Cake Presets…",
-              package: "Opening Add Package…",
-            };
-            showToast(messages[action]);
-            document.dispatchEvent(new CustomEvent("ac:quickaction", { detail: { action } }));
-          }
-        });
-      } else {
-        showToast("Quick action unavailable.");
-      }
-      if (mobileBreakpoint.matches) {
-        setMobileOpen(false);
-      }
-      return;
-    }
-
     const link = target.closest("a[data-admin-view]");
     if (!link || !sidebarMount.contains(link)) {
       return;
@@ -927,7 +905,10 @@
         notifPopover.innerHTML = `
           <div class="ac-notif-head">
             <h3>Notifications</h3>
-            ${unreadCount ? `<span class="ac-msg-badge-new">${unreadCount} Unread</span>` : ""}
+            <div style="display:flex;align-items:center;gap:8px;">
+              ${unreadCount ? `<span class="ac-msg-badge-new">${unreadCount} Unread</span>` : ""}
+              ${unreadCount ? `<button type="button" class="ac-notif-mark-btn" data-mark-all-notifs>Mark all read</button>` : ""}
+            </div>
           </div>
           <div class="ac-notif-body">
             ${items.slice(0, 25).map(n => `
@@ -942,8 +923,27 @@
             `).join("")}
           </div>
         `;
+        const markAllBtn = notifPopover.querySelector("[data-mark-all-notifs]");
+        if (markAllBtn) {
+          markAllBtn.addEventListener("click", async e => {
+            e.stopPropagation();
+            markAllBtn.disabled = true;
+            const unreadIds = items.filter(n => !n.isRead).slice(0, 25).map(n => n.id);
+            try {
+              await Promise.all(unreadIds.map(id => window.ownerAdminApi.markNotificationRead(id).catch(() => null)));
+              notifPopover.querySelectorAll(".ac-notif-item.unread").forEach(el => el.classList.remove("unread"));
+              notifPopover.querySelectorAll("[data-mark-notif]").forEach(b => b.replaceWith(Object.assign(document.createElement("span"), { textContent: "Read" })));
+              markAllBtn.remove();
+              notifPopover.querySelector(".ac-msg-badge-new")?.remove();
+              refreshHeaderBadges();
+            } catch (_err) {
+              markAllBtn.disabled = false;
+            }
+          });
+        }
         notifPopover.querySelectorAll("[data-mark-notif]").forEach(btn => {
-          btn.addEventListener("click", async () => {
+          btn.addEventListener("click", async e => {
+            e.stopPropagation();
             btn.disabled = true;
             try {
               await window.ownerAdminApi.markNotificationRead(btn.dataset.markNotif);
@@ -963,8 +963,14 @@
   }
 
   const initialView = window.location.hash.slice(1) || "dashboard";
+  let badgePollTimer = null;
   const bootPortal = () => {
     refreshHeaderBadges();
+    if (!badgePollTimer) {
+      badgePollTimer = window.setInterval(() => {
+        if (!document.hidden) refreshHeaderBadges();
+      }, 45000);
+    }
     navigateToView(views[initialView] ? initialView : "dashboard");
   };
   if (window.ownerAdminApi?.ensureAuthenticated) {

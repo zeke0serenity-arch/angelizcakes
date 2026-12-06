@@ -104,7 +104,7 @@ function renderProducts() {
     const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
     const safeImg = url => {
       const s = String(url || '').trim();
-      return /^(https?:\/\/|\/|\.\.\/assets\/|data:image\/)/i.test(s) ? s : '../assets/signature-cake.jpg';
+      return /^(https?:\/\/|\/|\.\.\/assets\/|data:image\/)/i.test(s) ? s : '../assets/brand-logo.jpg';
     };
     tile.innerHTML = `
       <div class="tile-image">
@@ -178,7 +178,7 @@ function renderCart() {
   const escCart = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
   const safeCartImg = url => {
     const s = String(url || '').trim();
-    return /^(https?:\/\/|\/|\.\.\/assets\/|data:image\/)/i.test(s) ? s : '../assets/signature-cake.jpg';
+    return /^(https?:\/\/|\/|\.\.\/assets\/|data:image\/)/i.test(s) ? s : '../assets/brand-logo.jpg';
   };
   list.innerHTML = '';
   cart.forEach(item => {
@@ -294,6 +294,13 @@ let isCheckingOut = false;
 async function checkoutOrder() {
   if (cart.length === 0 || isCheckingOut) return;
   const chargeBtn = document.getElementById('chargeBtn');
+  const receiptEmailInput = document.getElementById('receiptEmail');
+  const receiptEmail = String(receiptEmailInput?.value || '').trim();
+  if (receiptEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(receiptEmail)) {
+    showToast('Please enter a valid receipt email address.', 'error');
+    receiptEmailInput?.focus();
+    return;
+  }
   isCheckingOut = true;
   if (chargeBtn) chargeBtn.disabled = true;
 
@@ -304,8 +311,10 @@ async function checkoutOrder() {
     const cartSnapshot = JSON.parse(JSON.stringify(cart));
 
     let serverOrderNumber = null;
+    let receiptEmailSent = false;
+    let receiptEmailError = '';
     if (window.branchAdminApi?.createPosSale) {
-      const apiRes = await window.branchAdminApi.createPosSale({
+      const payload = {
         paymentMethod: 'cash',
         cashierConfirmed: true,
         discountType: 'none',
@@ -314,8 +323,12 @@ async function checkoutOrder() {
           productId: Number(item.dbId),
           quantity: Number(item.quantity)
         }))
-      });
+      };
+      if (receiptEmail) payload.receiptEmail = receiptEmail;
+      const apiRes = await window.branchAdminApi.createPosSale(payload);
       serverOrderNumber = apiRes.item?.orderNumber || (apiRes.item?.id ? `POS-${apiRes.item.id}` : null);
+      receiptEmailSent = Boolean(apiRes.receiptEmailSent);
+      receiptEmailError = apiRes.receiptEmailError || '';
     }
 
     cart.forEach(item => {
@@ -336,7 +349,10 @@ async function checkoutOrder() {
       customer: 'Walk-in Customer',
       cashier: window.branchAdminApi?.state?.profile?.name || 'Branch Manager',
       branchName: window.branchAdminApi?.state?.branchName || 'Angeliz Cakes Branch',
-      itemsCount: itemsCount
+      itemsCount: itemsCount,
+      receiptEmail: receiptEmail,
+      receiptEmailSent: receiptEmailSent,
+      receiptEmailError: receiptEmailError
     };
 
     transactions.unshift(txn);
@@ -345,10 +361,17 @@ async function checkoutOrder() {
     showReceiptModal(txn);
 
     cart = [];
+    if (receiptEmailInput) receiptEmailInput.value = '';
     renderCart();
     renderProducts();
     updateKPIs();
-    showToast(`Transaction ${txn.id} recorded!`, 'success');
+    if (receiptEmail && receiptEmailSent) {
+      showToast(`Transaction ${txn.id} recorded & receipt emailed to ${receiptEmail}!`, 'success');
+    } else if (receiptEmail && receiptEmailError) {
+      showToast(`Transaction ${txn.id} recorded, but receipt email failed to send.`, 'error');
+    } else {
+      showToast(`Transaction ${txn.id} recorded!`, 'success');
+    }
   } catch (error) {
     showToast(`POS sale failed: ${error.message || 'Please try again.'}`, 'error');
   } finally {
@@ -388,6 +411,7 @@ function showReceiptModal(txn) {
       ${txn.discount > 0 ? `<div class="receipt-row"><span>Discount (${esc(txn.discountType)}):</span><span>-₱${Number(txn.discount || 0).toLocaleString(undefined, {minimumFractionDigits:2})}</span></div>` : ''}
       <div class="receipt-row total-row"><span>TOTAL:</span><span>₱${Number(txn.total || 0).toLocaleString(undefined, {minimumFractionDigits:2})}</span></div>
       <div class="receipt-row" style="margin-top:6px"><span>Payment (${esc(txn.paymentMethod)}):</span><span>₱${Number(txn.total || 0).toLocaleString(undefined, {minimumFractionDigits:2})}</span></div>
+      ${txn.receiptEmail ? `<div class="receipt-row" style="margin-top:6px"><span>Receipt Email:</span><span>${esc(txn.receiptEmail)} (${txn.receiptEmailSent ? 'Sent' : 'Not sent'})</span></div>` : ''}
       <div class="receipt-footer">
         <p>Thank you for choosing Angeliz Cakes!</p>
         <p>Please come again.</p>
@@ -423,7 +447,7 @@ function initializePosTerminal() {
         const sku = item.sku || `P-${item.id}`;
         const rawImg = Array.isArray(item.imageUrls) && item.imageUrls[0]
           ? item.imageUrls[0]
-          : item.imageUrl || '../assets/signature-cake.jpg';
+          : item.imageUrl || '../assets/brand-logo.jpg';
         const resolvedImg = /^\/(product-images|portfolio-images)\//i.test(rawImg)
           ? `/api/v1${rawImg}`
           : rawImg;
@@ -457,10 +481,20 @@ function initializePosTerminal() {
     }
   }
 
+  function syncPosFooterBranch() {
+    const footerBranch = document.getElementById('posFooterBranch');
+    const branchName = window.branchAdminApi?.state?.branchName;
+    if (footerBranch && branchName) {
+      footerBranch.textContent = `© ${new Date().getFullYear()} Angeliz Cakes · ${branchName}`;
+    }
+  }
+
   window.refreshPosTerminal = async () => {
+    syncPosFooterBranch();
     await syncOwnerCatalogProductsToPos();
     await updateKPIs();
   };
+  syncPosFooterBranch();
   syncOwnerCatalogProductsToPos();
   renderProducts();
   renderCart();
@@ -490,3 +524,55 @@ if (document.readyState === 'loading') {
 } else {
   initializePosTerminal();
 }
+
+
+/* POS Printer Pairing (Web Bluetooth / WebUSB with Browser Print fallback) */
+(function initPosPrinterPairing() {
+  const btn = document.getElementById('posPairPrinterBtn');
+  const statusEl = document.getElementById('posPrinterStatus');
+  if (!btn || !statusEl || btn.dataset.bound === '1') return;
+  btn.dataset.bound = '1';
+
+  const setStatus = (label, connected) => {
+    statusEl.textContent = label;
+    statusEl.style.background = connected ? '#e8f8f5' : '#fdf0f3';
+    statusEl.style.color = connected ? '#1b6b5c' : '#6b5058';
+    statusEl.style.borderColor = connected ? '#9ae3d3' : '#f5d5de';
+  };
+
+  const savedName = localStorage.getItem('angeliz_pos_printer_name');
+  if (savedName) setStatus(`Printer: ${savedName}`, true);
+
+  btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    try {
+      if (navigator.bluetooth && typeof navigator.bluetooth.requestDevice === 'function') {
+        const device = await navigator.bluetooth.requestDevice({
+          acceptAllDevices: true,
+          optionalServices: ['000018f0-0000-1000-8000-00805f9b34fb']
+        });
+        const name = device?.name || 'Bluetooth Thermal Printer';
+        window.__angelizPairedPrinter = { type: 'bluetooth', device, name };
+        localStorage.setItem('angeliz_pos_printer_name', name);
+        setStatus(`Printer: ${name}`, true);
+        return;
+      }
+      if (navigator.usb && typeof navigator.usb.requestDevice === 'function') {
+        const device = await navigator.usb.requestDevice({ filters: [] });
+        const name = device?.productName || 'USB Thermal Printer';
+        window.__angelizPairedPrinter = { type: 'usb', device, name };
+        localStorage.setItem('angeliz_pos_printer_name', name);
+        setStatus(`Printer: ${name}`, true);
+        return;
+      }
+      setStatus('Printer: System Print Ready', true);
+      localStorage.setItem('angeliz_pos_printer_name', 'System Print Ready');
+      alert('Direct Bluetooth/USB pairing is not supported in this browser. System / browser receipt printing is ready.');
+    } catch (err) {
+      if (err && err.name === 'NotFoundError') return;
+      setStatus('Printer: Pairing cancelled', false);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+})();

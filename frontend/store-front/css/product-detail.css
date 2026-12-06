@@ -24,24 +24,26 @@
   display: flex;
   min-height: 76px;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: flex-start;
   padding: 0 clamp(1rem, 4vw, 4rem);
   border-bottom: 1px solid var(--product-line);
 }
 
 .product-detail-return {
   display: inline-flex;
+  width: 42px;
+  height: 42px;
   min-height: 42px;
   align-items: center;
-  gap: 0.55rem;
+  justify-content: center;
   margin: 0;
-  padding: 0.55rem 1rem;
+  padding: 0;
   border: 1px solid rgba(154, 69, 96, 0.4);
   border-radius: 999px;
   background: #fff;
   color: var(--product-accent);
   font: inherit;
-  font-size: 0.85rem;
+  font-size: 0.95rem;
   font-weight: 800;
   text-decoration: none;
   transition: background-color 0.2s ease, color 0.2s ease;
@@ -160,17 +162,17 @@
 
 .product-view-checkout {
   display: inline-flex;
-  width: min(100%, 220px);
-  min-height: 50px;
+  width: min(100%, 190px);
+  min-height: 42px;
   align-items: center;
   justify-content: center;
-  padding: 0.8rem 1.5rem;
+  padding: 0.6rem 1.25rem;
   border: 0;
   border-radius: 999px;
   background: var(--product-accent);
   color: #fff;
   font: inherit;
-  font-size: 0.9rem;
+  font-size: 0.84rem;
   font-weight: 800;
   box-shadow: 0 5px 14px rgba(154, 69, 96, 0.2);
 }

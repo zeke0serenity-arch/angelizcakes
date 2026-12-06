@@ -164,8 +164,50 @@
       setNavOpen(Boolean(opening));
     });
 
-    navMenu?.querySelectorAll(".nav-link").forEach(link => {
-      link.addEventListener("click", () => setNavOpen(false));
+    // Hover/tap dropdowns (Services, About Us)
+    const navDropdowns = [...(navMenu?.querySelectorAll(".nav-dropdown") || [])];
+    function setDropdownOpen(dropdown, isOpen) {
+      dropdown.classList.toggle("is-open", isOpen);
+      dropdown.querySelector(".nav-dropdown-toggle")?.setAttribute("aria-expanded", String(isOpen));
+    }
+    function closeAllDropdowns(except) {
+      navDropdowns.forEach(dd => { if (dd !== except) setDropdownOpen(dd, false); });
+    }
+    const canHover = () => window.matchMedia("(hover: hover) and (min-width: 961px)").matches;
+    navDropdowns.forEach(dropdown => {
+      const toggle = dropdown.querySelector(".nav-dropdown-toggle");
+      toggle?.addEventListener("click", event => {
+        event.preventDefault();
+        event.stopPropagation();
+        const willOpen = !dropdown.classList.contains("is-open");
+        closeAllDropdowns(dropdown);
+        setDropdownOpen(dropdown, willOpen);
+      });
+      dropdown.addEventListener("mouseenter", () => {
+        if (!canHover()) return;
+        closeAllDropdowns(dropdown);
+        setDropdownOpen(dropdown, true);
+      });
+      dropdown.addEventListener("mouseleave", () => {
+        if (!canHover()) return;
+        setDropdownOpen(dropdown, false);
+      });
+      dropdown.addEventListener("focusout", event => {
+        if (event.relatedTarget instanceof Node && dropdown.contains(event.relatedTarget)) return;
+        setDropdownOpen(dropdown, false);
+      });
+    });
+    window.__angelizCloseNavDropdowns = () => closeAllDropdowns();
+
+    navMenu?.querySelectorAll("a.nav-link[href]").forEach(link => {
+      link.addEventListener("click", () => {
+        closeAllDropdowns();
+        setNavOpen(false);
+        if (link.classList.contains("nav-sublink")) link.blur();
+      });
+    });
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape") closeAllDropdowns();
     });
 
     navSearchToggle?.addEventListener("click", event => {
@@ -213,6 +255,9 @@
       if (navMenu?.classList.contains("is-open") && !navHeader?.contains(event.target)) {
         setNavOpen(false);
       }
+      if (!navMenu?.contains(event.target)) {
+        navDropdowns.forEach(dd => setDropdownOpen(dd, false));
+      }
     });
 
     favoritesTrigger?.addEventListener("click", () => {
@@ -234,7 +279,223 @@
 
     profileTrigger.addEventListener("click", () => {
       setNavOpen(false);
-      document.dispatchEvent(new CustomEvent("storefront:show-profile"));
+      const pendingKey = window.__angelizPendingOrderUpdateKey || "";
+      document.dispatchEvent(new CustomEvent("storefront:show-profile", {
+        detail: pendingKey ? { focusOrderKey: pendingKey, forceOpen: true } : undefined
+      }));
+    });
+
+    // Customer first name under Profile icon + Profile update counter badge
+    const firstNameEl = document.getElementById("profileFirstName");
+    const updateBadgeEl = document.getElementById("profileUpdateBadge");
+    const SEEN_UPDATES_KEY = "angeliz_seen_order_updates_v1";
+
+    function buildOrderUpdateSig(o) {
+      return [
+        o.status || "",
+        o.productionStatus || "",
+        o.paymentStatus || "",
+        o.totalAmount ?? o.numericTotal ?? o.total ?? "",
+        o.estimatedArrivalTime || "",
+        o.priceChangeNote || ""
+      ].join("|");
+    }
+
+    function readSeenSnapshot() {
+      try {
+        const parsed = JSON.parse(localStorage.getItem(SEEN_UPDATES_KEY) || "null");
+        return parsed && typeof parsed === "object" ? parsed : null;
+      } catch (_e) {
+        return null;
+      }
+    }
+
+    window.__angelizMarkProfileUpdatesSeen = function (ordersList) {
+      if (!Array.isArray(ordersList)) return;
+      const snap = {};
+      ordersList.forEach(o => {
+        snap[`${o.bookingOnly ? "b" : "o"}-${o.id}`] = buildOrderUpdateSig(o);
+      });
+      try { localStorage.setItem(SEEN_UPDATES_KEY, JSON.stringify(snap)); } catch (_e) {}
+      window.__angelizPendingOrderUpdateKey = "";
+      if (updateBadgeEl) {
+        updateBadgeEl.textContent = "0";
+        updateBadgeEl.hidden = true;
+      }
+    };
+
+    async function syncHeaderCustomerState() {
+      const user = await fetchCustomerSession();
+      window.angelizAuthenticatedCustomer = user;
+      if (firstNameEl) {
+        const fname = user?.name ? String(user.name).trim().split(/\s+/)[0] : "";
+        firstNameEl.textContent = fname;
+        firstNameEl.hidden = !fname;
+      }
+      if (!user) {
+        window.__angelizPendingOrderUpdateKey = "";
+        if (updateBadgeEl) updateBadgeEl.hidden = true;
+        return;
+      }
+      try {
+        const orders = await window.storefrontApi.get("/api/storefront/orders");
+        if (!Array.isArray(orders)) return;
+        const seen = readSeenSnapshot();
+        if (!seen) {
+          window.__angelizMarkProfileUpdatesSeen(orders);
+          return;
+        }
+        const changedKeys = [];
+        orders.forEach(o => {
+          const key = `${o.bookingOnly ? "b" : "o"}-${o.id}`;
+          const sig = buildOrderUpdateSig(o);
+          if (seen[key] && seen[key] !== sig) changedKeys.push(key);
+        });
+        window.__angelizPendingOrderUpdateKey = changedKeys[0] || "";
+        if (updateBadgeEl) {
+          updateBadgeEl.textContent = String(changedKeys.length);
+          updateBadgeEl.hidden = changedKeys.length === 0;
+        }
+      } catch (_e) {}
+    }
+
+    syncHeaderCustomerState();
+    document.addEventListener("storefront:auth-changed", syncHeaderCustomerState);
+    document.addEventListener("customer:session-changed", syncHeaderCustomerState);
+
+    // Storefront Header Direct Messaging (Customer -> Owner or Branch)
+    const msgTrigger = document.getElementById("navMsgIcon");
+    const msgOverlay = document.getElementById("msgOverlay");
+    const msgRecipientSelect = document.getElementById("sfMsgRecipientSelect");
+    const msgThreadList = document.getElementById("sfMsgThreadList");
+    const msgSendForm = document.getElementById("sfMsgSendForm");
+    const msgInput = document.getElementById("sfMsgInput");
+    let directMsgState = { branches: [], conversations: [] };
+
+    function closeMsgPanel() {
+      if (!msgOverlay) return;
+      msgOverlay.classList.remove("is-open");
+      msgOverlay.setAttribute("aria-hidden", "true");
+      msgTrigger?.setAttribute("aria-expanded", "false");
+      if (!document.querySelector(".panel-overlay.is-open")) document.body.classList.remove("panel-open");
+    }
+
+    function renderDirectMsgThread() {
+      if (!msgThreadList || !msgRecipientSelect) return;
+      const targetVal = msgRecipientSelect.value || "owner";
+      const targetBranchId = targetVal === "owner" ? null : Number(targetVal);
+      const conv = (directMsgState.conversations || []).find(c =>
+        targetBranchId === null ? (c.branchId == null) : (Number(c.branchId) === targetBranchId)
+      );
+      msgThreadList.replaceChildren();
+      const msgs = Array.isArray(conv?.messages) ? conv.messages : [];
+      if (!msgs.length) {
+        const empty = document.createElement("p");
+        empty.style.cssText = "font-size:0.86rem;color:#6b5058;";
+        empty.textContent = `Start a conversation with ${msgRecipientSelect.options[msgRecipientSelect.selectedIndex]?.textContent || "Owner"}.`;
+        msgThreadList.append(empty);
+        return;
+      }
+      msgs.forEach(m => {
+        const isCustomer = String(m.direction || "").toLowerCase() === "incoming";
+        const bubble = document.createElement("div");
+        bubble.style.cssText = isCustomer
+          ? "align-self:flex-end;max-width:82%;padding:9px 12px;border-radius:12px 12px 2px 12px;background:#8c4e60;color:#fff;font-size:0.86rem;line-height:1.4;"
+          : "align-self:flex-start;max-width:82%;padding:9px 12px;border-radius:12px 12px 12px 2px;background:#fdf0f3;border:1px solid #f5d5de;color:#3a2830;font-size:0.86rem;line-height:1.4;";
+        bubble.textContent = m.content || "";
+        msgThreadList.append(bubble);
+      });
+      msgThreadList.scrollTop = msgThreadList.scrollHeight;
+    }
+
+    async function loadDirectMessages() {
+      if (!msgThreadList) return;
+      msgThreadList.innerHTML = '<p style="font-size:0.86rem;color:#6b5058;">Loading messages…</p>';
+      try {
+        const res = await fetch("/api/v1/customer/messages", { credentials: "include" });
+        if (!res.ok) throw new Error("Could not load messages.");
+        const data = await res.json();
+        directMsgState = {
+          branches: Array.isArray(data.branches) ? data.branches : [],
+          conversations: Array.isArray(data.conversations) ? data.conversations : []
+        };
+        if (msgRecipientSelect) {
+          const prev = msgRecipientSelect.value || "owner";
+          msgRecipientSelect.replaceChildren();
+          const ownerOpt = document.createElement("option");
+          ownerOpt.value = "owner";
+          ownerOpt.textContent = "Owner (Main Cake Shop)";
+          msgRecipientSelect.append(ownerOpt);
+          directMsgState.branches.forEach(b => {
+            const opt = document.createElement("option");
+            opt.value = String(b.id);
+            opt.textContent = b.name;
+            msgRecipientSelect.append(opt);
+          });
+          msgRecipientSelect.value = [...msgRecipientSelect.options].some(o => o.value === prev) ? prev : "owner";
+        }
+        renderDirectMsgThread();
+      } catch (err) {
+        msgThreadList.innerHTML = `<p style="font-size:0.86rem;color:#b71c1c;">${err.message || "Could not load messages."}</p>`;
+      }
+    }
+
+    msgTrigger?.addEventListener("click", async () => {
+      setNavOpen(false);
+      closeSearch();
+      const user = await fetchCustomerSession();
+      if (!user) {
+        openCustomerAuthPage("login", { stayOnView: true });
+        return;
+      }
+      if (!msgOverlay) return;
+      msgOverlay.classList.add("is-open");
+      msgOverlay.setAttribute("aria-hidden", "false");
+      msgTrigger.setAttribute("aria-expanded", "true");
+      document.body.classList.add("panel-open");
+      loadDirectMessages();
+    });
+
+    msgOverlay?.addEventListener("click", e => {
+      if (e.target === msgOverlay || e.target.closest("[data-close-msg-panel]")) closeMsgPanel();
+    });
+    msgRecipientSelect?.addEventListener("change", renderDirectMsgThread);
+    msgSendForm?.addEventListener("submit", async e => {
+      e.preventDefault();
+      const text = String(msgInput?.value || "").trim();
+      if (!text) return;
+      const submitBtn = msgSendForm.querySelector('button[type="submit"]');
+      if (submitBtn) submitBtn.disabled = true;
+      try {
+        const csrfRes = await fetch("/api/v1/auth/csrf", { credentials: "include" });
+        const csrfData = await csrfRes.json().catch(() => ({}));
+        const rawTarget = msgRecipientSelect?.value || "owner";
+        const res = await fetch("/api/v1/customer/messages", {
+          method: "POST",
+          credentials: "include",
+          headers: {
+            "Content-Type": "application/json",
+            "X-CSRF-Token": csrfData.csrfToken || ""
+          },
+          body: JSON.stringify({
+            branchId: rawTarget === "owner" ? null : Number(rawTarget),
+            content: text
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || "Could not send message.");
+        if (msgInput) msgInput.value = "";
+        if (data.conversation) {
+          const idx = directMsgState.conversations.findIndex(c => c.id === data.conversation.id);
+          if (idx >= 0) directMsgState.conversations[idx] = data.conversation;
+          else directMsgState.conversations.unshift(data.conversation);
+        }
+        renderDirectMsgThread();
+      } catch (err) {
+        alert(err.message || "Could not send message.");
+      } finally {
+        if (submitBtn) submitBtn.disabled = false;
+      }
     });
   })();
 
@@ -257,6 +518,11 @@
         root.querySelector("h1")?.focus();
         profileTrigger.setAttribute("aria-expanded", "true");
         profileTrigger.setAttribute("aria-label", "Close customer profile");
+        if (window.location.hash !== "#profile") {
+          try {
+            window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#profile`);
+          } catch (_e) {}
+        }
       },
       onError: closeProfileTrigger,
       onLeave() {
@@ -311,9 +577,10 @@
       async initialize(root) {
         await window.initializeCustomizationWizard(root, {
           onPlaceOrder: async order => {
+            const resolvedEmail = order.customerEmail || order.email || "";
             const design = await window.storefrontApi.post("/api/storefront/saved-designs", {
-              name: order.designName,
-              email: order.email,
+              name: order.designName || `${order.cakeShape || "Custom"} Cake`,
+              email: resolvedEmail,
               selections: order.selections,
               referenceImages: order.referenceImages,
               dedication: order.dedication,
@@ -322,7 +589,7 @@
             const placedOrder = await window.storefrontApi.post("/api/storefront/orders", {
               ...order,
               type: "custom-cake",
-              customerEmail: order.email,
+              customerEmail: resolvedEmail,
               savedDesignId: design.id,
               referenceImages: order.referenceImages
             });
@@ -419,6 +686,8 @@
   let activeView = "home";
   let activeViewDetail = null;
   let homepageMain = null;
+  let homepageInitialized = false;
+  let homepageLoadPromise = null;
   let viewRequest = null;
   const viewHistory = [];
   const stylesheetPromises = new Map();
@@ -517,10 +786,49 @@
     view.onError?.();
   }
 
-  function createStorefrontViewSkeleton() {
+  function createStorefrontHomeSkeleton() {
+    const wrap = document.createElement("div");
+    wrap.className = "sf-skeleton-page";
+    wrap.setAttribute("aria-hidden", "true");
+    wrap.innerHTML =
+      '<div class="sf-skeleton-hero">' +
+        '<div class="sf-skeleton-hero-copy">' +
+          '<div class="sf-skel sf-skel-pill" style="width:140px;height:22px;"></div>' +
+          '<div class="sf-skel sf-skel-line" style="width:82%;height:42px;"></div>' +
+          '<div class="sf-skel sf-skel-line" style="width:65%;height:42px;"></div>' +
+          '<div class="sf-skel sf-skel-line" style="width:90%;height:16px;margin-top:8px;"></div>' +
+          '<div class="sf-skel sf-skel-line" style="width:72%;height:16px;"></div>' +
+          '<div class="sf-skeleton-actions">' +
+            '<div class="sf-skel sf-skel-pill" style="width:150px;height:44px;"></div>' +
+            '<div class="sf-skel sf-skel-pill" style="width:140px;height:44px;"></div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="sf-skel sf-skeleton-hero-media"></div>' +
+      '</div>' +
+      '<div class="sf-skeleton-section">' +
+        '<div class="sf-skel sf-skel-line" style="width:220px;height:28px;margin:0 auto 22px;"></div>' +
+        '<div class="sf-skeleton-grid">' +
+          '<div class="sf-skeleton-card"><div class="sf-skel sf-skeleton-card-img"></div><div class="sf-skel sf-skel-line" style="width:72%;height:18px;"></div><div class="sf-skel sf-skel-line" style="width:92%;height:13px;"></div><div class="sf-skel sf-skel-line" style="width:45%;height:16px;"></div></div>' +
+          '<div class="sf-skeleton-card"><div class="sf-skel sf-skeleton-card-img"></div><div class="sf-skel sf-skel-line" style="width:68%;height:18px;"></div><div class="sf-skel sf-skel-line" style="width:88%;height:13px;"></div><div class="sf-skel sf-skel-line" style="width:42%;height:16px;"></div></div>' +
+          '<div class="sf-skeleton-card"><div class="sf-skel sf-skeleton-card-img"></div><div class="sf-skel sf-skel-line" style="width:74%;height:18px;"></div><div class="sf-skel sf-skel-line" style="width:84%;height:13px;"></div><div class="sf-skel sf-skel-line" style="width:48%;height:16px;"></div></div>' +
+        '</div>' +
+      '</div>';
+    return wrap;
+  }
+
+  function createStorefrontViewSkeleton(name) {
     const wrap = document.createElement("div");
     wrap.className = "sf-skeleton-view";
     wrap.setAttribute("aria-hidden", "true");
+    if (name === "profile") {
+      wrap.innerHTML =
+        '<div class="sf-skel sf-skel-pill" style="width:130px;height:36px;"></div>' +
+        '<div style="display:grid;gap:16px;margin-top:16px;">' +
+          '<div class="sf-skel" style="width:100%;height:120px;border-radius:16px;"></div>' +
+          '<div class="sf-skel" style="width:100%;height:220px;border-radius:16px;"></div>' +
+        '</div>';
+      return wrap;
+    }
     wrap.innerHTML =
       '<div class="sf-skel sf-skel-pill" style="width:110px;height:36px;"></div>' +
       '<div class="sf-skeleton-view-body">' +
@@ -544,7 +852,7 @@
     try {
       view.validate?.(detail);
       mount.setAttribute("aria-busy", "true");
-      mount.replaceChildren(createStorefrontViewSkeleton());
+      mount.replaceChildren(createStorefrontViewSkeleton(name));
       window.scrollTo({ top: 0, behavior: "instant" });
 
       const assets = [
@@ -581,17 +889,129 @@
 
   let navToken = 0;
 
+  async function loadHomepage(token, destinationHash = "", scrollY) {
+    if (homepageMain && homepageInitialized) {
+      if (token !== navToken) return;
+      mount.replaceChildren(homepageMain);
+      mount.setAttribute("aria-busy", "false");
+      if (destinationHash) window.location.hash = destinationHash;
+      if (Number.isFinite(scrollY)) {
+        window.scrollTo({ top: scrollY, behavior: "instant" });
+      } else if (destinationHash) {
+        document.getElementById(destinationHash.slice(1))?.scrollIntoView();
+      }
+      announceViewChange();
+      return;
+    }
+
+    mount.setAttribute("aria-busy", "true");
+    mount.replaceChildren(createStorefrontHomeSkeleton());
+
+    if (!homepageLoadPromise) {
+      homepageLoadPromise = (async () => {
+        if (!homepageMain) {
+          homepageMain = await fetchMain("html/homepage.html", "main#storefrontHome");
+        }
+        const [settings, categories, products, services, serviceCategories, gallery, feedbacks, location, locations, about, contact, paymentMethods, favorites, customizationOptions, promotions] = await Promise.all([
+          "/api/storefront/settings",
+          "/api/storefront/categories",
+          "/api/storefront/products",
+          "/api/storefront/services",
+          "/api/storefront/service-categories",
+          "/api/storefront/gallery",
+          "/api/storefront/reviews",
+          "/api/storefront/location",
+          "/api/storefront/locations",
+          "/api/storefront/about",
+          "/api/storefront/contact",
+          "/api/storefront/payment-methods",
+          "/api/storefront/favorites",
+          "/api/storefront/customization-options",
+          "/api/storefront/promotions"
+        ].map(path => window.storefrontApi.get(path)));
+
+        const dbCategories = Array.isArray(categories) && categories.length
+          ? categories.map(cat => ({
+              id: cat.id,
+              label: cat.label || cat.name || "Menu",
+              productCategories: Array.isArray(cat.productCategories) && cat.productCategories.length
+                ? cat.productCategories
+                : [cat.label || cat.name || "Menu"]
+            }))
+          : [];
+        const mergedProducts = Array.isArray(products) ? products : [];
+
+        window.storefrontData = {
+          settings,
+          heroSlides: settings.heroSlides,
+          categories: dbCategories,
+          products: mergedProducts,
+          services,
+          serviceCategories,
+          gallery,
+          feedbacks,
+          location,
+          locations,
+          about,
+          contact,
+          paymentMethods,
+          favorites,
+          customizationOptions,
+          promotions: Array.isArray(promotions) ? promotions : []
+        };
+      })().catch(err => {
+        homepageLoadPromise = null;
+        throw err;
+      });
+    }
+
+    try {
+      await homepageLoadPromise;
+      if (token !== navToken) return;
+      mount.replaceChildren(homepageMain);
+      hideConnectionBanner();
+      if (!homepageInitialized) {
+        const script = document.createElement("script");
+        script.id = "storefrontInteractionsScript";
+        script.src = "index.js";
+        await new Promise((resolve, reject) => {
+          script.addEventListener("load", resolve, { once: true });
+          script.addEventListener("error", () => reject(new Error("Could not load index.js.")), { once: true });
+          document.body.append(script);
+        });
+        homepageInitialized = true;
+      }
+      if (token !== navToken) return;
+      mount.setAttribute("aria-busy", "false");
+      if (destinationHash) window.location.hash = destinationHash;
+      if (Number.isFinite(scrollY)) {
+        window.scrollTo({ top: scrollY, behavior: "instant" });
+      } else if (destinationHash) {
+        document.getElementById(destinationHash.slice(1))?.scrollIntoView();
+      }
+      announceViewChange();
+    } catch (error) {
+      if (token !== navToken) return;
+      console.error("Could not load storefront homepage.", error);
+      mount.setAttribute("aria-busy", "false");
+      showConnectionBanner(error?.message || "Couldn't load data. Please check your internet connection and try again.");
+    }
+  }
+
   function restoreHomepage(hash, scrollY) {
-    navToken += 1;
+    const token = ++navToken;
     viewRequest = null;
-    if (!homepageMain) throw new Error("The original storefront homepage is unavailable.");
     fragmentViews[activeView]?.onLeave?.();
-    mount.replaceChildren(homepageMain);
     activeView = "home";
     activeViewDetail = null;
     viewHistory.length = 0;
-    mount.setAttribute("aria-busy", "false");
     const destinationHash = hash || "#home";
+    if (!homepageMain || !homepageInitialized) {
+      loadHomepage(token, destinationHash, scrollY);
+      return;
+    }
+    mount.replaceChildren(homepageMain);
+    mount.setAttribute("aria-busy", "false");
     window.location.hash = destinationHash;
     if (Number.isFinite(scrollY)) {
       window.scrollTo({ top: scrollY, behavior: "instant" });
@@ -632,6 +1052,7 @@
         viewRequest = null;
       }
       if (view.toggleToPrevious && activeView === name) {
+        if (event.detail?.forceOpen) return;
         restorePreviousView(view.backFallbackHash);
         return;
       }
@@ -665,6 +1086,10 @@
     if (!destinationHash) return;
 
     event.preventDefault();
+    if (destinationHash === "#profile") {
+      document.dispatchEvent(new CustomEvent("storefront:show-profile", { detail: { trigger: hashLink } }));
+      return;
+    }
     if (view.homeNavigation === "restore") {
       restoreHomepage(destinationHash);
     } else {
@@ -672,86 +1097,12 @@
     }
   });
 
-  try {
-    mount.setAttribute("aria-busy", "true");
-    homepageMain = await fetchMain("html/homepage.html", "main#storefrontHome");
-    mount.replaceChildren(homepageMain);
-    mount.setAttribute("aria-busy", "false");
-  } catch (error) {
-    console.error("Could not inject the storefront homepage.", error);
-    const status = document.createElement("p");
-    status.setAttribute("role", "alert");
-    status.textContent = "The homepage could not be loaded. Please reload the page.";
-    mount.replaceChildren(status);
-    mount.setAttribute("aria-busy", "false");
-    return;
-  }
-
-  try {
-    mount.setAttribute("aria-busy", "true");
-    const [settings, categories, products, services, serviceCategories, gallery, feedbacks, location, locations, about, contact, paymentMethods, favorites, customizationOptions, promotions] = await Promise.all([
-      "/api/storefront/settings",
-      "/api/storefront/categories",
-      "/api/storefront/products",
-      "/api/storefront/services",
-      "/api/storefront/service-categories",
-      "/api/storefront/gallery",
-      "/api/storefront/reviews",
-      "/api/storefront/location",
-      "/api/storefront/locations",
-      "/api/storefront/about",
-      "/api/storefront/contact",
-      "/api/storefront/payment-methods",
-      "/api/storefront/favorites",
-      "/api/storefront/customization-options",
-      "/api/storefront/promotions"
-    ].map(path => window.storefrontApi.get(path)));
-
-    const dbCategories = Array.isArray(categories) && categories.length
-      ? categories.map(cat => ({
-          id: cat.id,
-          label: cat.label || cat.name || "Menu",
-          productCategories: Array.isArray(cat.productCategories) && cat.productCategories.length
-            ? cat.productCategories
-            : [cat.label || cat.name || "Menu"]
-        }))
-      : [];
-    const mergedProducts = Array.isArray(products) ? products : [];
-
-    window.storefrontData = {
-      settings,
-      heroSlides: settings.heroSlides,
-      categories: dbCategories,
-      products: mergedProducts,
-      services,
-      serviceCategories,
-      gallery,
-      feedbacks,
-      location,
-      locations,
-      about,
-      contact,
-      paymentMethods,
-      favorites,
-      customizationOptions,
-      promotions: Array.isArray(promotions) ? promotions : []
-    };
-
-    hideConnectionBanner();
-    const homepageInteractions = { path: "index.js", id: "storefrontInteractionsScript" };
-    const script = document.createElement("script");
-    script.id = homepageInteractions.id;
-    script.src = homepageInteractions.path;
-    await new Promise((resolve, reject) => {
-      script.addEventListener("load", resolve, { once: true });
-      script.addEventListener("error", () => reject(new Error(`Could not load ${homepageInteractions.path}.`)), { once: true });
-      document.body.append(script);
-    });
-    if (window.location.hash === "#profile") {
-      document.dispatchEvent(new CustomEvent("storefront:show-profile"));
-    }
-  } catch (error) {
-    console.error("Could not initialize storefront interactions.", error);
-    showConnectionBanner(error?.message || "Couldn't load data. Please check your internet connection and try again.");
+  // Per-page initial boot: load only the requested page with its own loader.
+  const initialParams = new URLSearchParams(window.location.search);
+  const startOnProfile = window.location.hash === "#profile" || initialParams.has("paymongo");
+  if (startOnProfile) {
+    document.dispatchEvent(new CustomEvent("storefront:show-profile", { detail: { forceOpen: true } }));
+  } else {
+    loadHomepage(navToken, window.location.hash || "");
   }
 })();

@@ -23,7 +23,13 @@ document.querySelectorAll('.modal-overlay').forEach(overlay => {
 });
 
 /* ---------- Customization Steps (data-driven) ---------- */
-const PRICED_STEP_IDS = new Set([3, 4, 5, 6, 7, 8]);
+const FIXED_SHAPES = ['Round', 'Heart', 'Square'];
+const SHAPE_FIELD_MAP = {
+  Round: 'size_round',
+  Heart: 'size_heart',
+  Square: 'size_quadrilateral'
+};
+const PRICED_STEP_IDS = new Set([4]);
 function stepHasPricing(step) {
   return Boolean(step && (step.hasPrice === true || PRICED_STEP_IDS.has(Number(step.id))));
 }
@@ -31,16 +37,13 @@ function stepHasPricing(step) {
 let steps = [
   { id: 1, name: 'Occasion', field: 'occasion', hasPrice: false, options: [] },
   { id: 2, name: 'Theme & Color', field: 'theme', hasPrice: false, options: [] },
-  { id: 3, name: 'Layers', field: 'layers', hasPrice: true, options: [] },
-  { id: 4, name: 'Tiers & Sizes', field: 'tiers', hasPrice: true, options: [] },
-  { id: 5, name: 'Flavor', field: 'flavor', hasPrice: true, options: [] },
-  { id: 6, name: 'Base Frosting', field: 'base_frosting', fallbackFields: ['frosting'], hasPrice: true, options: [] },
-  { id: 7, name: 'Outer Finish', field: 'outer_finish', hasPrice: true, options: [] },
-  { id: 8, name: 'Add-ons', field: 'add_ons', hasPrice: true, options: [] }
+  { id: 3, name: 'Structure & Shape', field: 'structure', hasPrice: false, fixed: true, options: [] },
+  { id: 4, name: 'Predefined Sizes', field: 'size_round', isShapeSizes: true, hasPrice: true, options: [] },
+  { id: 5, name: 'Flavor', field: 'flavor', hasPrice: false, options: [] },
+  { id: 6, name: 'Base Frosting', field: 'base_frosting', fallbackFields: ['frosting'], hasPrice: false, options: [] },
+  { id: 7, name: 'Outer Finish', field: 'outer_finish', hasPrice: false, options: [] },
+  { id: 8, name: 'Add-ons', field: 'add_ons', hasPrice: false, options: [] }
 ];
-
-const PER_INCH_HEIGHT_LABEL = 'Size: Per Inch Height';
-const PER_INCH_WIDTH_LABEL = 'Size: Per Inch Width';
 
 const escapeStepText = value => String(value).replace(/[&<>"']/g, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -53,9 +56,13 @@ function renderSteps() {
     <div class="step-chip">
       <div class="step-chip-top">
         <span class="tag">Step ${i+1}</span>
-        <button class="btn btn-outline btn-sm" onclick="openManageStepsModal(${s.id})">Edit</button>
+        ${s.fixed
+          ? '<span class="muted" style="font-size:11px;font-weight:700;">Fixed</span>'
+          : `<button class="btn btn-outline btn-sm" onclick="openManageStepsModal(${s.id})">Edit</button>`}
       </div>
       <div class="strong" style="font-size:13px;margin:6px 0 2px;">${escapeStepText(s.name)}</div>
+      ${s.fixed ? '<div class="muted" style="font-size:11px;">Layer / Tier · Round, Heart, Square</div>' : ''}
+      ${s.isShapeSizes ? '<div class="muted" style="font-size:11px;">Base prices per shape</div>' : ''}
     </div>
   `).join('');
 }
@@ -64,8 +71,11 @@ let draftOptions = [];
 
 function openManageStepsModal(stepId) {
   const select = document.getElementById('stepSelect');
-  select.innerHTML = steps.map(s => `<option value="${s.id}">${s.name}</option>`).join('');
-  if (stepId) select.value = stepId;
+  const editableSteps = steps.filter(s => !s.fixed);
+  select.innerHTML = editableSteps.map(s => `<option value="${s.id}">Step ${s.id} · ${escapeStepText(s.name)}</option>`).join('');
+  if (stepId && editableSteps.some(s => s.id === Number(stepId))) {
+    select.value = stepId;
+  }
   loadStepOptions();
   openModal('manageStepsModal');
 }
@@ -74,27 +84,23 @@ function loadStepOptions() {
   const id = Number(document.getElementById('stepSelect').value);
   const step = steps.find(s => s.id === id);
   const priced = stepHasPricing(step);
-  const isTierStep = id === 4;
-  const inchBox = document.getElementById('tierInchPricingBox');
-  const hInput = document.getElementById('tierPricePerInchHeight');
-  const wInput = document.getElementById('tierPricePerInchWidth');
-  if (inchBox) inchBox.hidden = !isTierStep;
+  const isShapeSizes = Boolean(step?.isShapeSizes);
+  const shapeBox = document.getElementById('sizeShapeFilterBox');
+  if (shapeBox) shapeBox.hidden = !isShapeSizes;
 
   const allOpts = step ? step.options : [];
-  if (isTierStep && hInput && wInput) {
-    const hOpt = allOpts.find(o => String(o.label || '').toLowerCase() === PER_INCH_HEIGHT_LABEL.toLowerCase());
-    const wOpt = allOpts.find(o => String(o.label || '').toLowerCase() === PER_INCH_WIDTH_LABEL.toLowerCase());
-    hInput.value = hOpt && hOpt.price != null ? String(hOpt.price) : '';
-    wInput.value = wOpt && wOpt.price != null ? String(wOpt.price) : '';
-  }
-
-  draftOptions = allOpts
-    .filter(o => !isTierStep || ![PER_INCH_HEIGHT_LABEL.toLowerCase(), PER_INCH_WIDTH_LABEL.toLowerCase()].includes(String(o.label || '').toLowerCase()))
-    .map(option => (priced ? { ...option } : { label: option.label }));
+  draftOptions = allOpts.map(option => ({ ...option }));
   document.getElementById('newOptionInput').value = '';
+  document.getElementById('newOptionInput').placeholder = isShapeSizes
+    ? 'e.g. 6" × 4" or 2-Tier (6" / 8")'
+    : 'e.g. New option';
   const priceInput = document.getElementById('newOptionPrice');
   priceInput.value = '';
   priceInput.hidden = !priced;
+  const addLabel = document.getElementById('addOptionLabel');
+  if (addLabel) addLabel.textContent = priced ? 'Add a predefined size and base price' : 'Add an option (no price)';
+  const curLabel = document.getElementById('currentOptionsLabel');
+  if (curLabel) curLabel.textContent = priced ? 'Current predefined sizes & base prices' : 'Current options';
   renderOptionsList();
 }
 
@@ -102,16 +108,30 @@ function renderOptionsList() {
   const id = Number(document.getElementById('stepSelect').value);
   const step = steps.find(s => s.id === id);
   const priced = stepHasPricing(step);
+  const isShapeSizes = Boolean(step?.isShapeSizes);
+  const selectedShape = document.getElementById('sizeShapeSelect')?.value || 'Round';
+  const selectedStructure = document.getElementById('sizeStructureSelect')?.value || 'Layer';
   const box = document.getElementById('optionList');
-  if (!draftOptions.length) {
-    box.innerHTML = '<span class="muted" style="font-size:12px;text-align:center;">No options yet.</span>';
+
+  const indexed = draftOptions
+    .map((option, idx) => ({ option, idx }))
+    .filter(({ option }) => !isShapeSizes || (
+      (option.shape || 'Round') === selectedShape
+      && (option.structure || 'Layer') === selectedStructure
+    ));
+
+  if (!indexed.length) {
+    const shapeDisplay = selectedShape === 'Round' ? 'Round & Heart' : selectedShape;
+    box.innerHTML = isShapeSizes
+      ? `<span class="muted" style="font-size:12px;text-align:center;">No predefined ${escapeStepText(shapeDisplay)} (${escapeStepText(selectedStructure)}) sizes yet.</span>`
+      : '<span class="muted" style="font-size:12px;text-align:center;">No options yet.</span>';
     return;
   }
-  box.innerHTML = draftOptions.map((option, i) =>
+  box.innerHTML = indexed.map(({ option, idx }) =>
     `<div class="option-item">
       <span>${escapeStepText(option.label)}</span>
-      ${priced ? `<input type="number" min="0" step="0.01" value="${option.price ?? ''}" placeholder="Set price" aria-label="Price in PHP for ${escapeStepText(option.label)}" onchange="updateOptionPrice(${i}, this.value)">` : ''}
-      <button type="button" onclick="removeOption(${i})" title="Delete option"><i class="fa-solid fa-trash"></i></button>
+      ${priced ? `<input type="number" min="0" step="0.01" value="${option.price ?? ''}" placeholder="Set base price" aria-label="Base price in PHP for ${escapeStepText(option.label)}" onchange="updateOptionPrice(${idx}, this.value)">` : ''}
+      <button type="button" onclick="removeOption(${idx})" title="Delete option"><i class="fa-solid fa-trash"></i></button>
     </div>`
   ).join('');
 }
@@ -126,7 +146,7 @@ function updateOptionPrice(i, value) {
   }
   const price = Number(amount);
   if (!Number.isFinite(price) || price < 0) {
-    alert('Enter a non-negative sample price.');
+    alert('Enter a non-negative base price.');
     renderOptionsList();
     return;
   }
@@ -142,11 +162,19 @@ function addOption() {
   const id = Number(document.getElementById('stepSelect').value);
   const step = steps.find(s => s.id === id);
   const priced = stepHasPricing(step);
+  const isShapeSizes = Boolean(step?.isShapeSizes);
   const input = document.getElementById('newOptionInput');
   const priceInput = document.getElementById('newOptionPrice');
   const val = input.value.trim();
   if (!val) return;
-  if (draftOptions.some(option => option.label.toLowerCase() === val.toLowerCase())) {
+  const shape = isShapeSizes ? (document.getElementById('sizeShapeSelect')?.value || 'Round') : '';
+  const structure = isShapeSizes ? (document.getElementById('sizeStructureSelect')?.value || 'Layer') : '';
+
+  const duplicate = draftOptions.some(option => (
+    option.label.toLowerCase() === val.toLowerCase()
+    && (!isShapeSizes || ((option.shape || 'Round') === shape && (option.structure || 'Layer') === structure))
+  ));
+  if (duplicate) {
     alert('Option already exists.');
     return;
   }
@@ -154,10 +182,10 @@ function addOption() {
     const priceText = priceInput.value.trim();
     const price = priceText ? Number(priceText) : null;
     if (price !== null && (!Number.isFinite(price) || price < 0)) {
-      alert('Enter a non-negative sample price.');
+      alert('Enter a non-negative base price.');
       return;
     }
-    draftOptions.push({ label: val, price });
+    draftOptions.push(isShapeSizes ? { label: val, price, shape, structure } : { label: val, price });
   } else {
     draftOptions.push({ label: val });
   }
@@ -171,39 +199,28 @@ async function saveStepOptions() {
   if (isSavingStepOptions) return;
   const id = Number(document.getElementById('stepSelect').value);
   const step = steps.find(s => s.id === id);
-  if (!step) return;
+  if (!step || step.fixed) return;
   const priced = stepHasPricing(step);
-  const nextOptions = draftOptions.map(option => (priced ? { ...option } : { label: option.label }));
-  if (id === 4) {
-    const hVal = document.getElementById('tierPricePerInchHeight')?.value?.trim();
-    const wVal = document.getElementById('tierPricePerInchWidth')?.value?.trim();
-    if (hVal !== '' && hVal != null) {
-      const hPrice = Number(hVal);
-      if (!Number.isFinite(hPrice) || hPrice < 0) {
-        alert('Enter a valid non-negative Price per Inch for Height.');
-        return;
-      }
-      nextOptions.push({ label: PER_INCH_HEIGHT_LABEL, price: hPrice });
-    }
-    if (wVal !== '' && wVal != null) {
-      const wPrice = Number(wVal);
-      if (!Number.isFinite(wPrice) || wPrice < 0) {
-        alert('Enter a valid non-negative Price per Inch for Width.');
-        return;
-      }
-      nextOptions.push({ label: PER_INCH_WIDTH_LABEL, price: wPrice });
-    }
-  }
+  const isShapeSizes = Boolean(step.isShapeSizes);
+  const nextOptions = draftOptions.map(option => (
+    isShapeSizes
+      ? { label: option.label, price: option.price, shape: option.shape || 'Round', structure: option.structure || 'Layer' }
+      : (priced ? { label: option.label, price: option.price } : { label: option.label })
+  ));
+
   isSavingStepOptions = true;
   try {
     if (window.ownerAdminApi?.getCustomizationOptions) {
       const existingRes = await window.ownerAdminApi.getCustomizationOptions();
-      const matchFields = new Set(
-        [step.field, ...(Array.isArray(step.fallbackFields) ? step.fallbackFields : [])]
-          .map(f => String(f || '').toLowerCase())
-          .filter(Boolean)
-      );
-      const existingForStep = (existingRes.items || []).filter(o =>
+      const allExisting = existingRes.items || [];
+      const matchFields = isShapeSizes
+        ? new Set(['size_round', 'size_heart', 'size_quadrilateral', 'layers', 'tiers'])
+        : new Set(
+            [step.field, ...(Array.isArray(step.fallbackFields) ? step.fallbackFields : [])]
+              .map(f => String(f || '').toLowerCase())
+              .filter(Boolean)
+          );
+      const existingForStep = allExisting.filter(o =>
         matchFields.has(String(o.field || '').toLowerCase())
       );
       for (const oldOpt of existingForStep) {
@@ -211,14 +228,26 @@ async function saveStepOptions() {
       }
       for (let i = 0; i < nextOptions.length; i++) {
         const opt = nextOptions[i];
-        const countMatch = /(\d+)/.exec(String(opt.label || ''));
-        const optCount = (step.id === 3 || step.id === 4) && countMatch ? Number(countMatch[1]) : undefined;
+        const fieldName = isShapeSizes
+          ? (SHAPE_FIELD_MAP[opt.shape] || 'size_round')
+          : step.field;
+        let optCount;
+        if (isShapeSizes && opt.structure === 'Tier') {
+          const tierWordMatch = /(\d+)\s*-?\s*tier/i.exec(String(opt.label || ''));
+          if (tierWordMatch) {
+            optCount = Math.max(1, Math.min(6, Number(tierWordMatch[1])));
+          } else if (String(opt.label || '').includes('/')) {
+            optCount = Math.max(1, Math.min(6, String(opt.label).split('/').length));
+          }
+        }
+        const uniqueVal = isShapeSizes ? `${opt.structure}: ${opt.label}` : opt.label;
         await window.ownerAdminApi.createCustomizationOption({
           id: `opt-${step.id}-${i + 1}-${Date.now().toString(36)}`,
           step: Number(step.id),
-          field: step.field,
-          value: opt.label,
+          field: fieldName,
+          value: uniqueVal,
           displayName: opt.label,
+          ...(isShapeSizes ? { description: opt.structure } : {}),
           price: priced ? Number(opt.price || 0) : 0,
           ...(optCount !== undefined ? { count: optCount } : {}),
           sortOrder: i + 1,
@@ -244,7 +273,44 @@ async function loadCustomizationOptionsFromDb() {
   try {
     const res = await window.ownerAdminApi.getCustomizationOptions();
     const items = Array.isArray(res.items) ? res.items : [];
+    const fieldToShape = {
+      size_round: 'Round',
+      size_heart: 'Round',
+      size_quadrilateral: 'Square'
+    };
     steps.forEach(step => {
+      if (step.fixed) return;
+      if (step.isShapeSizes) {
+        const shapeMatches = items
+          .filter(o => Object.prototype.hasOwnProperty.call(fieldToShape, String(o.field || '').toLowerCase()))
+          .sort((a, b) => Number(a.sortOrder || 0) - Number(b.sortOrder || 0));
+        if (shapeMatches.length) {
+          const seenSizes = new Set();
+          step.options = shapeMatches.map(m => ({
+            label: m.displayName || String(m.value || '').replace(/^(Layer|Tier):\s*/i, ''),
+            price: Number(m.price ?? m.priceModifier ?? 0),
+            shape: fieldToShape[String(m.field || '').toLowerCase()] || 'Round',
+            structure: /^tier$/i.test(String(m.description || '').trim()) ? 'Tier' : 'Layer'
+          })).filter(opt => {
+            const k = `${opt.shape}|${opt.structure}|${opt.label.toLowerCase()}`;
+            if (seenSizes.has(k)) return false;
+            seenSizes.add(k);
+            return true;
+          });
+        } else {
+          // Graceful fallback for legacy layers/tiers records until owner re-saves
+          const legacyMatches = items
+            .filter(o => ['layers', 'tiers'].includes(String(o.field || '').toLowerCase()) && !/^size:\s*per inch/i.test(String(o.displayName || o.value || '')))
+            .sort((a, b) => Number(a.sortOrder || 0) - Number(b.sortOrder || 0));
+          step.options = legacyMatches.map(m => ({
+            label: m.displayName || m.value || '',
+            price: Number(m.price ?? m.priceModifier ?? 0),
+            shape: 'Round',
+            structure: String(m.field || '').toLowerCase() === 'tiers' ? 'Tier' : 'Layer'
+          }));
+        }
+        return;
+      }
       const primaryField = String(step.field || '').toLowerCase();
       const fallbacks = Array.isArray(step.fallbackFields)
         ? step.fallbackFields.map(f => String(f || '').toLowerCase())
@@ -254,12 +320,9 @@ async function loadCustomizationOptionsFromDb() {
         matches = items.filter(o => fallbacks.includes(String(o.field || '').toLowerCase()));
       }
       matches = matches.sort((a, b) => Number(a.sortOrder || 0) - Number(b.sortOrder || 0));
-      const priced = stepHasPricing(step);
-      step.options = matches.map(m => {
-        const label = m.displayName || m.value || m.name || '';
-        const priceVal = Number(m.price ?? m.priceModifier ?? 0);
-        return priced ? { label, price: priceVal } : { label };
-      });
+      step.options = matches.map(m => ({
+        label: m.displayName || m.value || m.name || ''
+      }));
     });
     renderSteps();
   } catch (err) {
@@ -271,12 +334,12 @@ async function loadCustomizationOptionsFromDb() {
 }
 
 /* ---------- Cake presets (data-driven from PostgreSQL) ---------- */
-const placeholderImg = 'https://placehold.co/80x80/FCE4EA/B85A7A?text=Cake';
+const placeholderImg = '../assets/brand-logo.jpg';
 
-const DETAIL_KEYS = ['canvas','layers','flavor','frosting','theme','personalize'];
+const DETAIL_KEYS = ['canvas','layers','flavor','frosting','outerFinish','addOns','theme','personalize'];
 const DETAIL_INPUTS = {
   canvas:'d-canvas', layers:'d-layers',
-  flavor:'d-flavor', frosting:'d-frosting', theme:'d-theme', personalize:'d-personalize'
+  flavor:'d-flavor', frosting:'d-frosting', outerFinish:'d-outer-finish', addOns:'d-addons', theme:'d-theme', personalize:'d-personalize'
 };
 
 let cakes = [];
@@ -320,15 +383,24 @@ async function deleteCake(id) {
   }
 }
 
-function previewCakeImage(e) {
+async function previewCakeImage(e) {
   const file = e.target.files[0];
   if (!file) return;
-  const reader = new FileReader();
-  reader.onload = function(ev) {
-    pendingImageData = ev.target.result;
+  const optimizer = window.angelizImageOptimizer;
+  try {
+    pendingImageData = optimizer
+      ? await optimizer.optimizeToDataUrl(file, { maxDimension: 1200, maxBytes: 700 * 1024, quality: 0.82 })
+      : await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = ev => resolve(ev.target.result);
+          reader.onerror = () => reject(new Error('Could not read selected image.'));
+          reader.readAsDataURL(file);
+        });
     document.getElementById('cakeImgPreview').innerHTML = `<img src="${pendingImageData}" alt="Preview">`;
-  };
-  reader.readAsDataURL(file);
+  } catch (err) {
+    alert(err?.message || 'Could not process the selected image.');
+    e.target.value = '';
+  }
 }
 
 function fillDetails(details) {
@@ -495,7 +567,7 @@ async function loadPackagesFromBackend() {
         image: item.imageUrl && !item.imageUrl.startsWith('data:') && !item.imageUrl.startsWith('http') && !item.imageUrl.startsWith('/')
           ? `../assets/${item.imageUrl}`
           : item.imageUrl || '',
-        rawImageUrl: item.imageUrl || 'catering.jpg',
+        rawImageUrl: item.imageUrl || '',
         bookingOnly: Boolean(item.bookingOnly),
         inclusions: Array.isArray(item.includes)
           ? item.includes.map(inc => ({ qty: inc.quantity || inc.qty || '', name: inc.name || '' }))
@@ -578,15 +650,24 @@ function updatePackageType(type) {
 
 let pendingPackageImage = null;
 
-function previewPackageImage(event) {
+async function previewPackageImage(event) {
   const file = event.target.files[0];
   if (!file) return;
-  const reader = new FileReader();
-  reader.onload = function(loadEvent) {
-    pendingPackageImage = loadEvent.target.result;
+  const optimizer = window.angelizImageOptimizer;
+  try {
+    pendingPackageImage = optimizer
+      ? await optimizer.optimizeToDataUrl(file, { maxDimension: 1200, maxBytes: 700 * 1024, quality: 0.82 })
+      : await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = loadEvent => resolve(loadEvent.target.result);
+          reader.onerror = () => reject(new Error('Could not read selected image.'));
+          reader.readAsDataURL(file);
+        });
     document.getElementById('packageImgPreview').innerHTML = `<img src="${pendingPackageImage}" alt="Package preview">`;
-  };
-  reader.readAsDataURL(file);
+  } catch (err) {
+    alert(err?.message || 'Could not process the selected image.');
+    event.target.value = '';
+  }
 }
 
 function openPackageModal(type = '', id = null) {
@@ -666,15 +747,6 @@ async function savePackage() {
     isActive: true
   };
 
-  if (id) {
-    const pkg = offerings[type].find(p => String(p.id) === String(id));
-    if (pkg) {
-      Object.assign(pkg, { name, pax, price: Number(price), desc, inclusions: currentInclusions, image: pendingPackageImage });
-    }
-  } else {
-    offerings[type].push({ id: pkgId, name, pax, price: Number(price), desc, inclusions: currentInclusions, image: pendingPackageImage });
-  }
-
   try {
     const csrf = await fetchAdminCsrfToken();
     const url = id
@@ -715,22 +787,52 @@ function formatPromoDate(value) {
     .format(new Date(year, month - 1, day));
 }
 
+function getPromoDisplayStatus(p) {
+  if (p.status === 'Inactive') return 'Inactive';
+  const now = new Date();
+  const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  if (p.endDate && p.endDate < todayIso) return 'Expired';
+  if (p.startDate && p.startDate > todayIso) return 'Scheduled';
+  return 'Active';
+}
+
+function renderActivePromoTargets() {
+  const kpiEl = document.getElementById('kpiPromos');
+  if (!kpiEl) return;
+  const affectedSet = new Set();
+  promotions
+    .filter(p => getPromoDisplayStatus(p) === 'Active')
+    .forEach(p => {
+      const raw = String(p.appliesTo || '').replace(/^applies to:\s*/i, '');
+      raw.split(',').map(s => s.trim()).filter(Boolean).forEach(item => affectedSet.add(item));
+    });
+  const affectedList = [...affectedSet];
+  if (!affectedList.length) {
+    kpiEl.textContent = 'None';
+    return;
+  }
+  kpiEl.innerHTML = affectedList.map(item =>
+    `<span class="badge badge-teal" style="margin:2px 4px 2px 0;font-size:11px;">${escapeStepText(item)}</span>`
+  ).join('');
+}
+
 function renderPromotions() {
   const tbody = document.getElementById('promoRows');
   if (!tbody) return;
   if (!promotions.length) {
     tbody.innerHTML = '<tr><td colspan="6" class="muted">No promotions configured yet.</td></tr>';
-    document.getElementById('kpiPromos').textContent = '0';
+    renderActivePromoTargets();
     return;
   }
   tbody.innerHTML = promotions.map(p => {
-    const badgeClass = p.status === 'Active' ? 'badge-teal' : 'badge-gray';
+    const displayStatus = getPromoDisplayStatus(p);
+    const badgeClass = displayStatus === 'Active' ? 'badge-teal' : 'badge-gray';
     return `<tr>
       <td class="strong">${escapeStepText(p.name)}</td>
       <td>${escapeStepText(p.appliesTo)}</td>
       <td>${Number(p.discount)}%</td>
       <td>${formatPromoDate(p.startDate)} – ${formatPromoDate(p.endDate)}</td>
-      <td><span class="badge ${badgeClass}">${escapeStepText(p.status)}</span></td>
+      <td><span class="badge ${badgeClass}">${escapeStepText(displayStatus)}</span></td>
       <td>
         <div class="actions">
           <button class="btn btn-outline btn-sm" onclick="openPromoModal(${Number(p.id)})">Edit</button>
@@ -739,7 +841,7 @@ function renderPromotions() {
       </td>
     </tr>`;
   }).join('');
-  document.getElementById('kpiPromos').textContent = promotions.filter(p => p.status === 'Active').length;
+  renderActivePromoTargets();
 }
 
 async function deletePromotion(id) {
@@ -811,6 +913,7 @@ async function loadPromotionsFromBackend() {
     const items = Array.isArray(res.items) ? res.items : [];
     promotions = items.map(p => ({
       id: p.id,
+      code: p.code || '',
       name: p.name || p.code || 'Promotion',
       appliesTo: p.description || 'All Offerings',
       discount: Number(p.discountValue ?? p.discount ?? 0),
@@ -864,15 +967,16 @@ async function savePromo() {
   }
 
   const appliesToString = appliesTo.join(', ');
+  const existingPromo = id ? promotions.find(p => String(p.id) === String(id)) : null;
   const baseCode = name.replace(/[^a-zA-Z0-9]+/g, '_').toUpperCase().slice(0, 18) || 'PROMO';
   const dbPayload = {
-    code: id ? baseCode : `${baseCode}_${Date.now().toString(36).slice(-4).toUpperCase()}`,
+    code: existingPromo?.code || `${baseCode}_${Date.now().toString(36).slice(-4).toUpperCase()}`,
     name,
     description: appliesToString,
     discountType: 'percentage',
     discountValue: discount,
-    startDate: new Date(`${startDate}T00:00:00`).toISOString(),
-    endDate: new Date(`${endDate}T23:59:59`).toISOString(),
+    startDate: `${startDate}T00:00:00.000Z`,
+    endDate: `${endDate}T23:59:59.000Z`,
     isActive: status === 'Active'
   };
 
@@ -988,7 +1092,7 @@ renderPromotions();
 
     openModal('productModal');
     modal.querySelector('.product-modal-body').scrollTop = 0;
-    document.getElementById('closeProductDialog').focus();
+    document.getElementById('productName')?.focus();
   }
 
   function hideProductModal() {
@@ -1164,16 +1268,6 @@ renderPromotions();
 
   document.getElementById('openProductDialog').addEventListener('click', () => showProductModal());
   document.getElementById('openPackageDialog').addEventListener('click', () => openPackageModal());
-  document.addEventListener('ac:quickaction', event => {
-    if (event.detail.action === 'add-product') {
-      showProductModal();
-    } else if (event.detail.action === 'custom-cake-presets') {
-      openCakeModal();
-    } else if (event.detail.action === 'package') {
-      openPackageModal();
-    }
-  });
-  document.getElementById('closeProductDialog').addEventListener('click', hideProductModal);
   document.getElementById('cancelProduct').addEventListener('click', hideProductModal);
   document.getElementById('publishProduct').addEventListener('click', publishProduct);
   document.getElementById('productForm')?.addEventListener('submit', event => {
@@ -1189,25 +1283,31 @@ renderPromotions();
   document.getElementById('productShowPOS').addEventListener('change', event => {
     document.getElementById('productPosState').textContent = event.currentTarget.checked ? 'On' : 'Off';
   });
-  imageFile.addEventListener('change', () => {
+  imageFile.addEventListener('change', async () => {
     const file = imageFile.files && imageFile.files[0];
     if (!file) return;
-    if (!file.type.startsWith('image/') || file.size > 2 * 1024 * 1024) {
-      setFormStatus('Choose an image file under 2 MB.', true);
+    const optimizer = window.angelizImageOptimizer;
+    const isImg = optimizer ? optimizer.isImageFile(file) : String(file.type || '').startsWith('image/');
+    if (!isImg) {
+      setFormStatus('Please choose a valid image file.', true);
       imageFile.value = '';
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result !== 'string') {
-        setFormStatus('The selected image could not be read.', true);
-        return;
-      }
-      productImage = reader.result;
+    setFormStatus('Optimizing image…', false);
+    try {
+      productImage = optimizer
+        ? await optimizer.optimizeToDataUrl(file, { maxDimension: 1200, maxBytes: 700 * 1024, quality: 0.82 })
+        : await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => (typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('The selected image could not be read.')));
+            reader.onerror = () => reject(new Error('The selected image could not be read.'));
+            reader.readAsDataURL(file);
+          });
       renderImagePreview();
       setFormStatus('', false);
-    };
-    reader.onerror = () => setFormStatus('The selected image could not be read.', true);
-    reader.readAsDataURL(file);
+    } catch (err) {
+      setFormStatus(err?.message || 'The selected image could not be read.', true);
+      imageFile.value = '';
+    }
   });
 })();

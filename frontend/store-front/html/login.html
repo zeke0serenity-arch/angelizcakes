@@ -15,14 +15,13 @@
   </div>
 
   <div class="auth-floating-nav">
-    <a class="auth-back-pill" href="../index.html">
+    <a class="auth-back-pill" href="../index.html" aria-label="Back" title="Back">
       <i class="fa-solid fa-arrow-left" aria-hidden="true"></i>
-      <span>Back to Storefront</span>
     </a>
   </div>
 
   <main class="auth-stage" id="authStage" data-initial-mode="login">
-    <img class="auth-backdrop-photo" src="../../assets/928255051_1461162918786957_8399063527278517104_n.png" alt="" aria-hidden="true">
+    <img class="auth-backdrop-photo" src="/assets/auth-backdrop.webp" alt="" aria-hidden="true">
 
     <!-- LOG IN PANEL (slides out LEFT on switch) -->
     <section class="auth-panel auth-panel-login" aria-labelledby="loginHeading">
@@ -54,7 +53,7 @@
           <div data-reset-confirm-fields hidden>
             <label class="auth-field">
               <span>6-Digit Reset Code</span>
-              <input type="text" name="resetCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="Enter 6-digit code" disabled>
+              <input type="text" name="resetCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="Enter 6-digit OTP" disabled>
             </label>
             <label class="auth-field">
               <span>New Password (min. 12 characters)</span>
