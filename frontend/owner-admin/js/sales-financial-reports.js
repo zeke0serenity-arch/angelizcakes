@@ -277,7 +277,8 @@
   if (exportSalesBtn) {
     exportSalesBtn.addEventListener('click', () => {
       const escCsv = val => {
-        const s = String(val ?? '');
+        let s = String(val ?? '');
+        if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
         return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
       };
       const k = kpiData[reportPeriod] || {};

@@ -290,8 +290,21 @@ function renderProfileOrders(panel, orders, actions = {}) {
         actions.onPayBooking(order, new FormData(paymentForm).get("paymentMethod"))
           .then(async paidOrder => {
             if (paidOrder && paidOrder.checkoutUrl) {
+              let parsedCheckoutUrl = null;
+              try {
+                parsedCheckoutUrl = new URL(String(paidOrder.checkoutUrl));
+              } catch {
+                parsedCheckoutUrl = null;
+              }
+              const host = parsedCheckoutUrl ? parsedCheckoutUrl.hostname.toLowerCase() : "";
+              const isAllowedPaymongoHost = parsedCheckoutUrl
+                && parsedCheckoutUrl.protocol === "https:"
+                && (host === "paymongo.com" || host.endsWith(".paymongo.com") || host === "pm.link" || host.endsWith(".pm.link"));
+              if (!isAllowedPaymongoHost) {
+                throw new Error("Received an invalid payment checkout URL. Please try again.");
+              }
               message.textContent = "Redirecting to secure payment…";
-              window.location.href = paidOrder.checkoutUrl;
+              window.location.href = parsedCheckoutUrl.toString();
               return;
             }
             Object.assign(order, paidOrder);
@@ -639,13 +652,35 @@ window.initializeProfileFragment = async function initializeProfileFragment(root
   }
 
   let currentFavorites = [...(getSafeStorefront().favorites || [])];
-  async function readFavorites() {
+  async function getCatalogProductsForFavorites() {
+    if (typeof storefront !== "undefined" && Array.isArray(storefront.products) && storefront.products.length) {
+      return storefront.products;
+    }
+    const safeProducts = getSafeStorefront().products;
+    if (Array.isArray(safeProducts) && safeProducts.length) {
+      return safeProducts;
+    }
+    try {
+      const data = await window.storefrontApi.get("/api/storefront/catalog");
+      if (data && Array.isArray(data.products)) {
+        if (window.storefrontData && typeof window.storefrontData === "object") {
+          window.storefrontData.products = data.products;
+        }
+        return data.products;
+      }
+    } catch (error) {
+      console.error("Could not load catalog products for favorites.", error);
+    }
+    return Array.isArray(safeProducts) ? safeProducts : null;
+  }
+
+  async function readFavorites(catalog) {
     try {
       const saved = await window.storefrontApi.get("/api/storefront/favorites");
       if (!Array.isArray(saved)) throw new TypeError("Saved favorites must be an array of product IDs.");
-      const catalog = typeof storefront === "undefined" ? [] : storefront.products;
-      const productIds = new Set(catalog.map(product => product.id));
-      currentFavorites = saved.filter(id => productIds.has(id));
+      const productList = Array.isArray(catalog) ? catalog : (await getCatalogProductsForFavorites() || []);
+      const productIds = new Set(productList.map(product => product.id));
+      currentFavorites = productIds.size ? saved.filter(id => productIds.has(id)) : saved;
       return currentFavorites;
     } catch (error) {
       console.error("Could not read saved customer favorites.", error);
@@ -655,8 +690,8 @@ window.initializeProfileFragment = async function initializeProfileFragment(root
 
   async function renderFavorites() {
     const list = root.querySelector("[data-profile-favorites]");
-    const favorites = await readFavorites();
-    const catalog = typeof storefront === "undefined" ? null : storefront.products;
+    const catalog = await getCatalogProductsForFavorites();
+    const favorites = await readFavorites(catalog);
     list.replaceChildren();
 
     if (!favorites || !Array.isArray(catalog)) {

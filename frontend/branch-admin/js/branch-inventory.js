@@ -190,7 +190,7 @@
           '<td class="num">' + qty + ' <span class="unit">pcs</span></td>' +
           '<td>' + expiryCell + '</td>' +
           '<td><span class="badge ' + badgeClass + '">' + status + '</span></td>' +
-          '<td><button type="button" class="btn-mini" data-request="' + p.id + '">Request</button></td>' +
+          '<td><button type="button" class="btn-mini" data-request="' + esc(p.id) + '">Request</button></td>' +
         '</tr>';
     }).join('');
   }
@@ -292,7 +292,7 @@
      ============================================================ */
   function optionHtml(p, includeStockCount){
     const stockCount = includeStockCount ? ' — ' + totalQty(p) + ' in stock' : '';
-    return '<option value="' + p.id + '">' + esc(p.name) + stockCount + '</option>';
+    return '<option value="' + esc(p.id) + '">' + esc(p.name) + stockCount + '</option>';
   }
 
   /* Log Delivery: previously delivered products first, then every

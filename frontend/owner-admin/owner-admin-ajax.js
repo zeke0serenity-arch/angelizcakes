@@ -357,12 +357,13 @@
 
       await loadStylesheet(view.stylesheet);
       viewMount.replaceChildren(cachedView.root);
+      const wasAlreadyLoaded = cachedView.scriptLoaded;
       if (view.script && !cachedView.scriptLoaded) {
         cachedView.functions = await loadScript(view.script);
         cachedView.scriptLoaded = true;
       }
       restoreViewFunctions(cachedView.functions);
-      if (view.onShow && typeof window[view.onShow] === "function") {
+      if (wasAlreadyLoaded && view.onShow && typeof window[view.onShow] === "function") {
         window[view.onShow]();
       }
       viewMount.dataset.activeView = viewName;

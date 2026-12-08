@@ -887,6 +887,7 @@ def _authenticated(roles: set[str] | None = None):
                         return _json_error("Your account has been suspended. Please contact the bakery.", 403)
                 except Exception:
                     logger.exception("Could not verify customer account status")
+                    return _json_error("Service temporarily unavailable", 503)
             elif identity.get("role") == "admin" and identity.get("id"):
                 try:
                     async def _check_admin_active(client: Prisma):
@@ -903,6 +904,7 @@ def _authenticated(roles: set[str] | None = None):
                         return _json_error("Your branch admin account or branch is no longer active.", 401)
                 except Exception:
                     logger.exception("Could not verify admin account status")
+                    return _json_error("Service temporarily unavailable", 503)
             csrf_error = _require_csrf()
             if csrf_error:
                 return csrf_error
@@ -1057,6 +1059,11 @@ def customer_reviews():
         return _json_error("Could not load your reviews", 500)
 
 
+_CATALOG_CACHE: dict[int | None, tuple[float, dict[str, Any]]] = {}
+_CATALOG_CACHE_TTL_SECONDS = 30.0
+_BOOKED_DATES_CACHE: tuple[float, dict[str, int]] | None = None
+
+
 @api.get("/catalog")
 def public_catalog():
     requested_branch_id = request.args.get("branchId")
@@ -1069,25 +1076,34 @@ def public_catalog():
         if branch_id <= 0:
             return _json_error("branchId must be a positive integer", 400)
 
+    cached_entry = _CATALOG_CACHE.get(branch_id)
+    now_mono = time.monotonic()
+    if cached_entry is not None and (now_mono - cached_entry[0]) < _CATALOG_CACHE_TTL_SECONDS:
+        resp = jsonify(cached_entry[1])
+        resp.headers["Cache-Control"] = "public, max-age=30, stale-while-revalidate=60"
+        return resp
+
     async def load_catalog(client: Prisma):
-        await _ensure_default_catering_packages(client)
         product_where: dict[str, Any] = {"isActive": True, "showOnline": True}
         (
             products,
             categories,
-            portfolio_images,
+            portfolio_rows,
             options,
             branches,
             catering_packages,
-            completed_order_items,
+            sold_count_rows,
             customer_feedback,
             promotions,
         ) = await asyncio.gather(
             client.product.find_many(where=product_where),
             client.productcategory.find_many(where={"isActive": True}),
-            client.portfolioimage.find_many(
-                where={"isActive": True},
-                order={"sortOrder": "asc"},
+            client.query_raw(
+                'SELECT "id", "title", "category", "imageUrl", "sortOrder", "isActive", '
+                '("imageData" IS NOT NULL AND "imageData" <> \'\') AS "hasImageData" '
+                'FROM "PortfolioImage" '
+                'WHERE "isActive" = TRUE '
+                'ORDER BY "sortOrder" ASC'
             ),
             client.customizationoption.find_many(
                 where={"isActive": True},
@@ -1096,8 +1112,12 @@ def public_catalog():
             client.cateringpackage.find_many(
                 where={"isActive": True},
             ),
-            client.orderitem.find_many(
-                where={"order": {"is": {"status": "completed"}}},
+            client.query_raw(
+                'SELECT oi."productId", COALESCE(SUM(oi."quantity"), 0)::int AS "soldCount" '
+                'FROM "OrderItem" oi '
+                'JOIN "Order" o ON o."id" = oi."orderId" '
+                'WHERE oi."productId" IS NOT NULL AND o."status" = \'completed\' '
+                'GROUP BY oi."productId"'
             ),
             client.customerfeedback.find_many(
                 where={
@@ -1105,22 +1125,31 @@ def public_catalog():
                     "NOT": {"status": {"in": ["hidden", "rejected"]}},
                 },
                 order=[{"rating": "desc"}, {"submittedAt": "desc"}],
+                take=60,
             ),
             client.promotion.find_many(
                 where={"isActive": True},
             ),
         )
         inventory_rows = []
+        product_images = []
         if products:
             product_ids = [product.id for product in products]
             placeholders = ", ".join(
                 f"${index}" for index in range(1, len(product_ids) + 1)
             )
-            inventory_rows = await client.query_raw(
-                'SELECT "productId", "branchId", "quantity" '
-                'FROM "BranchInventory" '
-                f'WHERE "productId" IN ({placeholders})',
-                *product_ids,
+            inventory_rows, product_images = await asyncio.gather(
+                client.query_raw(
+                    'SELECT "productId", "branchId", "quantity" '
+                    'FROM "BranchInventory" '
+                    f'WHERE "productId" IN ({placeholders})',
+                    *product_ids,
+                ),
+                client.query_raw(
+                    'SELECT "id", "productId", "sortOrder" FROM "ProductImage" '
+                    f'WHERE "productId" IN ({placeholders})',
+                    *product_ids,
+                ),
             )
         inventory_by_product: dict[int, dict[int, int]] = {}
         for inventory in inventory_rows:
@@ -1128,23 +1157,13 @@ def public_catalog():
                 inventory["branchId"]
             ] = inventory["quantity"]
 
-        product_images = []
-        if products:
-            product_ids = [product.id for product in products]
-            placeholders = ", ".join(
-                f"${index}" for index in range(1, len(product_ids) + 1)
-            )
-            product_images = await client.query_raw(
-                'SELECT "id", "productId", "sortOrder" FROM "ProductImage" '
-                f'WHERE "productId" IN ({placeholders})',
-                *product_ids,
-            )
         options.sort(key=lambda option: (option.step, option.sortOrder))
         catering_packages.sort(key=lambda package: package.sortOrder)
-        sold_counts: dict[int, int] = {}
-        for item in completed_order_items:
-            if item.productId is not None:
-                sold_counts[item.productId] = sold_counts.get(item.productId, 0) + item.quantity
+        sold_counts: dict[int, int] = {
+            int(row["productId"]): int(row["soldCount"] or 0)
+            for row in sold_count_rows
+            if row.get("productId") is not None
+        }
         product_data = _serialize(products)
         active_branches = [
             {"id": branch.id, "name": branch.name}
@@ -1173,7 +1192,17 @@ def public_catalog():
                 else None
             )
         _add_product_image_urls(product_data, _serialize(product_images))
-        portfolio_data = _serialize(portfolio_images)
+        portfolio_data = []
+        for row in portfolio_rows:
+            has_img = bool(row.get("hasImageData"))
+            portfolio_data.append({
+                "id": row["id"],
+                "title": row.get("title"),
+                "category": row.get("category"),
+                "imageUrl": f"/portfolio-images/{row['id']}/image" if has_img else row.get("imageUrl"),
+                "sortOrder": row.get("sortOrder", 0),
+                "isActive": bool(row.get("isActive", True)),
+            })
         if branch_id is not None and not any(
             branch.id == branch_id for branch in branches
         ):
@@ -1181,11 +1210,6 @@ def public_catalog():
         for product in product_data:
             product["soldCount"] = sold_counts.get(product["id"], 0)
             product["tags"] = [product["tag"]] if product.get("tag") else []
-        for image in portfolio_data:
-            if image.get("imageData"):
-                image["imageUrl"] = f"/portfolio-images/{image['id']}/image"
-            image.pop("imageData", None)
-            image.pop("contentType", None)
         now_utc = datetime.now(timezone.utc)
         active_promotions = [p for p in promotions if _is_promo_active_now(p, now_utc)]
         return {
@@ -1203,7 +1227,11 @@ def public_catalog():
         catalog = _db(load_catalog)
         if catalog is None:
             return _json_error("Selected branch is unavailable", 404)
-        return jsonify(_serialize(catalog))
+        payload = _serialize(catalog)
+        _CATALOG_CACHE[branch_id] = (time.monotonic(), payload)
+        resp = jsonify(payload)
+        resp.headers["Cache-Control"] = "public, max-age=30, stale-while-revalidate=60"
+        return resp
     except Exception:
         logger.exception("Could not load the customer catalog")
         return _json_error("Could not load catalog data", 500)
@@ -1224,12 +1252,16 @@ def public_portfolio_image(image_id: int):
         return _json_error("Could not load portfolio image", 500)
     if image is None or not image.imageData or not image.contentType:
         return _json_error("Portfolio image not found", 404)
+    allowed_mimes = {"image/png", "image/jpeg", "image/webp", "image/gif"}
+    safe_mime = str(image.contentType).strip().lower()
+    if safe_mime not in allowed_mimes:
+        return _json_error("Unsupported portfolio image type", 415)
     try:
         image_bytes = base64.b64decode(image.imageData, validate=True)
     except (binascii.Error, ValueError):
         logger.error("Stored portfolio image %s has invalid image data", image_id)
         return _json_error("Portfolio image is unavailable", 500)
-    response = Response(image_bytes, mimetype=image.contentType)
+    response = Response(image_bytes, mimetype=safe_mime)
     response.headers["Cache-Control"] = "public, max-age=86400, immutable"
     response.headers["X-Content-Type-Options"] = "nosniff"
     return response
@@ -1238,21 +1270,27 @@ def public_portfolio_image(image_id: int):
 @api.get("/product-images/<int:image_id>/image")
 def public_product_image(image_id: int):
     async def load_image(client: Prisma):
-        return await client.productimage.find_unique(where={"id": image_id})
+        return await client.productimage.find_first(
+            where={"id": image_id, "product": {"is": {"isActive": True}}}
+        )
 
     try:
         image = _db(load_image)
     except Exception:
         logger.exception("Could not load product image %s", image_id)
         return _json_error("Could not load product image", 500)
-    if image is None:
+    if image is None or not image.imageData or not image.contentType:
         return _json_error("Product image not found", 404)
+    allowed_mimes = {"image/png", "image/jpeg", "image/webp", "image/gif"}
+    safe_mime = str(image.contentType).strip().lower()
+    if safe_mime not in allowed_mimes:
+        return _json_error("Unsupported product image type", 415)
     try:
         image_bytes = base64.b64decode(image.imageData, validate=True)
     except (binascii.Error, ValueError):
         logger.error("Stored product image %s has invalid image data", image_id)
         return _json_error("Product image is unavailable", 500)
-    response = Response(image_bytes, mimetype=image.contentType)
+    response = Response(image_bytes, mimetype=safe_mime)
     response.headers["Cache-Control"] = "public, max-age=86400, immutable"
     response.headers["X-Content-Type-Options"] = "nosniff"
     return response
@@ -1346,8 +1384,10 @@ def upload_product_image(sku: str):
 
 
 @api.post("/admin/stock-requests")
-@_authenticated({"admin", "super_admin"})
 def create_stock_request():
+    permission_error = _authorize_resource(RESOURCES["inventory-lots"], write=True)
+    if permission_error:
+        return permission_error
     csrf_error = _require_csrf()
     if csrf_error:
         return csrf_error
@@ -1784,12 +1824,16 @@ def admin_custom_cake_reference_image(image_id: int):
         return _json_error("Could not load reference image", 500)
     if image is None or not image.imageData or not image.contentType:
         return _json_error("Reference image not found", 404)
+    allowed_mimes = {"image/png", "image/jpeg", "image/webp", "image/gif"}
+    safe_mime = str(image.contentType).strip().lower()
+    if safe_mime not in allowed_mimes:
+        return _json_error("Unsupported reference image type", 415)
     try:
         image_bytes = base64.b64decode(image.imageData, validate=True)
     except (binascii.Error, ValueError):
         logger.error("Stored custom cake reference image %s is invalid", image_id)
         return _json_error("Reference image is unavailable", 500)
-    response = Response(image_bytes, mimetype=image.contentType)
+    response = Response(image_bytes, mimetype=safe_mime)
     response.headers["Cache-Control"] = "private, no-store"
     response.headers["X-Content-Type-Options"] = "nosniff"
     return response
@@ -1807,7 +1851,7 @@ def customer_custom_cake_reference_image(image_id: int):
                 "request": {
                     "is": {
                         "OR": [
-                            {"contactEmail": identity["email"]},
+                            {"customerId": identity["id"]},
                             {"orderItems": {"some": {"order": {"is": {"customerId": identity["id"]}}}}},
                         ]
                     }
@@ -1822,12 +1866,16 @@ def customer_custom_cake_reference_image(image_id: int):
         return _json_error("Could not load reference image", 500)
     if image is None or not image.imageData or not image.contentType:
         return _json_error("Reference image not found", 404)
+    allowed_mimes = {"image/png", "image/jpeg", "image/webp", "image/gif"}
+    safe_mime = str(image.contentType).strip().lower()
+    if safe_mime not in allowed_mimes:
+        return _json_error("Unsupported reference image type", 415)
     try:
         image_bytes = base64.b64decode(image.imageData, validate=True)
     except (binascii.Error, ValueError):
         logger.error("Stored custom cake reference image %s is invalid", image_id)
         return _json_error("Reference image is unavailable", 500)
-    response = Response(image_bytes, mimetype=image.contentType)
+    response = Response(image_bytes, mimetype=safe_mime)
     response.headers["Cache-Control"] = "private, no-store"
     response.headers["X-Content-Type-Options"] = "nosniff"
     return response
@@ -2259,7 +2307,6 @@ def verify_customer_email():
                         {
                             "emailVerificationCodeHash": None,
                             "emailVerificationExpiresAt": None,
-                            "emailVerificationSentAt": None,
                             "emailVerificationAttempts": 0,
                         }
                         if new_attempts >= 5
@@ -3452,8 +3499,7 @@ def _authorize_resource(resource: dict[str, Any], write: bool = False):
             return None
         if resource["model"] == "branchdailyreport" and request.method == "POST":
             return None
-        if resource["model"] != "product" or request.method != "PATCH":
-            return _json_error("This operation is restricted to super administrators", 403)
+        return _json_error("This operation is restricted to super administrators", 403)
     return None
 
 
@@ -3461,16 +3507,25 @@ def _validated_data(resource: dict[str, Any], *, include_id: bool = False):
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return None, _json_error("A JSON object is required", 400)
+    identity = _current_identity() or {}
+    is_super = identity.get("role") == "super_admin"
     if resource["model"] == "order":
         protected_order_fields = {"paymentStatus"}
         if request.method == "PATCH":
             protected_order_fields.update({
                 "customerId",
+                "branchId",
                 "subtotal",
                 "discountAmount",
                 "taxAmount",
                 "totalAmount",
                 "paymentMethod",
+                "promotionCode",
+                "orderNumber",
+                "referenceNumber",
+                "createdBy",
+                "rating",
+                "feedback",
             })
         protected = set(data) & protected_order_fields
         if protected:
@@ -3480,6 +3535,27 @@ def _validated_data(resource: dict[str, Any], *, include_id: bool = False):
                 else "Payment status, order ownership, and totals cannot be changed through this endpoint",
                 400,
             )
+    if resource["model"] == "cateringbooking" and request.method == "PATCH" and not is_super:
+        protected_booking = set(data) & {
+            "paymentStatus",
+            "total",
+            "confirmedPrice",
+            "deposit",
+            "branchId",
+            "customerId",
+        }
+        if protected_booking:
+            return None, _json_error("Financial and ownership fields on bookings cannot be modified here", 403)
+    if resource["model"] == "customer" and request.method == "PATCH" and not is_super:
+        protected_customer = set(data) & {
+            "totalSpent",
+            "orderCount",
+            "email",
+            "customerSince",
+            "lastOrderDate",
+        }
+        if protected_customer:
+            return None, _json_error("Protected customer fields cannot be modified by branch administrators", 403)
     allowed = resource["fields"] | ({"id"} if include_id else set())
     unknown = set(data) - allowed
     if unknown:
@@ -5054,7 +5130,7 @@ def collection(resource_name: str):
         if resource["model"] == "customer":
             where["email"] = {"not": "walk-in@angelizcakes.invalid"}
         if registered_only_customers:
-            where["OR"] = [{"passwordHash": {"not": None}}, {"googleId": {"not": None}}]
+            where["OR"] = [{"passwordHash": {"not": None}}, {"googleAccount": {"isNot": None}}]
 
         async def find_many(client: Prisma):
             include = None
@@ -5619,6 +5695,8 @@ def record(resource_name: str, record_id: str):
         branch_lat_upd = data.pop("latitude", None) if has_branch_lat_upd else None
         branch_lng_upd = data.pop("longitude", None) if has_branch_lng_upd else None
         notif_is_read_upd = data.pop("isRead", None) if (resource["model"] == "notification" and "isRead" in data) else None
+        if resource["model"] == "notification" and identity.get("role") != "super_admin" and data:
+            raise PermissionError("Branch administrators can only update notification read status")
         prepared_data = _prepare_model_data(
             resource["model"],
             data,
@@ -5650,7 +5728,19 @@ def record(resource_name: str, record_id: str):
                             if prev_ord_st != "ready":
                                 ready_orders_to_notify.append(updated_ord)
             for ready_ord in ready_orders_to_notify:
-                _send_order_ready_email(ready_ord)
+                ready_cust = getattr(ready_ord, "customer", None)
+                ready_branch = getattr(ready_ord, "branch", None)
+                _send_order_ready_email(
+                    getattr(ready_cust, "email", None) or getattr(cake_request, "contactEmail", None),
+                    getattr(ready_cust, "name", None) or getattr(cake_request, "contactName", None),
+                    str(getattr(ready_ord, "orderNumber", None) or f"ORD-{ready_ord.id}"),
+                    f"Custom Cake ({cake_request.occasion})" if getattr(cake_request, "occasion", None) else "Custom Cake Order",
+                    branch_name=str(getattr(ready_branch, "name", "") or ""),
+                    fulfillment="Pickup" if getattr(ready_ord, "isPickup", False) else "Delivery",
+                    requested_date=str(getattr(ready_ord, "deliveryDate", "") or "")[:10],
+                    requested_time=str(getattr(ready_ord, "deliveryTime", "") or ""),
+                    is_package=False,
+                )
             return {"item": _serialize(cake_request)}
         patch_include = {"customer": True, "branch": True} if resource["model"] == "cateringbooking" else None
         existing_record = await model.find_first(where=where, include=patch_include) if patch_include else await model.find_first(where=where)
@@ -5701,6 +5791,8 @@ def record(resource_name: str, record_id: str):
             )
         if resource["model"] == "customer":
             _strip_customer_secrets(serialized)
+        elif isinstance(serialized.get("customer"), dict):
+            _strip_customer_secrets(serialized["customer"])
         if email_sent is not None:
             return {"item": serialized, "emailSent": email_sent}
         return {"item": serialized}
@@ -5978,7 +6070,21 @@ def update_owner_order_status(order_id: int):
             if addr_in:
                 update_payload["deliveryAddress"] = addr_in
 
-        effective_ship = Decimal("0.00") if next_is_pickup else (parsed_shipping_fee if parsed_shipping_fee is not None else Decimal("0.00"))
+        existing_ship = Decimal("0.00")
+        if not next_is_pickup:
+            for it in (existing.items or []):
+                ccr_obj = getattr(it, "customCakeRequest", None)
+                if ccr_obj is not None and getattr(ccr_obj, "fulfillmentFee", None) is not None:
+                    existing_ship = max(Decimal("0.00"), Decimal(str(ccr_obj.fulfillmentFee)))
+                    break
+            if existing_ship == Decimal("0.00"):
+                prev_sub = Decimal(str(existing.subtotal or 0))
+                prev_disc = Decimal(str(existing.discountAmount or 0))
+                prev_tot = Decimal(str(existing.totalAmount or 0))
+                inferred_ship = prev_tot - max(Decimal("0.00"), prev_sub - prev_disc)
+                if inferred_ship > Decimal("0.00"):
+                    existing_ship = inferred_ship.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        effective_ship = Decimal("0.00") if next_is_pickup else (parsed_shipping_fee if parsed_shipping_fee is not None else existing_ship)
         if parsed_base_price is not None:
             active_promos = await client.promotion.find_many(where={"isActive": True})
             promo_targets: list[str] = []
@@ -6125,6 +6231,13 @@ def update_owner_order_status(order_id: int):
     serialized = _serialize(updated_order)
     if isinstance(serialized.get("customer"), dict):
         _strip_customer_secrets(serialized["customer"])
+    for it in (serialized.get("items") or []):
+        ccr = it.get("customCakeRequest") if isinstance(it, dict) else None
+        if isinstance(ccr, dict):
+            for img in (ccr.get("referenceImages") or []):
+                if isinstance(img, dict) and img.get("id"):
+                    img["imageUrl"] = f"/api/v1/admin/custom-cake-reference-images/{img['id']}/image"
+                    img.pop("imageData", None)
     ready_email_sent = False
     if became_ready:
         cust = serialized.get("customer") if isinstance(serialized.get("customer"), dict) else {}
@@ -6368,7 +6481,8 @@ def confirm_owner_order_quote(order_id: int):
             )
             if existing.customerId and confirmed_amount is not None:
                 prev_total = Decimal(str(existing.totalAmount or 0))
-                delta = confirmed_amount - prev_total
+                next_total = Decimal(str(updated.totalAmount or 0))
+                delta = next_total - prev_total
                 if delta != Decimal("0.00"):
                     cust = await transaction.customer.find_unique(where={"id": existing.customerId})
                     if cust is not None:
@@ -6405,6 +6519,13 @@ def confirm_owner_order_quote(order_id: int):
     serialized = _serialize(updated_order)
     if isinstance(serialized.get("customer"), dict):
         _strip_customer_secrets(serialized["customer"])
+    for it in (serialized.get("items") or []):
+        ccr = it.get("customCakeRequest") if isinstance(it, dict) else None
+        if isinstance(ccr, dict):
+            for img in (ccr.get("referenceImages") or []):
+                if isinstance(img, dict) and img.get("id"):
+                    img["imageUrl"] = f"/api/v1/admin/custom-cake-reference-images/{img['id']}/image"
+                    img.pop("imageData", None)
     cust_email = (serialized.get("customer") or {}).get("email") if isinstance(serialized.get("customer"), dict) else None
     cust_name = (serialized.get("customer") or {}).get("name") if isinstance(serialized.get("customer"), dict) else None
     item_names = [
@@ -7433,12 +7554,7 @@ def customer_orders():
                 order={"createdAt": "desc"},
             ),
             client.cateringbooking.find_many(
-                where={
-                    "OR": [
-                        {"customerId": identity["id"]},
-                        {"email": identity["email"]},
-                    ]
-                },
+                where={"customerId": identity["id"]},
                 order={"createdAt": "desc"},
             ),
             client.customerfeedback.find_many(
@@ -7493,14 +7609,11 @@ def mark_customer_order_received(order_id: int):
         if order_status == "completed" or prod_status == "completed":
             return order
         pay_status = str(order.paymentStatus or "").strip().lower()
-        is_cash = bool(re.search(r"\bcash\b", str(order.paymentMethod or ""), re.IGNORECASE))
-        if pay_status not in {"paid", "completed"} and not is_cash:
-            raise ValueError("Please complete payment before marking this order as received")
+        if pay_status not in {"paid", "completed"}:
+            raise ValueError("Payment must be confirmed before marking this order as received")
         if order_status != "ready" and prod_status != "ready":
             raise ValueError("Only ready orders can be marked as received")
         update_fields = {"status": "completed", "productionStatus": "Completed"}
-        if is_cash and pay_status not in {"paid", "completed"}:
-            update_fields["paymentStatus"] = "completed"
         return await client.order.update(
             where={"id": order_id},
             data=update_fields,
@@ -7544,13 +7657,7 @@ def mark_customer_booking_received(booking_id: str):
 
     async def mark_received(client: Prisma):
         booking = await client.cateringbooking.find_first(
-            where={
-                "id": booking_id,
-                "OR": [
-                    {"customerId": identity["id"]},
-                    {"email": identity["email"]},
-                ],
-            }
+            where={"id": booking_id, "customerId": identity["id"]}
         )
         if booking is None:
             return None
@@ -7559,14 +7666,11 @@ def mark_customer_booking_received(booking_id: str):
         if st == "completed" or bs == "completed":
             return booking
         pay_status = str(booking.paymentStatus or "").strip().lower()
-        is_cash = bool(re.search(r"\bcash\b", str(booking.paymentMethod or ""), re.IGNORECASE))
-        if pay_status not in {"paid", "completed"} and not is_cash:
-            raise ValueError("Please complete payment before marking this booking as received")
+        if pay_status not in {"paid", "completed"}:
+            raise ValueError("Payment must be confirmed before marking this booking as received")
         if st != "ready" and bs != "ready":
             raise ValueError("Only ready bookings can be marked as received")
         update_fields = {"status": "completed", "bookingStatus": "Completed"}
-        if is_cash and pay_status not in {"paid", "completed"}:
-            update_fields["paymentStatus"] = "paid"
         return await client.cateringbooking.update(
             where={"id": booking.id},
             data=update_fields,
@@ -7590,24 +7694,21 @@ def create_booking_feedback(booking_id: str):
     data = request.get_json(silent=True)
     if not isinstance(data, dict) or set(data) != {"rating", "message"}:
         return _json_error("rating and message are required", 400)
+    raw_rating = data["rating"]
+    if isinstance(raw_rating, bool):
+        return _json_error("rating must be an integer from 1 to 5", 400)
     try:
-        rating = int(data["rating"])
+        rating = int(raw_rating)
     except (TypeError, ValueError):
         return _json_error("rating must be an integer from 1 to 5", 400)
     message = data.get("message")
-    if rating < 1 or rating > 5 or not isinstance(message, str) or not message.strip():
-        return _json_error("rating must be 1 to 5 and message cannot be empty", 400)
+    if rating < 1 or rating > 5 or not isinstance(message, str) or not message.strip() or len(message.strip()) > 2000:
+        return _json_error("rating must be 1 to 5 and message must be 1 to 2000 characters", 400)
     identity = _current_identity()
 
     async def save_feedback(client: Prisma):
         booking = await client.cateringbooking.find_first(
-            where={
-                "id": booking_id,
-                "OR": [
-                    {"customerId": identity["id"]},
-                    {"email": identity["email"]},
-                ],
-            },
+            where={"id": booking_id, "customerId": identity["id"]},
             include={"customer": True},
         )
         if booking is None:
@@ -8408,19 +8509,77 @@ def _call_cloudflare_image_api(
     raise ValueError("Cloudflare AI returned an unexpected response format")
 
 
+@api.put("/admin/customization-options/bulk")
+def bulk_replace_customization_options():
+    resource = RESOURCES["customization-options"]
+    permission_error = _authorize_resource(resource, write=True)
+    if permission_error:
+        return permission_error
+    csrf_error = _require_csrf()
+    if csrf_error:
+        return csrf_error
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return _json_error("A JSON object is required", 400)
+    raw_options = data.get("options")
+    if not isinstance(raw_options, list):
+        return _json_error("options must be a list", 400)
+    delete_ids_raw = data.get("deleteIds")
+    delete_ids = [str(x).strip() for x in delete_ids_raw if str(x).strip()] if isinstance(delete_ids_raw, list) else []
+    step_filter = str(data.get("step") or "").strip() or None
+
+    prepared_rows: list[dict[str, Any]] = []
+    for idx, entry in enumerate(raw_options):
+        if not isinstance(entry, dict):
+            return _json_error(f"Option at index {idx} must be an object", 400)
+        filtered = {k: v for k, v in entry.items() if k in resource["fields"]}
+        if not filtered.get("step") or not filtered.get("field") or not filtered.get("value"):
+            return _json_error(f"Option at index {idx} requires step, field, and value", 400)
+        prepared_rows.append(_prepare_model_data("customizationoption", filtered, creating=True))
+
+    identity = _current_identity()
+
+    async def apply_bulk(client: Prisma):
+        async with client.tx(max_wait=10_000, timeout=30_000) as transaction:
+            if delete_ids:
+                await transaction.customizationoption.delete_many(where={"id": {"in": delete_ids}})
+            elif step_filter:
+                await transaction.customizationoption.delete_many(where={"step": step_filter})
+            created = []
+            for row in prepared_rows:
+                created.append(await transaction.customizationoption.create(data=row))
+            await _write_audit_log(
+                transaction,
+                identity,
+                "customization_options_bulk_updated",
+                "CustomizationOption",
+                step_filter or "bulk",
+                None,
+                {"deletedCount": len(delete_ids), "createdCount": len(created), "step": step_filter},
+            )
+            return created
+
+    try:
+        created_items = _db(apply_bulk)
+    except Exception:
+        logger.exception("Could not bulk-update customization options")
+        return _json_error("Could not save customization options; check for duplicate values", 400)
+    return jsonify({"items": _serialize(created_items)}), 200
+
+
 @api.post("/public/custom-cake-preview")
+@_authenticated({"customer"})
 def generate_public_custom_cake_preview():
     account_id = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
     api_token = os.environ.get("CLOUDFLARE_API_TOKEN", "").strip()
     if not account_id or not api_token:
         return jsonify({
-            "error": "AI cake preview is not configured yet. Add CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN to your environment variables.",
+            "error": "AI cake preview is not available right now. You can still submit your custom cake request.",
             "code": "AI_PREVIEW_NOT_CONFIGURED",
         }), 503
 
-    client_ip = (request.remote_addr or "unknown").strip()
     identity = _current_identity()
-    rate_key = f"cust:{identity['id']}" if identity and identity.get("id") else f"ip:{client_ip}"
+    rate_key = f"cust:{identity['id']}"
     if not _check_cake_preview_rate_limit(rate_key):
         return _json_error("Preview limit reached. Please wait a few minutes before generating another preview.", 429)
 
@@ -8429,7 +8588,8 @@ def generate_public_custom_cake_preview():
         return _json_error("A JSON object is required", 400)
 
     def _clean(key: str, max_len: int = 160) -> str:
-        val = str(data.get(key) or "").strip()
+        val = re.sub(r"[\r\n\t]+", " ", str(data.get(key) or "")).strip()
+        val = re.sub(r"[^\w\s.,:;!?'\"()&/#+-]", "", val)
         return val[:max_len]
 
     occasion = _clean("occasion", 80) or "Celebration"
@@ -8538,10 +8698,7 @@ def generate_public_custom_cake_preview():
                 last_error = "Preview generation is busy right now. You can still submit your custom cake request."
                 last_status = 429
             elif http_err.code in {401, 403}:
-                last_error = (
-                    f"Cloudflare AI authentication failed (HTTP {http_err.code}). "
-                    "Verify CLOUDFLARE_ACCOUNT_ID and that CLOUDFLARE_API_TOKEN has Workers AI permissions."
-                )
+                last_error = "Preview generation is temporarily unavailable. You can still submit your custom cake request."
                 last_status = 502
             else:
                 last_error = "Preview generation is temporarily unavailable. You can still submit your custom cake request."
@@ -8750,17 +8907,47 @@ def create_public_custom_cake_request():
         record_data["layersCount"] = (int(layers_opt.count) if (layers_opt and layers_opt.count) else max(1, int(data.get("layersCount") or 1))) if is_layer_mode else None
         record_data["tiers"] = str(data.get("tiers") or "").strip() or None if not is_layer_mode else None
         record_data["tiersCount"] = (int(tiers_opt.count) if (tiers_opt and tiers_opt.count) else max(1, int(data.get("tiersCount") or 1))) if not is_layer_mode else None
-        raw_shipping_fee = record_data.pop("shippingFee", None)
-        parsed_shipping = Decimal("0.00")
-        if raw_shipping_fee is not None and "pickup" not in str(data.get("fulfillmentMethod") or "").lower():
-            try:
-                cand_ship = Decimal(str(raw_shipping_fee)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-                if cand_ship.is_finite() and Decimal("0.00") <= cand_ship <= Decimal("10000.00"):
-                    parsed_shipping = cand_ship
-            except (InvalidOperation, TypeError, ValueError):
-                parsed_shipping = Decimal("0.00")
+        record_data.pop("shippingFee", None)
+        is_pickup_req = "pickup" in str(data.get("fulfillmentMethod") or "").lower()
         opt_fee = Decimal(str(fulfillment_opt.fee or 0)) if fulfillment_opt else Decimal("0.00")
-        record_data["fulfillmentFee"] = opt_fee if opt_fee > 0 else parsed_shipping
+        computed_shipping = Decimal("0.00")
+        if not is_pickup_req:
+            if opt_fee > 0:
+                computed_shipping = opt_fee
+            else:
+                delivery_addr = str(data.get("deliveryAddress") or data.get("recipientAddress") or "").strip()
+                if len(delivery_addr) >= 2:
+                    try:
+                        origin_lat, origin_lng = DEFAULT_MAIN_BRANCH_LAT, DEFAULT_MAIN_BRANCH_LNG
+                        if branch_id:
+                            coord_map = await _get_branch_coordinates_map(client, [branch_id])
+                            olat, olng = coord_map.get(branch_id, (None, None))
+                            if olat is not None and olng is not None:
+                                origin_lat, origin_lng = olat, olng
+                        candidates = await asyncio.to_thread(_search_addresses_osm, delivery_addr)
+                        if candidates:
+                            dlat, dlng = float(candidates[0]["lat"]), float(candidates[0]["lng"])
+                            if _is_within_delivery_corridor(dlat, dlng):
+                                dist_m: float | None = None
+                                try:
+                                    osrm_url = (
+                                        f"https://router.project-osrm.org/route/v1/driving/"
+                                        f"{origin_lng:.6f},{origin_lat:.6f};{dlng:.6f},{dlat:.6f}?overview=false"
+                                    )
+                                    osrm_res = await asyncio.to_thread(_http_get_json, osrm_url, 6.0)
+                                    routes = osrm_res.get("routes") if isinstance(osrm_res, dict) else None
+                                    if routes and isinstance(routes[0], dict) and routes[0].get("distance") is not None:
+                                        dist_m = max(0.0, float(routes[0]["distance"]))
+                                except Exception:
+                                    dist_m = None
+                                if dist_m is None:
+                                    dist_m = round(_haversine_meters(origin_lat, origin_lng, dlat, dlng) * 1.25, 1)
+                                computed_shipping = (
+                                    Decimal(str(dist_m)) / Decimal("1000") * SHIPPING_RATE_PER_KM
+                                ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                    except Exception:
+                        logger.warning("Could not compute server-side shipping fee for custom cake request")
+        record_data["fulfillmentFee"] = computed_shipping
         record_data["preferredPaymentMethod"] = payment_method
         is_for_someone_else = bool(data.get("isForSomeoneElse", False))
         record_data["isForSomeoneElse"] = is_for_someone_else
@@ -8800,7 +8987,7 @@ def create_public_custom_cake_request():
             order = None
             if is_customer_requester:
                 base_for_promo = record_data["selectionBasePrice"]
-                subtotal = base_for_promo + record_data["fulfillmentFee"]
+                subtotal = base_for_promo
                 now_utc = datetime.now(timezone.utc)
                 discount_amount = _compute_best_promo_discount(
                     active_promos,
@@ -8808,7 +8995,12 @@ def create_public_custom_cake_request():
                     [str(data.get("occasion") or "").strip(), "Custom Cake", "Custom Cakes"],
                     now_utc,
                 ) if base_for_promo > 0 else Decimal("0.00")
-                total = max(Decimal("0.00"), (subtotal - discount_amount).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+                total = max(
+                    Decimal("0.00"),
+                    (base_for_promo - discount_amount + record_data["fulfillmentFee"]).quantize(
+                        Decimal("0.01"), rounding=ROUND_HALF_UP
+                    ),
+                )
                 order_data = {
                     "orderNumber": f"W-{secrets.token_hex(3).upper()}",
                     "referenceNumber": cake_request.requestNumber,
@@ -9232,7 +9424,7 @@ def manage_branch_admins():
                 ],
                 "assignedBranchId": branch.id,
                 "isActive": is_active,
-                "mustChangePassword": False,
+                "mustChangePassword": True if (existing_admin is None or password_str) else bool(existing_admin.mustChangePassword),
             }
             if password_str:
                 admin_payload["password"] = generate_password_hash(password_str)
@@ -9369,6 +9561,10 @@ def get_public_system_settings():
     except Exception:
         logger.exception("Could not load system settings")
         return _json_error("Could not load system settings", 500)
+    identity = _current_identity()
+    is_admin_caller = bool(identity and identity.get("role") in {"super_admin", "admin"})
+    if not is_admin_caller:
+        settings = {k: v for k, v in settings.items() if k != "mfaRoles"}
     return jsonify({"settings": settings})
 
 
@@ -9757,47 +9953,62 @@ def list_login_history():
 
 @api.get("/public/booked-dates")
 def public_booked_dates():
-    """Return counts of active scheduled orders & bookings per YYYY-MM-DD date."""
+    """Return counts of active upcoming scheduled orders & bookings per YYYY-MM-DD date."""
+    global _BOOKED_DATES_CACHE
+    now_mono = time.monotonic()
+    if _BOOKED_DATES_CACHE is not None and (now_mono - _BOOKED_DATES_CACHE[0]) < 30.0:
+        resp = jsonify({"bookedDates": _BOOKED_DATES_CACHE[1]})
+        resp.headers["Cache-Control"] = "public, max-age=30, stale-while-revalidate=60"
+        return resp
+
     async def load_dates(client: Prisma):
-        orders, bookings = await asyncio.gather(
-            client.order.find_many(
-                where={
-                    "deliveryDate": {"not": None},
-                    "NOT": {"status": {"in": ["cancelled"]}},
-                },
+        order_rows, booking_rows = await asyncio.gather(
+            client.query_raw(
+                'SELECT TO_CHAR("deliveryDate" AT TIME ZONE \'UTC\', \'YYYY-MM-DD\') AS "dkey", COUNT(*)::int AS "cnt" '
+                'FROM "Order" '
+                'WHERE "deliveryDate" IS NOT NULL '
+                'AND "deliveryDate" >= (CURRENT_DATE - INTERVAL \'1 day\') '
+                'AND LOWER(COALESCE("status", \'\')) <> \'cancelled\' '
+                'GROUP BY 1'
             ),
-            client.cateringbooking.find_many(
-                where={
-                    "NOT": {"status": {"in": ["cancelled"]}},
-                },
+            client.query_raw(
+                'SELECT TO_CHAR("eventDate", \'YYYY-MM-DD\') AS "dkey", COUNT(*)::int AS "cnt" '
+                'FROM "CateringBooking" '
+                'WHERE "eventDate" IS NOT NULL '
+                'AND "eventDate" >= (CURRENT_DATE - INTERVAL \'1 day\') '
+                'AND LOWER(COALESCE("status", \'\')) <> \'cancelled\' '
+                'GROUP BY 1'
             ),
         )
         counts: dict[str, int] = {}
-        for o in orders:
-            if o.deliveryDate:
-                dkey = o.deliveryDate.strftime("%Y-%m-%d")
-                counts[dkey] = counts.get(dkey, 0) + 1
-        for b in bookings:
-            if b.eventDate:
-                dkey = b.eventDate.strftime("%Y-%m-%d")
-                counts[dkey] = counts.get(dkey, 0) + 1
+        for row in (*order_rows, *booking_rows):
+            dkey = row.get("dkey")
+            if dkey:
+                counts[str(dkey)] = counts.get(str(dkey), 0) + int(row.get("cnt") or 0)
         return counts
 
     try:
         booked = _db(load_dates)
-        return jsonify({"bookedDates": booked})
+        _BOOKED_DATES_CACHE = (time.monotonic(), booked)
+        resp = jsonify({"bookedDates": booked})
+        resp.headers["Cache-Control"] = "public, max-age=30, stale-while-revalidate=60"
+        return resp
     except Exception:
         logger.exception("Could not load booked dates")
         return jsonify({"bookedDates": {}})
 
 
 @api.get("/admin/calendar-events")
-@_authenticated({"admin", "super_admin"})
 def admin_calendar_events():
     """Return scheduled orders and bookings for the Admin header calendar modal."""
+    permission_error = _authorize_resource(RESOURCES["orders"], write=False)
+    if permission_error:
+        return permission_error
     identity = _current_identity()
     is_super_admin = identity["role"] == "super_admin"
     branch_id = None if is_super_admin else identity.get("branchId")
+    if not is_super_admin and branch_id is None:
+        return _json_error("Branch assignment required", 403)
 
     async def load_events(client: Prisma):
         order_where: dict[str, Any] = {
@@ -9885,10 +10096,7 @@ def list_customer_direct_messages():
             client.conversation.find_many(
                 where={
                     "channel": "direct",
-                    "OR": [
-                        {"customerId": identity["id"]},
-                        {"email": identity["email"]},
-                    ],
+                    "customerId": identity["id"],
                 },
                 include={
                     "branch": True,
@@ -9997,12 +10205,16 @@ def send_customer_direct_message():
 
 
 @api.get("/admin/stock-requests")
-@_authenticated({"admin", "super_admin"})
 def list_stock_requests():
     """List branch stock requests for Owner Admin (all branches) or Branch Admin (own branch)."""
+    permission_error = _authorize_resource(RESOURCES["inventory-lots"], write=False)
+    if permission_error:
+        return permission_error
     identity = _current_identity()
     is_super_admin = identity["role"] == "super_admin"
     branch_id = identity.get("branchId")
+    if not is_super_admin and branch_id is None:
+        return _json_error("Branch assignment required", 403)
 
     async def load_reqs(client: Prisma):
         rows = await client.notification.find_many(
@@ -10050,12 +10262,16 @@ def list_stock_requests():
 
 
 @api.patch("/admin/stock-requests/<string:req_id>/decision")
-@_authenticated({"admin", "super_admin"})
 def decide_stock_request(req_id: str):
     """Owner approves/rejects a stock request (notifies branch), or Branch marks an approved request Received (notifies owner)."""
+    permission_error = _authorize_resource(RESOURCES["inventory-lots"], write=True)
+    if permission_error:
+        return permission_error
     csrf_error = _require_csrf()
     if csrf_error:
         return csrf_error
+    if not req_id.startswith("stock-req-"):
+        return _json_error("Invalid stock request ID", 400)
     identity = _current_identity()
     is_super_admin = identity["role"] == "super_admin"
     data = request.get_json(silent=True) or {}
@@ -10072,105 +10288,113 @@ def decide_stock_request(req_id: str):
             return _json_error("Branch administrators can only mark approved requests as Received", 403)
 
     async def apply_decision(client: Prisma):
-        existing = await client.notification.find_unique(where={"id": req_id})
-        if existing is None:
-            return None
-        details = dict(existing.details) if isinstance(existing.details, dict) else {}
-        src_branch_id = details.get("sourceBranchId") or existing.branchId
-        if not is_super_admin and src_branch_id != identity.get("branchId"):
-            raise PermissionError("You can only update stock requests submitted by your branch")
-
-        details["status"] = next_status
-        if is_super_admin:
-            details["reviewedBy"] = identity.get("email") or "Owner"
-            details["reviewedAt"] = datetime.now(timezone.utc).isoformat()
-            if owner_note:
-                details["ownerNote"] = owner_note
-        else:
-            details["receivedBy"] = identity.get("email") or "Branch Manager"
-            details["receivedAt"] = datetime.now(timezone.utc).isoformat()
-
-        updated = await client.notification.update(
-            where={"id": req_id},
-            data={"isRead": True, "details": Json(details)},
-        )
         await _ensure_notification_role_read_columns(client)
-        await client.execute_raw(
-            'UPDATE "Notification" SET "isReadByOwner" = $1, "isReadByBranch" = $2 WHERE "id" = $3',
-            True,
-            True,
-            str(updated.id),
-        )
+        async with client.tx(max_wait=10_000, timeout=30_000) as tx:
+            existing = await tx.notification.find_unique(where={"id": req_id})
+            if existing is None:
+                return None
+            details = dict(existing.details) if isinstance(existing.details, dict) else {}
+            src_branch_id = details.get("sourceBranchId") or existing.branchId
+            if not is_super_admin and src_branch_id != identity.get("branchId"):
+                raise PermissionError("You can only update stock requests submitted by your branch")
+            current_status = str(details.get("status") or "Pending").strip()
+            if next_status == "Received" and current_status != "Approved":
+                raise ValueError("Only approved stock requests can be marked as Received")
+            if next_status in {"Approved", "Rejected"} and current_status not in {"Pending", "Reviewed"}:
+                raise ValueError("Only pending stock requests can be approved or rejected")
 
-        product_name = str(details.get("productName") or "Product")
-        qty = details.get("qty") or 0
-        src_name = str(details.get("sourceBranchName") or "Branch")
+            details["status"] = next_status
+            if is_super_admin:
+                details["reviewedBy"] = identity.get("email") or "Owner"
+                details["reviewedAt"] = datetime.now(timezone.utc).isoformat()
+                if owner_note:
+                    details["ownerNote"] = owner_note
+            else:
+                details["receivedBy"] = identity.get("email") or "Branch Manager"
+                details["receivedAt"] = datetime.now(timezone.utc).isoformat()
 
-        if is_super_admin and next_status in {"Approved", "Rejected"} and src_branch_id:
-            reply_id = f"stock-dec-{int(datetime.now().timestamp() * 1000)}-{secrets.token_hex(3)}"
-            reply_msg = f"Owner {next_status.lower()} your request for {qty} units of {product_name}."
-            if owner_note:
-                reply_msg += f" Note: {owner_note}"
-            await client.notification.create(data=_prepare_model_data(
-                "notification",
-                {
-                    "id": reply_id,
-                    "branchId": int(src_branch_id),
-                    "category": "Inventory",
-                    "categoryKey": "inventory",
-                    "priority": "high" if next_status == "Approved" else "normal",
-                    "iconType": "inventory",
-                    "title": f"Stock Request {next_status}: {product_name} ({qty} units)",
-                    "message": reply_msg[:400],
-                    "details": {"requestId": req_id, "status": next_status, "ownerNote": owner_note},
-                },
-                creating=True,
-            ))
-            await client.execute_raw(
+            updated = await tx.notification.update(
+                where={"id": req_id},
+                data={"isRead": True, "details": Json(details)},
+            )
+            await tx.execute_raw(
                 'UPDATE "Notification" SET "isReadByOwner" = $1, "isReadByBranch" = $2 WHERE "id" = $3',
                 True,
-                False,
-                reply_id,
-            )
-        elif not is_super_admin and next_status == "Received":
-            ack_id = f"stock-rcv-{int(datetime.now().timestamp() * 1000)}-{secrets.token_hex(3)}"
-            await client.notification.create(data=_prepare_model_data(
-                "notification",
-                {
-                    "id": ack_id,
-                    "branchId": int(src_branch_id) if src_branch_id else None,
-                    "category": "Inventory",
-                    "categoryKey": "inventory",
-                    "priority": "normal",
-                    "iconType": "inventory",
-                    "title": f"Stock Received ({src_name}): {product_name} ({qty} units)",
-                    "message": f"{src_name} logged receipt of {qty} units of {product_name}.",
-                    "details": {"requestId": req_id, "status": "Received"},
-                },
-                creating=True,
-            ))
-            await client.execute_raw(
-                'UPDATE "Notification" SET "isReadByOwner" = $1, "isReadByBranch" = $2 WHERE "id" = $3',
-                False,
                 True,
-                ack_id,
+                str(updated.id),
             )
 
-        await _write_audit_log(
-            client,
-            identity,
-            f"stock_request_{next_status.lower()}",
-            "Notification",
-            req_id,
-            int(src_branch_id) if src_branch_id else None,
-            {"status": next_status, "ownerNote": owner_note},
-        )
-        return updated
+            product_name = str(details.get("productName") or "Product")
+            qty = details.get("qty") or 0
+            src_name = str(details.get("sourceBranchName") or "Branch")
+
+            if is_super_admin and next_status in {"Approved", "Rejected"} and src_branch_id:
+                reply_id = f"stock-dec-{int(datetime.now().timestamp() * 1000)}-{secrets.token_hex(3)}"
+                reply_msg = f"Owner {next_status.lower()} your request for {qty} units of {product_name}."
+                if owner_note:
+                    reply_msg += f" Note: {owner_note}"
+                await tx.notification.create(data=_prepare_model_data(
+                    "notification",
+                    {
+                        "id": reply_id,
+                        "branchId": int(src_branch_id),
+                        "category": "Inventory",
+                        "categoryKey": "inventory",
+                        "priority": "high" if next_status == "Approved" else "normal",
+                        "iconType": "inventory",
+                        "title": f"Stock Request {next_status}: {product_name} ({qty} units)",
+                        "message": reply_msg[:400],
+                        "details": {"requestId": req_id, "status": next_status, "ownerNote": owner_note},
+                    },
+                    creating=True,
+                ))
+                await tx.execute_raw(
+                    'UPDATE "Notification" SET "isReadByOwner" = $1, "isReadByBranch" = $2 WHERE "id" = $3',
+                    True,
+                    False,
+                    reply_id,
+                )
+            elif not is_super_admin and next_status == "Received":
+                ack_id = f"stock-rcv-{int(datetime.now().timestamp() * 1000)}-{secrets.token_hex(3)}"
+                await tx.notification.create(data=_prepare_model_data(
+                    "notification",
+                    {
+                        "id": ack_id,
+                        "branchId": int(src_branch_id) if src_branch_id else None,
+                        "category": "Inventory",
+                        "categoryKey": "inventory",
+                        "priority": "normal",
+                        "iconType": "inventory",
+                        "title": f"Stock Received ({src_name}): {product_name} ({qty} units)",
+                        "message": f"{src_name} logged receipt of {qty} units of {product_name}.",
+                        "details": {"requestId": req_id, "status": "Received"},
+                    },
+                    creating=True,
+                ))
+                await tx.execute_raw(
+                    'UPDATE "Notification" SET "isReadByOwner" = $1, "isReadByBranch" = $2 WHERE "id" = $3',
+                    False,
+                    True,
+                    ack_id,
+                )
+
+            await _write_audit_log(
+                tx,
+                identity,
+                f"stock_request_{next_status.lower()}",
+                "Notification",
+                req_id,
+                int(src_branch_id) if src_branch_id else None,
+                {"status": next_status, "ownerNote": owner_note},
+            )
+            return updated
 
     try:
         updated = _db(apply_decision)
     except PermissionError as err:
         return _json_error(str(err), 403)
+    except ValueError as err:
+        return _json_error(str(err), 400)
     except Exception:
         logger.exception("Could not update stock request %s", req_id)
         return _json_error("Could not update stock request", 500)

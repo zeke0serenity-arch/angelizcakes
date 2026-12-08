@@ -68,6 +68,8 @@ model Admin {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@index([assignedBranchId, isActive])
 }
 
 // ============================================
@@ -229,6 +231,8 @@ model Product {
   updatedAt DateTime @updatedAt
 
   @@index([categoryId])
+  @@index([isActive, showOnline])
+  @@index([isActive, showPOS])
 }
 
 // ============================================
@@ -272,6 +276,8 @@ model Promotion {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@index([isActive, startDate, endDate])
 }
 
 // ============================================
@@ -348,8 +354,10 @@ model Order {
   updatedAt DateTime @updatedAt
 
   @@index([branchId, orderDate])
+  @@index([branchId, channel, paymentStatus, orderDate])
   @@index([customerId, createdAt])
   @@index([status])
+  @@index([referenceNumber])
 }
 
 model PaymentAttempt {
@@ -512,6 +520,8 @@ model InventoryLot {
   updatedAt  DateTime  @updatedAt
 
   @@index([branchId, expiresAt])
+  @@index([branchId, productId, expiresAt])
+  @@index([branchId, receivedAt])
   @@index([branchId, category])
   @@index([productId])
   @@index([batchCode])
@@ -855,6 +865,7 @@ model CustomerFeedback {
   updatedAt    DateTime  @updatedAt
 
   @@index([branchId, status, submittedAt])
+  @@index([status, rating, submittedAt])
   @@index([customerId, submittedAt])
   @@index([orderId])
   @@index([bookingId])

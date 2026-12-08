@@ -11,13 +11,18 @@ services:
       DOMAIN: ${DOMAIN:?Set DOMAIN in .env}
       SESSION_KEY: ${SESSION_KEY:?Set SESSION_KEY in .env}
       FRONTEND_ORIGINS: ${FRONTEND_ORIGINS:?Set FRONTEND_ORIGINS in .env}
+      ADDITIONAL_TRUSTED_HOSTS: ${ADDITIONAL_TRUSTED_HOSTS:-}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      EMAIL_PROVIDER: ${EMAIL_PROVIDER:-resend}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
       EMAIL_SMTP_HOST: ${EMAIL_SMTP_HOST:-smtp.gmail.com}
       EMAIL_SMTP_PORT: ${EMAIL_SMTP_PORT:-587}
       EMAIL_SMTP_USERNAME: ${EMAIL_SMTP_USERNAME:-}
       EMAIL_SMTP_PASSWORD: ${EMAIL_SMTP_PASSWORD:-}
       EMAIL_FROM: ${EMAIL_FROM:-}
+      CLOUDFLARE_ACCOUNT_ID: ${CLOUDFLARE_ACCOUNT_ID:-}
+      CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
       PAYMONGO_MODE: ${PAYMONGO_MODE:-test}
       PAYMONGO_TEST_PUBLIC_KEY: ${PAYMONGO_TEST_PUBLIC_KEY:-}
       PAYMONGO_TEST_SECRET_KEY: ${PAYMONGO_TEST_SECRET_KEY:-}
@@ -33,7 +38,7 @@ services:
         - CMD
         - python
         - -c
-        - "import os, urllib.request; port = os.environ['PORT']; request = urllib.request.Request(f'http://127.0.0.1:{port}/healthz', headers={'Host': os.environ['DOMAIN']}); urllib.request.urlopen(request, timeout=3)"
+        - "import os, urllib.request; port = os.environ['PORT']; request = urllib.request.Request(f'http://127.0.0.1:{port}/api/v1/healthz', headers={'Host': os.environ['DOMAIN']}); urllib.request.urlopen(request, timeout=3)"
       interval: 30s
       timeout: 5s
       retries: 3

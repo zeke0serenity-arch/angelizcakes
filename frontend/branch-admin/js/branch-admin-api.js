@@ -185,12 +185,17 @@
     }
     csrfTokenCache = "";
     authState = { authenticated: false, user: null, profile: null, branchId: null, branchName: "" };
+    try {
+      localStorage.removeItem("angeliz_pos_transactions");
+    } catch (_err) {
+      // Ignore storage errors
+    }
     redirectToHomepage();
   }
 
   // Block browser Back-button / BFCache rollback after logout
   window.addEventListener("pageshow", async event => {
-    if (event.persisted || !authState.authenticated) {
+    if (event.persisted) {
       document.documentElement.style.visibility = "hidden";
       const ok = await refreshSession();
       if (!ok) {

@@ -150,7 +150,6 @@ function addToCart(product, qty = 1) {
     });
   }
   renderCart();
-  updateKPIs();
 }
 
 function renderCart() {
@@ -228,14 +227,12 @@ function updateQty(id, delta) {
     removeFromCart(id);
   } else {
     renderCart();
-    updateKPIs();
   }
 }
 
 function removeFromCart(id) {
   cart = cart.filter(i => i.id !== id);
   renderCart();
-  updateKPIs();
 }
 
 function calcSubtotal() {

@@ -774,19 +774,26 @@
     let allEvents = [];
     const byDate = {};
 
+    const escCal = v => String(v ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+
     const renderDayList = iso => {
       const box = overlay.querySelector("#agCalDayEvents");
       if (!box) return;
       const list = byDate[iso] || [];
       if (!list.length) {
-        box.innerHTML = `<div style="color:#6b5058;">No scheduled orders or bookings on <strong>${iso}</strong>.</div>`;
+        box.innerHTML = `<div style="color:#6b5058;">No scheduled orders or bookings on <strong>${escCal(iso)}</strong>.</div>`;
         return;
       }
-      box.innerHTML = `<div style="font-weight:700;margin-bottom:6px;color:#9a4560;">${iso} · ${list.length} scheduled item${list.length === 1 ? "" : "s"}</div>` +
+      box.innerHTML = `<div style="font-weight:700;margin-bottom:6px;color:#9a4560;">${escCal(iso)} · ${list.length} scheduled item${list.length === 1 ? "" : "s"}</div>` +
         list.map(ev => `
           <div style="padding:8px 10px;border:1px solid #f5d5de;border-radius:10px;margin-bottom:6px;background:#fff8fa;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;">
-            <div><strong>${String(ev.number || "").replace(/[<>&]/g, "")}</strong> · ${String(ev.title || "").replace(/[<>&]/g, "")}<br><span style="font-size:0.78rem;color:#6b5058;">${String(ev.customerName || "").replace(/[<>&]/g, "")}${ev.time ? ` · ${ev.time}` : ""}${ev.fulfillment ? ` · ${ev.fulfillment}` : ""}${ev.branchName ? ` · ${ev.branchName}` : ""}</span></div>
-            <span style="align-self:center;padding:2px 8px;border-radius:999px;background:#fdf0f3;color:#9a4560;font-weight:700;font-size:0.76rem;">${String(ev.status || "Pending").replace(/[<>&]/g, "")}</span>
+            <div><strong>${escCal(ev.number || "")}</strong> · ${escCal(ev.title || "")}<br><span style="font-size:0.78rem;color:#6b5058;">${escCal(ev.customerName || "")}${ev.time ? ` · ${escCal(ev.time)}` : ""}${ev.fulfillment ? ` · ${escCal(ev.fulfillment)}` : ""}${ev.branchName ? ` · ${escCal(ev.branchName)}` : ""}</span></div>
+            <span style="align-self:center;padding:2px 8px;border-radius:999px;background:#fdf0f3;color:#9a4560;font-weight:700;font-size:0.76rem;">${escCal(ev.status || "Pending")}</span>
           </div>
         `).join("");
     };
@@ -867,13 +874,13 @@
       const popover = notifItem.closest(".ac-notif-popover");
       if (popover) popover.hidden = true;
 
-      if (/message|chat/.test(text)) {
+      if (/message|chat|inquiry/.test(text)) {
         document.querySelector("#ownerAdminCommunicationButton, #branchAdminCommunicationButton")?.click();
       } else if (/stock|inventory|daily report|branch report/.test(text)) {
         const dest = document.querySelector('a[data-admin-view="branch-management"]')
           || document.querySelector('a[data-admin-view="branch-inventory"]');
         dest?.click();
-      } else if (/support|ticket|inquiry/.test(text)) {
+      } else if (/support|ticket/.test(text)) {
         document.querySelector('a[data-admin-view="support-center"]')?.click();
       } else {
         document.querySelector('a[data-admin-view="order-management"]')?.click();

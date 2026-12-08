@@ -443,7 +443,7 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
             packagePrice: orderValues.packagePrice,
             total: orderValues.total,
             items: draftItems.map(item => {
-              const matchedProd = productsById?.get?.(String(item.productId));
+              const matchedProd = productById(item.productId);
               return {
                 ...item,
                 name: item.name || item.title || matchedProd?.name || matchedProd?.title || "Package Item"

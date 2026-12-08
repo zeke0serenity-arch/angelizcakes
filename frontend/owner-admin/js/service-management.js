@@ -223,11 +223,8 @@ async function saveStepOptions() {
       const existingForStep = allExisting.filter(o =>
         matchFields.has(String(o.field || '').toLowerCase())
       );
-      for (const oldOpt of existingForStep) {
-        await window.ownerAdminApi.deleteCustomizationOption(oldOpt.id);
-      }
-      for (let i = 0; i < nextOptions.length; i++) {
-        const opt = nextOptions[i];
+      const deleteIds = existingForStep.map(oldOpt => oldOpt.id).filter(Boolean);
+      const nextPayloads = nextOptions.map((opt, i) => {
         const fieldName = isShapeSizes
           ? (SHAPE_FIELD_MAP[opt.shape] || 'size_round')
           : step.field;
@@ -241,7 +238,7 @@ async function saveStepOptions() {
           }
         }
         const uniqueVal = isShapeSizes ? `${opt.structure}: ${opt.label}` : opt.label;
-        await window.ownerAdminApi.createCustomizationOption({
+        return {
           id: `opt-${step.id}-${i + 1}-${Date.now().toString(36)}`,
           step: Number(step.id),
           field: fieldName,
@@ -252,8 +249,13 @@ async function saveStepOptions() {
           ...(optCount !== undefined ? { count: optCount } : {}),
           sortOrder: i + 1,
           isActive: true
-        });
-      }
+        };
+      });
+      await window.ownerAdminApi.replaceCustomizationOptionsBulk({
+        step: String(step.id),
+        deleteIds,
+        options: nextPayloads
+      });
     }
     step.options = nextOptions;
     renderSteps();
@@ -528,12 +530,18 @@ function renderOfferings() {
         <td>${curSym}${Number(pkg.price || 0).toLocaleString()}</td>
         <td>
           <div class="actions">
-            <button class="btn btn-outline btn-sm" onclick="openPackageModal('${type}', '${escapeStepText(String(pkg.id)).replace(/'/g, "\\'")}')">Edit</button>
-            <button class="btn btn-danger btn-sm" onclick="deleteOffering('${type}', '${escapeStepText(String(pkg.id)).replace(/'/g, "\\'")}')">Delete</button>
+            <button type="button" class="btn btn-outline btn-sm" data-pkg-edit-type="${escapeStepText(type)}" data-pkg-edit-id="${escapeStepText(String(pkg.id))}">Edit</button>
+            <button type="button" class="btn btn-danger btn-sm" data-pkg-del-type="${escapeStepText(type)}" data-pkg-del-id="${escapeStepText(String(pkg.id))}">Delete</button>
           </div>
         </td>
       </tr>
     `).join('');
+    tbody.querySelectorAll('[data-pkg-edit-id]').forEach(btn => {
+      btn.addEventListener('click', () => openPackageModal(btn.dataset.pkgEditType, btn.dataset.pkgEditId));
+    });
+    tbody.querySelectorAll('[data-pkg-del-id]').forEach(btn => {
+      btn.addEventListener('click', () => deleteOffering(btn.dataset.pkgDelType, btn.dataset.pkgDelId));
+    });
   });
   const kpiPackages = document.getElementById('kpiPackages');
   if (kpiPackages) kpiPackages.textContent = String(totalPackages);

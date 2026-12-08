@@ -131,7 +131,8 @@
       const lots = Array.isArray(lotRes.items) ? lotRes.items : [];
       const reviews = Array.isArray(catRes.reviews) ? catRes.reviews : [];
 
-      const todayStr = new Date().toISOString().slice(0, 10);
+      const nowLocal = new Date();
+      const todayStr = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(2, '0')}-${String(nowLocal.getDate()).padStart(2, '0')}`;
       const customCakes = orders.filter(o => String(o.orderType || '').toLowerCase().includes('custom'));
       const pickupToday = customCakes.filter(o => String(o.deliveryDate || '').slice(0, 10) === todayStr).length;
       const kpiCustom = document.getElementById('kpiCustomCakes');

@@ -177,7 +177,10 @@ function bindSalesChartTooltips(svg, viewWidth, viewHeight) {
     const svgRect = svg.getBoundingClientRect();
     const pointX = Number(point.dataset.x) / viewWidth * svgRect.width;
     const pointY = Number(point.dataset.y) / viewHeight * svgRect.height;
-    tooltip.innerHTML = `<strong>${point.dataset.label}</strong>${point.dataset.value}`;
+    tooltip.replaceChildren();
+    const strongLabel = document.createElement('strong');
+    strongLabel.textContent = String(point.dataset.label || '');
+    tooltip.append(strongLabel, document.createTextNode(String(point.dataset.value || '')));
     tooltip.hidden = false;
 
     const tooltipWidth = tooltip.offsetWidth;
@@ -626,7 +629,8 @@ loadDashboardFromDb();
 
 function downloadCsvFile(filename, rows) {
   const escCsv = val => {
-    const s = String(val ?? '');
+    let s = String(val ?? '');
+    if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
     return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const csv = rows.map(r => r.map(escCsv).join(',')).join('\r\n');

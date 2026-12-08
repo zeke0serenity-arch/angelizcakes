@@ -30,12 +30,14 @@ SUPERADMIN_PERMISSIONS = [
 ]
 
 
-async def upsert_superadmin(email: str, password: str) -> None:
+async def upsert_superadmin(email: str, password: str, *, force: bool = False) -> None:
     normalized_email = email.strip().lower()
     if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", normalized_email):
         raise ValueError("A valid superadmin email address is required.")
-    if len(password) < 12:
-        raise ValueError("Superadmin password must be at least 12 characters.")
+    if len(password) < 12 or len(password) > 128:
+        raise ValueError("Superadmin password must be between 12 and 128 characters.")
+    if any(marker in password.lower() for marker in ("replace_with", "changeme", "example")):
+        raise ValueError("Superadmin password cannot use a placeholder value.")
 
     db = Prisma()
     await db.connect()
@@ -53,6 +55,10 @@ async def upsert_superadmin(email: str, password: str) -> None:
             )
             print(f"Created SuperAdmin account #{account.id} ({account.email}).")
         else:
+            if not force:
+                raise RuntimeError(
+                    f"SuperAdmin account ({normalized_email}) already exists. Re-run with --force to overwrite."
+                )
             account = await db.superadmin.update(
                 where={"id": existing.id},
                 data={
@@ -72,13 +78,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Bootstrap initial SuperAdmin credentials.")
     parser.add_argument("--email", default=os.getenv("SUPERADMIN_EMAIL", ""))
     parser.add_argument("--password", default=os.getenv("SUPERADMIN_PASSWORD", ""))
+    parser.add_argument("--force", action="store_true", help="Overwrite an existing SuperAdmin account.")
     args = parser.parse_args()
 
     email = args.email.strip() or input("SuperAdmin email: ").strip()
     password = args.password or getpass.getpass("SuperAdmin password (min 12 chars): ")
 
     try:
-        asyncio.run(upsert_superadmin(email, password))
+        asyncio.run(upsert_superadmin(email, password, force=args.force))
     except Exception as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1

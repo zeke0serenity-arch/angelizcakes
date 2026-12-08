@@ -973,7 +973,7 @@ if (!window.__storefrontCoreHeaderBound) {
     document.dispatchEvent(new CustomEvent("storefront:show-profile"));
   });
 }
-document.querySelectorAll(".panel-overlay").forEach(panel => {
+[searchOverlay, favoritesOverlay].filter(Boolean).forEach(panel => {
   panel.addEventListener("click", event => {
     if (
       event.target === panel

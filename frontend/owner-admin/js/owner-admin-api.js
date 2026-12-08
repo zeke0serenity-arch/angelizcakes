@@ -178,7 +178,7 @@
 
   // Block browser Back-button / BFCache rollback after logout
   window.addEventListener("pageshow", async event => {
-    if (event.persisted || !authState.authenticated) {
+    if (event.persisted) {
       document.documentElement.style.visibility = "hidden";
       const ok = await refreshSession();
       if (!ok) {
@@ -328,6 +328,9 @@
     },
     deleteCustomizationOption(id) {
       return mutateJson("DELETE", `${API_BASE}/admin/customization-options/${encodeURIComponent(id)}`);
+    },
+    replaceCustomizationOptionsBulk(payload) {
+      return mutateJson("PUT", `${API_BASE}/admin/customization-options/bulk`, payload);
     },
     getNotifications() {
       return requestJson(`${API_BASE}/admin/notifications?limit=50`);

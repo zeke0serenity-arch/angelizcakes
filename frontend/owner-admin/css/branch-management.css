@@ -94,7 +94,6 @@ body{font-family:'Inter','Segoe UI',system-ui,sans-serif;background:linear-gradi
 .form-textarea{min-height:60px;resize:vertical;}
 .form-row{display:grid;grid-template-columns:1fr 1fr;gap:16px;}
 @media(max-width:600px){.form-row{grid-template-columns:1fr;}}
-.note-box{background:var(--sakura-50);border:1px solid var(--sakura-200);padding:12px;border-radius:10px;font-size:12px;color:var(--sakura-700);margin-bottom:16px;}
 
 /* Report View Specific Styles */
 .report-block { background: #FFFFFF; border: 1px solid var(--card-border); border-radius: 12px; padding: 16px; margin-bottom: 16px; }

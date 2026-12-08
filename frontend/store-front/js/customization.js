@@ -645,7 +645,15 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
       d.contactNumber = normPhone;
       if (d.isForSomeoneElse) {
         if (!d.recipientName.trim()) return "Please enter the recipient's name.";
-        if (!d.recipientContact.trim()) return "Please enter the recipient's contact.";
+        const rc = d.recipientContact.trim();
+        if (!rc) return "Please enter the recipient's contact.";
+        const isRcEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rc);
+        const normRcPhone = normalizePhPhone(rc);
+        const isRcPhone = /^09[0-9]{9}$/.test(normRcPhone);
+        if (!isRcEmail && !isRcPhone) {
+          return "Please enter a valid recipient email or 11-digit Philippine mobile number starting with 09.";
+        }
+        if (isRcPhone) d.recipientContact = normRcPhone;
       }
       if (!d.dateNeeded) return "Please choose the date needed.";
       if (d.dateNeeded < getTodayIso()) return "Date needed cannot be in the past.";
@@ -1940,16 +1948,21 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
     if (aiSelectedIndex >= aiPreviewImages.length) aiSelectedIndex = 0;
     window.__angelizGeneratedCakePreview = getSelectedAiPreviewUrl();
 
+    const safeDataImageRe = /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i;
     aiPreviewImages.forEach((src, idx) => {
+      if (typeof src !== "string" || !safeDataImageRe.test(src.trim())) return;
       const btn = document.createElement("button");
       btn.type = "button";
       const isSelected = idx === aiSelectedIndex;
       btn.className = "customization-wizard-ai-choice" + (isSelected ? " is-selected" : "");
       btn.setAttribute("aria-pressed", String(isSelected));
-      btn.innerHTML = `
-        <img src="${src}" alt="AI cake preview option ${idx + 1}">
-        <span class="customization-wizard-ai-choice-label">${isSelected ? `Option ${idx + 1} · Selected` : `Choose Option ${idx + 1}`}</span>
-      `;
+      const img = document.createElement("img");
+      img.src = src.trim();
+      img.alt = `AI cake preview option ${idx + 1}`;
+      const labelSpan = document.createElement("span");
+      labelSpan.className = "customization-wizard-ai-choice-label";
+      labelSpan.textContent = isSelected ? `Option ${idx + 1} · Selected` : `Choose Option ${idx + 1}`;
+      btn.append(img, labelSpan);
       btn.addEventListener("click", () => {
         aiSelectedIndex = idx;
         window.__angelizGeneratedCakePreview = getSelectedAiPreviewUrl();
@@ -1967,18 +1980,39 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
   }
 
   async function fetchSingleAiPreview(baseBody, variation) {
-    const res = await fetch("/api/v1/public/custom-cake-preview", {
-      method: "POST",
-      credentials: "include",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Skip-Loading-Overlay": "1"
-      },
-      body: JSON.stringify({ ...baseBody, variation })
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.imageDataUrl) {
-      throw new Error(data.error || "AI preview unavailable right now.");
+    let data;
+    if (window.storefrontApi?.generateCustomCakePreview) {
+      try {
+        data = await window.storefrontApi.generateCustomCakePreview({ ...baseBody, variation });
+      } catch (err) {
+        if (err && err.status === 401) {
+          throw new Error("Please sign in to generate AI cake previews. You can still submit your request after signing in.");
+        }
+        throw err;
+      }
+    } else {
+      const csrfRes = await fetch("/api/v1/auth/csrf", { credentials: "include" });
+      const csrfData = await csrfRes.json().catch(() => ({}));
+      const res = await fetch("/api/v1/public/custom-cake-preview", {
+        method: "POST",
+        credentials: "include",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRF-Token": csrfData.csrfToken || "",
+          "X-Skip-Loading-Overlay": "1"
+        },
+        body: JSON.stringify({ ...baseBody, variation })
+      });
+      data = await res.json().catch(() => ({}));
+      if (res.status === 401) {
+        throw new Error("Please sign in to generate AI cake previews.");
+      }
+      if (!res.ok) {
+        throw new Error(data.error || "AI preview unavailable right now.");
+      }
+    }
+    if (!data || !data.imageDataUrl) {
+      throw new Error("AI preview unavailable right now.");
     }
     return data.imageDataUrl;
   }
@@ -2160,7 +2194,7 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
           <div><dt>Customer</dt><dd>${esc(d.customerName)} · ${esc(d.customerEmail)} · ${esc(d.contactNumber)}</dd></div>
           <div><dt>Schedule</dt><dd>${esc(d.dateNeeded)} at ${esc(d.timeNeeded)} (${d.fulfillment === "pickup" ? "Branch Pickup" : "Delivery"})</dd></div>
           ${d.fulfillment === "delivery" ? `<div><dt>Delivery Address</dt><dd>${esc(d.deliveryAddress)}</dd></div>` : ""}
-          <div><dt>Base Price &amp; Delivery Fee</dt><dd>Base Price: <strong>${esc(basePriceDisplay)}</strong><br>Shipping / Delivery Fee: <strong>${esc(shippingDisplay)}</strong></dd></div>
+          <div><dt>Base Price &amp; Delivery Fee</dt><dd>Base Price: <strong>${esc(basePriceDisplay)}</strong>${pricing.promo && pricing.discountAmount > 0 ? `<br>Promotion (${esc(pricing.promo.name || pricing.promo.label || "Discount")}): <strong>−${esc(formatCurrency(pricing.discountAmount))}</strong>` : ""}<br>Shipping / Delivery Fee: <strong>${esc(shippingDisplay)}</strong>${!pricing.customPriced && pricing.total > 0 ? `<br>Estimated Total: <strong>${esc(formatCurrency(pricing.total))}</strong>` : ""}</dd></div>
           ${d.isForSomeoneElse ? `<div><dt>Recipient</dt><dd>${esc([d.recipientName, d.recipientContact, d.recipientAddress].filter(Boolean).join(" · "))}</dd></div>` : ""}
           ${d.notes ? `<div><dt>Baker Notes</dt><dd>${esc(d.notes)}</dd></div>` : ""}
         </dl>

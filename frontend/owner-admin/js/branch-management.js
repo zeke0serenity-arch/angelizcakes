@@ -625,6 +625,25 @@ async function loadBranchReportsFromDb() {
     const items = Array.isArray(res.items) ? res.items : [];
     dbBranchReportsCache = items.map(item => {
       const rd = (item.reportData && typeof item.reportData === 'object') ? item.reportData : {};
+      const legacyOrders = rd.successfulOrders && typeof rd.successfulOrders === 'object' ? rd.successfulOrders : {};
+      const branchOrders = rd.orders && typeof rd.orders === 'object' ? rd.orders : {};
+      const mergedOrders = {
+        customCakes: legacyOrders.customCakes ?? branchOrders.successCake ?? 0,
+        grazingTables: legacyOrders.grazingTables ?? branchOrders.successGrazing ?? 0,
+        pastryBuffets: legacyOrders.pastryBuffets ?? branchOrders.successBuffet ?? 0,
+        foodBundles: legacyOrders.foodBundles ?? branchOrders.successBundles ?? 0,
+        partyPackages: legacyOrders.partyPackages ?? branchOrders.successPackages ?? 0
+      };
+      const rawSales = rd.sales && typeof rd.sales === 'object' ? rd.sales : {};
+      const rawCash = rd.cashChecking && typeof rd.cashChecking === 'object' ? rd.cashChecking : {};
+      const mergedSales = {
+        ...rawSales,
+        totalSales: rawSales.totalSales ?? 0,
+        actualCash: rawSales.actualCash ?? rawCash.actualCash ?? 0,
+        cashVariance: rawSales.cashVariance ?? rawCash.cashVariance ?? 0,
+        posTransactions: rawSales.posTransactions ?? 0,
+        posSales: rawSales.posSales ?? 0
+      };
       return {
         id: String(item.id),
         branchName: rd.branchName || item.branch?.name || `Branch #${item.branchId}`,
@@ -632,8 +651,8 @@ async function loadBranchReportsFromDb() {
         reportDate: item.reportDate ? String(item.reportDate).slice(0, 10) : (rd.reportDate || ''),
         submittedAt: item.submittedAt || rd.submittedAt || '',
         status: rd.status || 'Submitted',
-        successfulOrders: rd.successfulOrders || {},
-        sales: rd.sales || {},
+        successfulOrders: mergedOrders,
+        sales: mergedSales,
         deliveryLog: Array.isArray(rd.deliveryLog) ? rd.deliveryLog : [],
         notes: rd.notes || '',
         rawReportData: rd

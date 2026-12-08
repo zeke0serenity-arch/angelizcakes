@@ -73,7 +73,22 @@ window.initializeProductDetailFragment = async function initializeProductDetailF
   view.querySelector("[data-product-summary-description]").hidden = !(details.description || product.description);
   const priceEl = view.querySelector("[data-product-price]");
   if (product.originalPrice && product.price) {
-    priceEl.innerHTML = `<span style="display:flex;flex-direction:column;align-items:flex-start;gap:3px;"><span>Est. ${product.price}</span><span style="text-decoration:line-through;opacity:0.62;font-size:0.74em;">${product.originalPrice}</span>${product.promoLabel ? `<small style="padding:2px 8px;border-radius:999px;background:#fce4ec;color:#ad1457;font-size:0.62em;font-weight:700;">${product.promoLabel}</small>` : ""}</span>`;
+    priceEl.replaceChildren();
+    const wrap = document.createElement("span");
+    wrap.style.cssText = "display:flex;flex-direction:column;align-items:flex-start;gap:3px;";
+    const current = document.createElement("span");
+    current.textContent = `Est. ${product.price}`;
+    const orig = document.createElement("span");
+    orig.style.cssText = "text-decoration:line-through;opacity:0.62;font-size:0.74em;";
+    orig.textContent = String(product.originalPrice);
+    wrap.append(current, orig);
+    if (product.promoLabel) {
+      const badge = document.createElement("small");
+      badge.style.cssText = "padding:2px 8px;border-radius:999px;background:#fce4ec;color:#ad1457;font-size:0.62em;font-weight:700;";
+      badge.textContent = String(product.promoLabel);
+      wrap.append(badge);
+    }
+    priceEl.append(wrap);
   } else {
     priceEl.textContent = product.price ? `Est. ${product.price}` : "Ask for pricing";
   }

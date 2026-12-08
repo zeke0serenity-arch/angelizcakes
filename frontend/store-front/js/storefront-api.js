@@ -93,25 +93,43 @@
     customerProfileAutofillPromise = null;
   });
 
+  const inFlightGetRequests = new Map();
+
   async function requestJson(url, options = {}) {
-    const res = await fetch(url, {
-      credentials: "include",
-      ...options
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      const msg = data.error || data.message || `Request failed (${res.status})`;
-      if (res.status === 401 || (res.status === 403 && !/csrf/i.test(String(msg)))) {
-        authUserCache = null;
-        window.angelizAuthenticatedCustomer = null;
-        csrfTokenCache = "";
-      }
-      const err = new Error(msg);
-      err.status = res.status;
-      err.payload = data;
-      throw err;
+    const method = String(options.method || "GET").toUpperCase();
+    const canCoalesce = method === "GET" && !options.body;
+    if (canCoalesce && inFlightGetRequests.has(url)) {
+      return inFlightGetRequests.get(url);
     }
-    return data;
+    const run = (async () => {
+      const res = await fetch(url, {
+        credentials: "include",
+        ...options
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const msg = data.error || data.message || `Request failed (${res.status})`;
+        if (res.status === 401 || (res.status === 403 && !/csrf/i.test(String(msg)))) {
+          authUserCache = null;
+          window.angelizAuthenticatedCustomer = null;
+          csrfTokenCache = "";
+        }
+        const err = new Error(msg);
+        err.status = res.status;
+        err.payload = data;
+        throw err;
+      }
+      return data;
+    })();
+    if (!canCoalesce) return run;
+    inFlightGetRequests.set(url, run);
+    try {
+      return await run;
+    } finally {
+      if (inFlightGetRequests.get(url) === run) {
+        inFlightGetRequests.delete(url);
+      }
+    }
   }
 
   async function getCsrfToken(forceRefresh = false) {
@@ -990,6 +1008,7 @@
         deliveryTime: payload.deliveryTime || undefined,
         deliveryAddress: payload.deliveryAddress || undefined,
         isPickup: payload.fulfillment === "pickup",
+        shippingFee: payload.fulfillment === "pickup" ? 0 : (Number(payload.shippingFee) || 0),
         paymentMethod: normalizePaymentMethod(payload.paymentMethod),
         specialInstructions: payload.additionalInformation || undefined,
         additionalInformation: payload.additionalInformation || undefined,
@@ -1090,7 +1109,36 @@
       return requestJson(`${API_BASE}/customer/payment-config`);
     },
     verifyPaymongoReturn(entityType, entityId) {
-      return requestJson(`${API_BASE}/customer/paymongo/verify?entityType=${encodeURIComponent(String(entityType || "order"))}&entityId=${encodeURIComponent(String(entityId || ""))}`);
+      return mutateJson("POST", `${API_BASE}/customer/paymongo/verify`, {
+        entityType: String(entityType || "order"),
+        entityId: String(entityId || "")
+      });
+    },
+    async generateCustomCakePreview(payload) {
+      const doCall = async token => {
+        const res = await fetch(`${API_BASE}/public/custom-cake-preview`, {
+          method: "POST",
+          credentials: "include",
+          headers: {
+            "Content-Type": "application/json",
+            "X-CSRF-Token": token,
+            "X-Skip-Loading-Overlay": "1"
+          },
+          body: JSON.stringify(payload || {})
+        });
+        const data = await res.json().catch(() => ({}));
+        return { res, data };
+      };
+      let { res, data } = await doCall(await getCsrfToken());
+      if (!res.ok && res.status === 403 && /csrf/i.test(String(data.error || data.message || ""))) {
+        ({ res, data } = await doCall(await getCsrfToken(true)));
+      }
+      if (!res.ok) {
+        const err = new Error(data.error || data.message || "AI preview unavailable right now.");
+        err.status = res.status;
+        throw err;
+      }
+      return data;
     },
     shippingAutocomplete(q) {
       return requestJson(`${API_BASE}/public/shipping/autocomplete?q=${encodeURIComponent(String(q || ""))}`);
@@ -1421,6 +1469,12 @@
     dateInput.insertAdjacentElement("afterend", hint);
 
     let bookedMap = {};
+    const escHint = v => String(v ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
     const updateHint = () => {
       const val = String(dateInput.value || "").trim();
       const todayIso = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
@@ -1430,16 +1484,16 @@
         .slice(0, 5);
       if (val && bookedMap[val]) {
         const cnt = Number(bookedMap[val]);
-        hint.innerHTML = `<span style="display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;background:#fff3cd;color:#856404;font-weight:700;">● ${cnt} booking${cnt === 1 ? "" : "s"} already scheduled on ${val}</span>`;
+        hint.innerHTML = `<span style="display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;background:#fff3cd;color:#856404;font-weight:700;">● ${escHint(cnt)} booking${cnt === 1 ? "" : "s"} already scheduled on ${escHint(val)}</span>`;
         return;
       }
       if (val) {
-        hint.innerHTML = `<span style="display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;background:#e8f8f5;color:#1b6b5c;font-weight:700;">● ${val} is currently open</span>`;
+        hint.innerHTML = `<span style="display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;background:#e8f8f5;color:#1b6b5c;font-weight:700;">● ${escHint(val)} is currently open</span>`;
         return;
       }
       if (upcomingBusy.length) {
         const pills = upcomingBusy
-          .map(([d, c]) => `<span style="display:inline-block;margin:2px 4px 0 0;padding:1px 7px;border-radius:999px;background:#fdf0f3;border:1px solid #f5d5de;color:#9a4560;font-weight:600;">${d} (${c})</span>`)
+          .map(([d, c]) => `<span style="display:inline-block;margin:2px 4px 0 0;padding:1px 7px;border-radius:999px;background:#fdf0f3;border:1px solid #f5d5de;color:#9a4560;font-weight:600;">${escHint(d)} (${escHint(c)})</span>`)
           .join("");
         hint.innerHTML = `<span style="font-weight:600;">Booked dates:</span> ${pills}`;
       } else {

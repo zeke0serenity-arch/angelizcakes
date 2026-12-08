@@ -255,32 +255,8 @@
     return data.csrfToken || "";
   }
 
-  function readBrowserLocation(timeoutMs = 4500) {
-    if (!navigator.geolocation) return Promise.resolve(null);
-    return new Promise(resolve => {
-      let settled = false;
-      const done = val => {
-        if (settled) return;
-        settled = true;
-        resolve(val);
-      };
-      const timer = setTimeout(() => done(null), timeoutMs);
-      navigator.geolocation.getCurrentPosition(
-        pos => {
-          clearTimeout(timer);
-          done({
-            latitude: pos.coords.latitude,
-            longitude: pos.coords.longitude,
-            accuracy: pos.coords.accuracy
-          });
-        },
-        () => {
-          clearTimeout(timer);
-          done(null);
-        },
-        { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 60000 }
-      );
-    });
+  function readBrowserLocation() {
+    return Promise.resolve(null);
   }
 
   loginForm?.addEventListener("submit", async event => {

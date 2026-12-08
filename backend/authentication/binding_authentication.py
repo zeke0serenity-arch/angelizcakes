@@ -120,6 +120,7 @@ if app_environment == 'production':
     expected_payment_prefixes = {
         f'PAYMONGO_{payment_mode.upper()}_PUBLIC_KEY': f'pk_{payment_mode}_',
         f'PAYMONGO_{payment_mode.upper()}_SECRET_KEY': f'sk_{payment_mode}_',
+        f'PAYMONGO_{payment_mode.upper()}_WEBHOOK_SECRET': 'whsec_',
     }
     invalid_payment_environment = [
         name
@@ -173,7 +174,7 @@ default_frontend_origins = (
     else 'http://localhost:5500,http://127.0.0.1:5500'
 )
 frontend_origins = {
-    origin.strip()
+    origin.strip().rstrip('/').lower()
     for origin in os.getenv(
         'FRONTEND_ORIGINS',
         default_frontend_origins,
@@ -182,7 +183,7 @@ frontend_origins = {
 }
 if app_environment == 'production':
     for vercel_env in ('VERCEL_URL', 'VERCEL_BRANCH_URL', 'VERCEL_PROJECT_PRODUCTION_URL'):
-        vercel_host = os.getenv(vercel_env, '').strip().removeprefix('https://').removeprefix('http://').rstrip('/')
+        vercel_host = os.getenv(vercel_env, '').strip().removeprefix('https://').removeprefix('http://').rstrip('/').lower()
         if vercel_host:
             frontend_origins.add(f'https://{vercel_host}')
 
@@ -190,7 +191,7 @@ if app_environment == 'production':
 @app.after_request
 def add_api_cors_headers(response):
     origin = request.headers.get('Origin')
-    if origin in frontend_origins:
+    if origin and origin.strip().rstrip('/').lower() in frontend_origins:
         response.headers['Access-Control-Allow-Origin'] = origin
         response.headers['Access-Control-Allow-Credentials'] = 'true'
         response.headers['Access-Control-Allow-Headers'] = (
@@ -203,7 +204,17 @@ def add_api_cors_headers(response):
     response.headers.setdefault('X-Content-Type-Options', 'nosniff')
     response.headers.setdefault('X-Frame-Options', 'SAMEORIGIN')
     response.headers.setdefault('Referrer-Policy', 'strict-origin-when-cross-origin')
-    response.headers.setdefault('Permissions-Policy', 'geolocation=(self), microphone=(), camera=()')
+    response.headers.setdefault('Permissions-Policy', 'geolocation=(), microphone=(), camera=()')
+    response.headers.setdefault(
+        'Content-Security-Policy',
+        "default-src 'self'; "
+        "script-src 'self' 'unsafe-inline'; "
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com; "
+        "font-src 'self' data: https://fonts.gstatic.com https://cdnjs.cloudflare.com; "
+        "img-src 'self' data: blob: https:; "
+        "connect-src 'self' https://api.paymongo.com https://checkout.paymongo.com; "
+        "frame-ancestors 'self'; base-uri 'self'; object-src 'none'",
+    )
     if request.path.startswith(('/owner-admin', '/branch-admin', '/api/v1/admin', '/api/v1/auth', '/api/v1/customer')):
         response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
         response.headers['Pragma'] = 'no-cache'
@@ -275,7 +286,9 @@ def serve_shared_assets(path):
 
 @app.route('/assets/<path:path>')
 def serve_root_assets(path):
-    return _serve_frontend_dir('assets', path)
+    response = _serve_frontend_dir('assets', path)
+    response.headers.setdefault('Cache-Control', 'public, max-age=86400')
+    return response
 
 
 @app.route('/')
