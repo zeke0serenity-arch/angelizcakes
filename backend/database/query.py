@@ -1099,7 +1099,7 @@ def public_catalog():
             client.product.find_many(where=product_where),
             client.productcategory.find_many(where={"isActive": True}),
             client.query_raw(
-                'SELECT "id", "title", "category", "imageUrl", "sortOrder", "isActive", '
+                'SELECT "id", "title", "altText", "imageUrl", "sortOrder", "isActive", '
                 '("imageData" IS NOT NULL AND "imageData" <> \'\') AS "hasImageData" '
                 'FROM "PortfolioImage" '
                 'WHERE "isActive" = TRUE '
@@ -1198,7 +1198,7 @@ def public_catalog():
             portfolio_data.append({
                 "id": row["id"],
                 "title": row.get("title"),
-                "category": row.get("category"),
+                "altText": row.get("altText"),
                 "imageUrl": f"/portfolio-images/{row['id']}/image" if has_img else row.get("imageUrl"),
                 "sortOrder": row.get("sortOrder", 0),
                 "isActive": bool(row.get("isActive", True)),
