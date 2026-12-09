@@ -118,14 +118,14 @@ if app_environment == 'production':
             + ', '.join(missing_payment_environment)
         )
     expected_payment_prefixes = {
-        f'PAYMONGO_{payment_mode.upper()}_PUBLIC_KEY': f'pk_{payment_mode}_',
-        f'PAYMONGO_{payment_mode.upper()}_SECRET_KEY': f'sk_{payment_mode}_',
-        f'PAYMONGO_{payment_mode.upper()}_WEBHOOK_SECRET': 'whsec_',
+        f'PAYMONGO_{payment_mode.upper()}_PUBLIC_KEY': (f'pk_{payment_mode}_',),
+        f'PAYMONGO_{payment_mode.upper()}_SECRET_KEY': (f'sk_{payment_mode}_',),
+        f'PAYMONGO_{payment_mode.upper()}_WEBHOOK_SECRET': ('whsk_', 'whsec_'),
     }
     invalid_payment_environment = [
         name
-        for name, prefix in expected_payment_prefixes.items()
-        if not os.environ[name].strip().startswith(prefix)
+        for name, prefixes in expected_payment_prefixes.items()
+        if not os.environ[name].strip().startswith(prefixes)
         or any(
             marker in os.environ[name].strip().lower()
             for marker in placeholder_markers

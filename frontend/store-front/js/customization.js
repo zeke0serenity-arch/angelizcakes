@@ -1979,136 +1979,23 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
     }
   }
 
-  async function fetchSingleAiPreview(baseBody, variation) {
-    let data;
-    if (window.storefrontApi?.generateCustomCakePreview) {
-      try {
-        data = await window.storefrontApi.generateCustomCakePreview({ ...baseBody, variation });
-      } catch (err) {
-        if (err && err.status === 401) {
-          throw new Error("Please sign in to generate AI cake previews. You can still submit your request after signing in.");
-        }
-        throw err;
-      }
-    } else {
-      const csrfRes = await fetch("/api/v1/auth/csrf", { credentials: "include" });
-      const csrfData = await csrfRes.json().catch(() => ({}));
-      const res = await fetch("/api/v1/public/custom-cake-preview", {
-        method: "POST",
-        credentials: "include",
-        headers: {
-          "Content-Type": "application/json",
-          "X-CSRF-Token": csrfData.csrfToken || "",
-          "X-Skip-Loading-Overlay": "1"
-        },
-        body: JSON.stringify({ ...baseBody, variation })
-      });
-      data = await res.json().catch(() => ({}));
-      if (res.status === 401) {
-        throw new Error("Please sign in to generate AI cake previews.");
-      }
-      if (!res.ok) {
-        throw new Error(data.error || "AI preview unavailable right now.");
-      }
-    }
-    if (!data || !data.imageDataUrl) {
-      throw new Error("AI preview unavailable right now.");
-    }
-    return data.imageDataUrl;
+  async function fetchSingleAiPreview() {
+    return null;
   }
 
   async function loadAiCakePreviews(gridEl, loaderEl, noteEl, useRefWrap) {
-    const myId = ++aiPreviewReqId;
-    if (loaderEl) loaderEl.hidden = false;
-    if (gridEl) gridEl.hidden = true;
+    // AI preview generation is currently disabled (UI preserved for upcoming provider swap).
+    aiPreviewImages = [];
+    aiSelectedIndex = 0;
+    window.__angelizGeneratedCakePreview = "";
+    if (loaderEl) loaderEl.hidden = true;
+    if (gridEl) {
+      gridEl.replaceChildren();
+      gridEl.hidden = true;
+    }
     if (useRefWrap) useRefWrap.hidden = true;
-    if (noteEl) noteEl.textContent = "Generating 2 AI cake preview options…";
-
-    const combineChoice = (selected, custom) => {
-      const s = String(selected || "").trim();
-      const c = String(custom || "").trim();
-      if (s && c) return `${s} (${c})`;
-      return c || s;
-    };
-
-    const referenceImages = [];
-    try {
-      if (isOptionalShape() && state.optionalShapeRef?.file) {
-        referenceImages.push(await fileToDataUrl(state.optionalShapeRef.file));
-      } else if (!isOptionalShape() && state.referenceImages.length) {
-        for (const item of state.referenceImages.slice(0, 3)) {
-          if (item?.file) referenceImages.push(await fileToDataUrl(item.file));
-        }
-      }
-    } catch (_e) {}
-
-    const tierCount = getActiveTierCount();
-    const sizeSummary = getSizeSummaryText();
-    const baseBody = {
-      occasion: combineChoice(state.occasion, state.occasionCustom),
-      theme: combineChoice(state.theme, state.themeCustom),
-      structureType: state.structure,
-      cakeShape: getActiveShapeLabel(),
-      tierCount,
-      tiers: state.structure === "Tier" ? `${tierCount}-tier` : "1-tier",
-      size: sizeSummary,
-      tierSizes: sizeSummary,
-      shapeNote: state.optionalShapeDims.note.trim(),
-      flavor: getFlavorSummaryText(),
-      frosting: getFrostingSummaryText(),
-      outerFinish: combineChoice(state.outerFinish, state.outerFinishCustom),
-      addOns: [
-        ...state.addOns,
-        ...(state.addOnsCustom.trim() ? [state.addOnsCustom.trim()] : [])
-      ].join(", "),
-      dedication: state.details.dedication.trim(),
-      notes: state.details.notes.trim(),
-      referenceImages
-    };
-
-    try {
-      const fetchWithRetry = async variation => {
-        try {
-          return await fetchSingleAiPreview(baseBody, variation);
-        } catch (_firstErr) {
-          await new Promise(r => setTimeout(r, 600));
-          return await fetchSingleAiPreview(baseBody, variation);
-        }
-      };
-
-      const urls = [];
-      const errors = [];
-      await Promise.all([0, 1].map(async v => {
-        try {
-          const url = await fetchWithRetry(v);
-          if (myId !== aiPreviewReqId) return;
-          urls[v] = url;
-          aiPreviewImages = urls.filter(Boolean);
-          if (aiSelectedIndex >= aiPreviewImages.length) aiSelectedIndex = 0;
-          if (loaderEl && aiPreviewImages.length >= 2) loaderEl.hidden = true;
-          renderAiPreviewChoices(gridEl, noteEl, useRefWrap);
-          if (noteEl && aiPreviewImages.length === 1) {
-            noteEl.textContent = "Option 1 ready — generating Option 2…";
-          }
-        } catch (err) {
-          errors.push(err);
-        }
-      }));
-      if (myId !== aiPreviewReqId) return;
-      const finalUrls = urls.filter(Boolean);
-      if (!finalUrls.length) {
-        throw errors[0] || new Error("AI preview unavailable right now.");
-      }
-      aiPreviewImages = finalUrls;
-      aiSelectedIndex = 0;
-      renderAiPreviewChoices(gridEl, noteEl, useRefWrap);
-    } catch (err) {
-      if (myId !== aiPreviewReqId) return;
-      if (noteEl) noteEl.textContent = err?.message || "Preview unavailable. You can still book your order.";
-    } finally {
-      if (myId === aiPreviewReqId && loaderEl) {
-        loaderEl.hidden = true;
-      }
+    if (noteEl) {
+      noteEl.textContent = "AI cake preview is currently disabled. You can still review your selections and book your order.";
     }
   }
 

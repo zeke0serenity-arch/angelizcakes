@@ -1114,31 +1114,9 @@
         entityId: String(entityId || "")
       });
     },
-    async generateCustomCakePreview(payload) {
-      const doCall = async token => {
-        const res = await fetch(`${API_BASE}/public/custom-cake-preview`, {
-          method: "POST",
-          credentials: "include",
-          headers: {
-            "Content-Type": "application/json",
-            "X-CSRF-Token": token,
-            "X-Skip-Loading-Overlay": "1"
-          },
-          body: JSON.stringify(payload || {})
-        });
-        const data = await res.json().catch(() => ({}));
-        return { res, data };
-      };
-      let { res, data } = await doCall(await getCsrfToken());
-      if (!res.ok && res.status === 403 && /csrf/i.test(String(data.error || data.message || ""))) {
-        ({ res, data } = await doCall(await getCsrfToken(true)));
-      }
-      if (!res.ok) {
-        const err = new Error(data.error || data.message || "AI preview unavailable right now.");
-        err.status = res.status;
-        throw err;
-      }
-      return data;
+    async generateCustomCakePreview() {
+      // Disabled while switching AI image generation provider.
+      return { disabled: true, imageDataUrl: "" };
     },
     shippingAutocomplete(q) {
       return requestJson(`${API_BASE}/public/shipping/autocomplete?q=${encodeURIComponent(String(q || ""))}`);
