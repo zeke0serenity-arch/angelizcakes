@@ -139,7 +139,11 @@
       <div class="gallery-grid" id="galleryGrid">
         <p class="muted">Loading portfolio images…</p>
       </div>
-      <div class="gallery-scroll-status" id="galleryScrollStatus" hidden></div>
+      <div id="galleryPagination" style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px;flex-wrap:wrap;" hidden>
+        <button class="btn btn-outline btn-sm" id="galleryPrevBtn" type="button">← Previous</button>
+        <span class="sub" id="galleryPageInfo" style="margin:0;"></span>
+        <button class="btn btn-outline btn-sm" id="galleryNextBtn" type="button">Next →</button>
+      </div>
     </div>
   </section>
 </main>

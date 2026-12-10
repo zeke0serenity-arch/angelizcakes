@@ -301,29 +301,64 @@ const galleryTitleInput = document.getElementById('galleryTitle');
 const galleryFileInput = document.getElementById('galleryFile');
 const galleryFormStatus = document.getElementById('galleryFormStatus');
 
-const GALLERY_BATCH_SIZE = 24;
-let galleryItems = [];
+const GALLERY_PAGE_SIZE = 18;
+let galleryPage = 1;
 let galleryTotal = 0;
-let galleryLoadingMore = false;
 let galleryLoadedInitial = false;
 
-function updateGalleryScrollStatus() {
-  const statusEl = document.getElementById('galleryScrollStatus');
-  if (!statusEl) return;
-  if (galleryTotal <= 0) {
-    statusEl.hidden = true;
-    statusEl.textContent = '';
-    return;
+function renderPortfolioGallerySkeleton() {
+  const grid = document.getElementById('galleryGrid');
+  if (!grid) return;
+  grid.innerHTML = Array.from({ length: 6 }, () =>
+    '<article class="gallery-card" aria-hidden="true">' +
+      '<div class="oa-skel" style="width:100%;height:138px;border-radius:10px;"></div>' +
+      '<div class="gallery-caption"><div class="oa-skel" style="width:70%;height:14px;"></div><div class="oa-skel" style="width:45%;height:26px;margin-top:6px;border-radius:8px;"></div></div>' +
+    '</article>'
+  ).join('');
+}
+
+function updateGalleryPagination(totalCount) {
+  galleryTotal = Math.max(0, Number(totalCount) || 0);
+  const totalPages = Math.max(1, Math.ceil(galleryTotal / GALLERY_PAGE_SIZE));
+  if (galleryPage > totalPages) galleryPage = totalPages;
+  const bar = document.getElementById('galleryPagination');
+  const prevBtn = document.getElementById('galleryPrevBtn');
+  const nextBtn = document.getElementById('galleryNextBtn');
+  const info = document.getElementById('galleryPageInfo');
+  if (!bar) return;
+  bar.hidden = galleryTotal <= GALLERY_PAGE_SIZE;
+  if (info) {
+    info.textContent = `Page ${galleryPage} of ${totalPages} · ${galleryTotal} photo${galleryTotal === 1 ? '' : 's'}`;
   }
-  statusEl.hidden = false;
-  if (galleryLoadingMore) {
-    statusEl.textContent = `Loading more photos… (${galleryItems.length} of ${galleryTotal})`;
-  } else if (galleryItems.length < galleryTotal) {
-    statusEl.textContent = `Showing ${galleryItems.length} of ${galleryTotal} photos · Scroll down for more`;
-  } else {
-    statusEl.textContent = `Showing all ${galleryTotal} photo${galleryTotal === 1 ? '' : 's'}`;
+  if (prevBtn) prevBtn.disabled = galleryPage <= 1;
+  if (nextBtn) nextBtn.disabled = galleryPage >= totalPages;
+}
+
+async function loadPortfolioGalleryPage(nextPage) {
+  const totalPages = Math.max(1, Math.ceil(galleryTotal / GALLERY_PAGE_SIZE));
+  galleryPage = Math.max(1, Math.min(totalPages, Number(nextPage) || 1));
+  renderPortfolioGallerySkeleton();
+  try {
+    const res = await window.ownerAdminApi.getPortfolioImages(GALLERY_PAGE_SIZE, (galleryPage - 1) * GALLERY_PAGE_SIZE);
+    const items = Array.isArray(res.items) ? res.items : [];
+    renderPortfolioGallery(items, res.total ?? items.length);
+    const grid = document.getElementById('galleryGrid');
+    if (grid) grid.scrollTop = 0;
+  } catch (err) {
+    const grid = document.getElementById('galleryGrid');
+    if (grid) {
+      grid.innerHTML = `<p role="alert" style="color:#a61d24;">Error loading portfolio images: ${String(err.message || 'Connection failed').replace(/[<>&]/g, '')}</p>`;
+    }
   }
 }
+
+document.getElementById('galleryPrevBtn')?.addEventListener('click', () => {
+  if (galleryPage > 1) loadPortfolioGalleryPage(galleryPage - 1);
+});
+document.getElementById('galleryNextBtn')?.addEventListener('click', () => {
+  const totalPages = Math.max(1, Math.ceil(galleryTotal / GALLERY_PAGE_SIZE));
+  if (galleryPage < totalPages) loadPortfolioGalleryPage(galleryPage + 1);
+});
 
 function buildPortfolioGalleryCard(img) {
   const card = document.createElement('article');
@@ -352,14 +387,7 @@ function buildPortfolioGalleryCard(img) {
     deleteBtn.disabled = true;
     try {
       await window.ownerAdminApi.deletePortfolioImage(img.id);
-      galleryItems = galleryItems.filter(item => item.id !== img.id);
-      galleryTotal = Math.max(0, galleryTotal - 1);
-      card.remove();
-      if (!galleryItems.length) {
-        renderPortfolioGallery([], galleryTotal, true);
-      } else {
-        updateGalleryScrollStatus();
-      }
+      await loadPortfolioGalleryPage(galleryPage);
     } catch (err) {
       alert(err.message || 'Could not delete portfolio photo.');
       deleteBtn.disabled = false;
@@ -371,68 +399,17 @@ function buildPortfolioGalleryCard(img) {
   return card;
 }
 
-function renderPortfolioGallery(images, totalCount, forceReplace = false) {
+function renderPortfolioGallery(images, totalCount) {
   const grid = document.getElementById('galleryGrid');
   if (!grid) return;
-  const incoming = Array.isArray(images) ? images : [];
-  const nextTotal = Math.max(0, Number(totalCount !== undefined ? totalCount : incoming.length) || 0);
-
-  // During 2s background polling, avoid resetting the user's scrolled list if total & head item haven't changed
-  if (!forceReplace && galleryLoadedInitial && galleryItems.length > 0 && nextTotal === galleryTotal) {
-    const prevHeadId = galleryItems[0]?.id;
-    const nextHeadId = incoming[0]?.id;
-    if (prevHeadId === nextHeadId) {
-      updateGalleryScrollStatus();
-      return;
-    }
-  }
-
   galleryLoadedInitial = true;
-  galleryItems = [...incoming];
-  galleryTotal = nextTotal;
-  if (!galleryItems.length) {
+  const list = Array.isArray(images) ? images : [];
+  updateGalleryPagination(totalCount !== undefined ? totalCount : list.length);
+  if (!list.length) {
     grid.innerHTML = '<p class="muted">No portfolio photos uploaded yet. Click "+ Add Photo" to publish to the storefront gallery.</p>';
-    updateGalleryScrollStatus();
     return;
   }
-  grid.replaceChildren(...galleryItems.map(buildPortfolioGalleryCard));
-  updateGalleryScrollStatus();
-}
-
-async function loadMorePortfolioImages() {
-  if (galleryLoadingMore || galleryItems.length >= galleryTotal) return;
-  const grid = document.getElementById('galleryGrid');
-  if (!grid || !window.ownerAdminApi) return;
-  galleryLoadingMore = true;
-  updateGalleryScrollStatus();
-  try {
-    const res = await window.ownerAdminApi.getPortfolioImages(GALLERY_BATCH_SIZE, galleryItems.length);
-    const nextBatch = Array.isArray(res.items) ? res.items : [];
-    if (res.total !== undefined) galleryTotal = Math.max(0, Number(res.total) || 0);
-    const existingIds = new Set(galleryItems.map(item => item.id));
-    const uniqueNew = nextBatch.filter(item => !existingIds.has(item.id));
-    if (uniqueNew.length) {
-      galleryItems.push(...uniqueNew);
-      grid.append(...uniqueNew.map(buildPortfolioGalleryCard));
-    } else if (!nextBatch.length) {
-      galleryTotal = galleryItems.length;
-    }
-  } catch (_err) {
-    // Keep already-loaded images visible; user can scroll again to retry
-  } finally {
-    galleryLoadingMore = false;
-    updateGalleryScrollStatus();
-  }
-}
-
-const galleryGridEl = document.getElementById('galleryGrid');
-if (galleryGridEl) {
-  galleryGridEl.addEventListener('scroll', () => {
-    if (galleryLoadingMore || galleryItems.length >= galleryTotal) return;
-    if (galleryGridEl.scrollTop + galleryGridEl.clientHeight >= galleryGridEl.scrollHeight - 240) {
-      loadMorePortfolioImages();
-    }
-  }, { passive: true });
+  grid.replaceChildren(...list.map(buildPortfolioGalleryCard));
 }
 
 addGalleryPhotoButton.addEventListener('click', () => {
@@ -494,7 +471,9 @@ async function loadDashboardFromDb() {
       window.ownerAdminApi.getPromotions(),
       window.ownerAdminApi.getFeedback(),
       window.ownerAdminApi.getInventoryLots(),
-      window.ownerAdminApi.getPortfolioImages(GALLERY_BATCH_SIZE, 0),
+      galleryLoadedInitial
+        ? Promise.resolve(null)
+        : window.ownerAdminApi.getPortfolioImages(GALLERY_PAGE_SIZE, (galleryPage - 1) * GALLERY_PAGE_SIZE),
       window.ownerAdminApi.getBranches(),
     ]);
 
@@ -503,7 +482,7 @@ async function loadDashboardFromDb() {
     const promos = Array.isArray(promosRes.items) ? promosRes.items : [];
     const feedback = Array.isArray(feedbackRes.items) ? feedbackRes.items : [];
     const lots = Array.isArray(lotsRes.items) ? lotsRes.items : [];
-    const portfolio = Array.isArray(galleryRes.items) ? galleryRes.items : [];
+    const portfolio = galleryRes && Array.isArray(galleryRes.items) ? galleryRes.items : null;
     const branches = Array.isArray(branchesRes.items) ? branchesRes.items : [];
 
     const isReceivedSaleOrder = o => {
@@ -627,8 +606,10 @@ async function loadDashboardFromDb() {
       }
     }
 
-    // Hydrate Portfolio Gallery from DB
-    renderPortfolioGallery(portfolio, galleryRes.total ?? portfolio.length);
+    // Hydrate Portfolio Gallery from DB (only on initial load or explicit upload/page change)
+    if (portfolio !== null) {
+      renderPortfolioGallery(portfolio, galleryRes.total ?? portfolio.length);
+    }
 
     // Sync salesData strictly to created branches and populate from orders/bookings
     const emptyArr = len => Array.from({ length: len }, () => 0);

@@ -692,13 +692,24 @@ def _ensure_db_loop() -> asyncio.AbstractEventLoop:
         return loop
 
 
+def _bounded_database_url() -> str | None:
+    raw = os.environ.get("DATABASE_URL", "").strip()
+    if not raw or "connection_limit=" in raw.lower():
+        return None
+    if not os.environ.get("VERCEL"):
+        return None
+    sep = "&" if "?" in raw else "?"
+    return f"{raw}{sep}connection_limit=2&pool_timeout=15"
+
+
 async def _get_shared_client() -> Prisma:
     global _DB_CLIENT, _DB_CLIENT_LOCK
     if _DB_CLIENT_LOCK is None:
         _DB_CLIENT_LOCK = asyncio.Lock()
     async with _DB_CLIENT_LOCK:
         if _DB_CLIENT is None or not _DB_CLIENT.is_connected():
-            client = Prisma()
+            bounded_url = _bounded_database_url()
+            client = Prisma(datasource={"url": bounded_url}) if bounded_url else Prisma()
             await client.connect()
             _DB_CLIENT = client
         return _DB_CLIENT
