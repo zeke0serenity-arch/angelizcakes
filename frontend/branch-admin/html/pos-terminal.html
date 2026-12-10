@@ -106,6 +106,23 @@
             <span class="value" id="totalAmount">₱0.00</span>
           </div>
 
+          <div class="pos-cash-box">
+            <div class="pos-received-row">
+              <label for="amountReceived">Received</label>
+              <div class="pos-received-controls">
+                <div class="pos-received-input-wrap">
+                  <span class="pos-currency-prefix" aria-hidden="true">₱</span>
+                  <input id="amountReceived" name="amountReceived" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0.00" aria-label="Amount received">
+                </div>
+                <button type="button" class="pos-exact-btn" id="exactCashBtn" disabled>Exact</button>
+              </div>
+            </div>
+            <div class="pos-change-row">
+              <span class="label">Change</span>
+              <span class="value" id="changeAmount">₱0.00</span>
+            </div>
+          </div>
+
           <button class="charge-btn" id="chargeBtn" disabled>
             Checkout
           </button>

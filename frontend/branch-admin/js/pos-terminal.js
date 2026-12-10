@@ -239,9 +239,48 @@ function calcSubtotal() {
   return cart.reduce((sum, i) => sum + (i.price * i.quantity), 0);
 }
 
+let isCheckingOut = false;
+
+function formatPosPeso(val) {
+  return `₱${Number(val || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function updatePaymentSummary() {
+  const total = calcSubtotal();
+  const receivedInput = document.getElementById('amountReceived');
+  const changeEl = document.getElementById('changeAmount');
+  const chargeBtn = document.getElementById('chargeBtn');
+  const exactBtn = document.getElementById('exactCashBtn');
+  const hasCart = cart.length > 0 && total > 0;
+
+  if (exactBtn) exactBtn.disabled = !hasCart || isCheckingOut;
+
+  const raw = String(receivedInput?.value ?? '').trim();
+  const received = raw === '' ? NaN : Number(raw);
+
+  if (changeEl) {
+    changeEl.classList.remove('is-positive', 'is-short');
+    if (!hasCart || raw === '' || !Number.isFinite(received)) {
+      changeEl.textContent = '₱0.00';
+    } else if (received < total) {
+      changeEl.textContent = `Short ${formatPosPeso(total - received)}`;
+      changeEl.classList.add('is-short');
+    } else {
+      changeEl.textContent = formatPosPeso(received - total);
+      changeEl.classList.add('is-positive');
+    }
+  }
+
+  if (chargeBtn) {
+    const canCheckout = hasCart && !isCheckingOut && Number.isFinite(received) && received >= total;
+    chargeBtn.disabled = !canCheckout;
+  }
+}
+
 function updateTotals() {
   const total = calcSubtotal();
-  document.getElementById('totalAmount').textContent = `₱${total.toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2})}`;
+  document.getElementById('totalAmount').textContent = formatPosPeso(total);
+  updatePaymentSummary();
 }
 
 async function updateKPIs() {
@@ -287,12 +326,21 @@ function closeModal() {
 document.getElementById('modalBackdrop').addEventListener('click', closeModal);
 
 /* Checkout */
-let isCheckingOut = false;
 async function checkoutOrder() {
   if (cart.length === 0 || isCheckingOut) return;
   const chargeBtn = document.getElementById('chargeBtn');
+  const receivedInput = document.getElementById('amountReceived');
   const receiptEmailInput = document.getElementById('receiptEmail');
   const receiptEmail = String(receiptEmailInput?.value || '').trim();
+  const totalCheck = calcSubtotal();
+  const rawReceived = String(receivedInput?.value ?? '').trim();
+  const amountReceived = rawReceived === '' ? NaN : Number(rawReceived);
+  if (!Number.isFinite(amountReceived) || amountReceived < totalCheck) {
+    showToast('Please enter the amount received (must be at least the total).', 'error');
+    receivedInput?.focus();
+    return;
+  }
+  const changeAmount = Math.max(0, amountReceived - totalCheck);
   if (receiptEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(receiptEmail)) {
     showToast('Please enter a valid receipt email address.', 'error');
     receiptEmailInput?.focus();
@@ -342,6 +390,8 @@ async function checkoutOrder() {
       discount: 0,
       discountType: 'none',
       total: total,
+      amountReceived: amountReceived,
+      changeAmount: changeAmount,
       paymentMethod: 'Cash',
       customer: 'Walk-in Customer',
       cashier: window.branchAdminApi?.state?.profile?.name || 'Branch Manager',
@@ -359,6 +409,7 @@ async function checkoutOrder() {
 
     cart = [];
     if (receiptEmailInput) receiptEmailInput.value = '';
+    if (receivedInput) receivedInput.value = '';
     renderCart();
     renderProducts();
     updateKPIs();
@@ -373,7 +424,7 @@ async function checkoutOrder() {
     showToast(`POS sale failed: ${error.message || 'Please try again.'}`, 'error');
   } finally {
     isCheckingOut = false;
-    if (chargeBtn) chargeBtn.disabled = cart.length === 0;
+    updatePaymentSummary();
   }
 }
 
@@ -407,7 +458,8 @@ function showReceiptModal(txn) {
       <div class="receipt-row"><span>Subtotal:</span><span>₱${Number(txn.subtotal || 0).toLocaleString(undefined, {minimumFractionDigits:2})}</span></div>
       ${txn.discount > 0 ? `<div class="receipt-row"><span>Discount (${esc(txn.discountType)}):</span><span>-₱${Number(txn.discount || 0).toLocaleString(undefined, {minimumFractionDigits:2})}</span></div>` : ''}
       <div class="receipt-row total-row"><span>TOTAL:</span><span>₱${Number(txn.total || 0).toLocaleString(undefined, {minimumFractionDigits:2})}</span></div>
-      <div class="receipt-row" style="margin-top:6px"><span>Payment (${esc(txn.paymentMethod)}):</span><span>₱${Number(txn.total || 0).toLocaleString(undefined, {minimumFractionDigits:2})}</span></div>
+      <div class="receipt-row" style="margin-top:6px"><span>Received (${esc(txn.paymentMethod)}):</span><span>₱${Number(txn.amountReceived ?? txn.total ?? 0).toLocaleString(undefined, {minimumFractionDigits:2})}</span></div>
+      <div class="receipt-row"><span>Change:</span><span>₱${Number(txn.changeAmount ?? 0).toLocaleString(undefined, {minimumFractionDigits:2})}</span></div>
       ${txn.receiptEmail ? `<div class="receipt-row" style="margin-top:6px"><span>Receipt Email:</span><span>${esc(txn.receiptEmail)} (${txn.receiptEmailSent ? 'Sent' : 'Not sent'})</span></div>` : ''}
       <div class="receipt-footer">
         <p>Thank you for choosing Angeliz Cakes!</p>
@@ -503,6 +555,15 @@ function initializePosTerminal() {
   });
 
   document.getElementById('chargeBtn').addEventListener('click', checkoutOrder);
+  document.getElementById('amountReceived')?.addEventListener('input', updatePaymentSummary);
+  document.getElementById('exactCashBtn')?.addEventListener('click', () => {
+    const receivedInput = document.getElementById('amountReceived');
+    const total = calcSubtotal();
+    if (!receivedInput || total <= 0) return;
+    receivedInput.value = total.toFixed(2);
+    updatePaymentSummary();
+    receivedInput.focus();
+  });
 
   document.querySelectorAll('.footer-links a').forEach(a => {
     a.addEventListener('click', e => {

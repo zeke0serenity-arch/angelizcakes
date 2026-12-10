@@ -794,6 +794,7 @@
     }
 
     if (posOrderRows) {
+      populatePosBranchFilter(posOrders);
       if (!posOrders.length) {
         posOrderRows.innerHTML = '<tr><td colspan="5" class="muted">No POS orders recorded yet.</td></tr>';
       } else {
@@ -806,6 +807,8 @@
           const posStatusLabel = order.paymentStatus === "completed" ? "Paid / Completed" : String(order.status || "Pending");
           row.dataset.type = "POS";
           row.dataset.status = posStatus;
+          row.dataset.branchId = order.branchId != null ? String(order.branchId) : "";
+          row.dataset.branchName = posBranch.toLowerCase();
           row.dataset.createdIsoDate = toOwnerLocalIsoDate(order.createdAt || order.orderDate);
       row.dataset.scheduledIsoDate = "";
       row.dataset.isoDate = row.dataset.createdIsoDate;
@@ -866,17 +869,55 @@
     return true;
   }
 
+  let cachedPosBranches = [];
+  let posBranchesFetched = false;
+
+  function populatePosBranchFilter(posOrdersList) {
+    const sel = document.getElementById("posBranchFilter");
+    if (!sel) return;
+    const prev = sel.value || "";
+    const branchMap = new Map();
+    cachedPosBranches.forEach(b => {
+      if (b && b.id != null) {
+        branchMap.set(String(b.id), b.name || `Branch #${b.id}`);
+      }
+    });
+    (posOrdersList || []).forEach(o => {
+      if (o && o.branchId != null && !branchMap.has(String(o.branchId))) {
+        branchMap.set(String(o.branchId), o.branch?.name || `Branch #${o.branchId}`);
+      }
+    });
+    const nextSig = [...branchMap.entries()].map(([k, v]) => `${k}:${v}`).join("|");
+    if (sel.dataset.branchSig === nextSig) return;
+    sel.dataset.branchSig = nextSig;
+    sel.replaceChildren();
+    const allOpt = document.createElement("option");
+    allOpt.value = "";
+    allOpt.textContent = "All Branches";
+    sel.append(allOpt);
+    [...branchMap.entries()]
+      .sort((a, b) => a[1].localeCompare(b[1]))
+      .forEach(([id, name]) => {
+        const opt = document.createElement("option");
+        opt.value = id;
+        opt.textContent = name;
+        sel.append(opt);
+      });
+    sel.value = [...sel.options].some(o => o.value === prev) ? prev : "";
+  }
+
   function applyOwnerOrderFilters() {
     const searchEl = document.getElementById("ownerOrdSearch");
     const statusEl = document.getElementById("ownerOrdStatus");
     const typeEl = document.getElementById("ownerOrdType");
     const periodEl = document.getElementById("ownerOrdPeriod");
+    const posBranchEl = document.getElementById("posBranchFilter");
     const term = String(searchEl?.value || "").toLowerCase().trim();
     const st = String(statusEl?.value || "").toLowerCase().trim();
     const tp = String(typeEl?.value || "").toLowerCase().trim();
     const pr = String(periodEl?.value || "").toLowerCase().trim();
+    const posBranchId = String(posBranchEl?.value || "").trim();
 
-    const hasActiveFilter = Boolean(term || st || tp || pr);
     [
       { id: "websiteOrderRows", cols: 8, label: "No cake orders match your filters." },
       { id: "ownerBookingRows", cols: 9, label: "No package bookings match your filters." },
@@ -884,6 +925,8 @@
     ].forEach(tbl => {
       const tbody = document.getElementById(tbl.id);
       if (!tbody) return;
+      const isPosTable = tbl.id === "posOrderRows";
+      const hasActiveFilter = Boolean(term || st || tp || pr || (isPosTable && posBranchId));
       tbody.querySelector("tr[data-filter-empty]")?.remove();
       const dataRows = [...tbody.querySelectorAll("tr")].filter(tr => tr.dataset.type || tr.dataset.status);
       if (!dataRows.length) return;
@@ -895,11 +938,13 @@
           || matchesOwnerPeriodFilter(tr.dataset.createdIsoDate || "", pr)
           || matchesOwnerPeriodFilter(tr.dataset.scheduledIsoDate || "", pr)
           || matchesOwnerPeriodFilter(tr.dataset.isoDate || "", pr);
+        const branchOk = !isPosTable || !posBranchId || String(tr.dataset.branchId || "") === posBranchId;
         const ok =
           (!term || (tr.dataset.search || tr.textContent).toLowerCase().includes(term)) &&
           (!st || rowStatus === st || rowStatus.includes(st)) &&
           (!tp || rowType === tp || rowType.includes(tp)) &&
-          periodOk;
+          periodOk &&
+          branchOk;
         tr.style.display = ok ? "" : "none";
         if (ok) visibleCount += 1;
       });
@@ -916,6 +961,7 @@
   document.getElementById("ownerOrdStatus")?.addEventListener("change", applyOwnerOrderFilters);
   document.getElementById("ownerOrdType")?.addEventListener("change", applyOwnerOrderFilters);
   document.getElementById("ownerOrdPeriod")?.addEventListener("change", applyOwnerOrderFilters);
+  document.getElementById("posBranchFilter")?.addEventListener("change", applyOwnerOrderFilters);
 
   function renderSharedBooking(record) {
     activeBackendOrder = null;
@@ -1126,6 +1172,14 @@
       const response = await fetch("/api/v1/admin/orders-and-bookings", { credentials: "include" });
       if (!response.ok) throw new Error('Could not load orders and bookings.');
       const payload = await response.json();
+      if (!posBranchesFetched && window.ownerAdminApi?.getBranches) {
+        posBranchesFetched = true;
+        window.ownerAdminApi.getBranches().then(res => {
+          cachedPosBranches = Array.isArray(res?.items) ? res.items : [];
+          populatePosBranchFilter(backendOrders.filter(o => o.channel === "pos" || o.orderType === "pos"));
+          applyOwnerOrderFilters();
+        }).catch(() => { posBranchesFetched = false; });
+      }
       usingBackendData = true;
       backendOrders = Array.isArray(payload.orders) ? payload.orders : [];
       backendBookings = Array.isArray(payload.bookings) ? payload.bookings : [];

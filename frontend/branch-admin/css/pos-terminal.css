@@ -204,6 +204,22 @@ button{font-family:inherit}
 .totals-total{border-top:2px dashed var(--pink-300);margin-top:8px;padding-top:10px;display:flex;justify-content:space-between;align-items:center}
 .totals-total .label{font-size:13px;font-weight:800;color:var(--ink);text-transform:uppercase;letter-spacing:.06em}
 .totals-total .value{font-size:24px;font-weight:800;color:var(--pink-700);letter-spacing:-.6px}
+.pos-cash-box{margin-top:10px;padding:10px 12px;border:1px solid var(--pink-150);border-radius:12px;background:#fff8fa;display:flex;flex-direction:column;gap:8px}
+.pos-received-row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.pos-received-row label{font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.pos-received-controls{display:flex;align-items:center;gap:6px;flex:1;justify-content:flex-end}
+.pos-received-input-wrap{position:relative;display:flex;align-items:center;width:132px;max-width:100%}
+.pos-currency-prefix{position:absolute;left:10px;font-size:13px;font-weight:700;color:var(--pink-700);pointer-events:none}
+.pos-received-input-wrap input{width:100%;height:34px;padding:0 10px 0 24px;border:1px solid var(--pink-200,#f5d5de);border-radius:9px;background:#fff;color:var(--ink);font:inherit;font-size:13px;font-weight:700;text-align:right;outline:none}
+.pos-received-input-wrap input:focus{border-color:var(--pink-400);box-shadow:0 0 0 3px rgba(255,143,163,.16)}
+.pos-exact-btn{height:34px;padding:0 10px;border:1px solid var(--pink-200,#f5d5de);border-radius:9px;background:#fff;color:var(--pink-700);font:inherit;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;transition:background .15s}
+.pos-exact-btn:hover:not(:disabled){background:var(--pink-50,#fdf0f3)}
+.pos-exact-btn:disabled{opacity:.45;cursor:not-allowed}
+.pos-change-row{display:flex;align-items:center;justify-content:space-between;padding-top:6px;border-top:1px dashed var(--pink-200,#f5d5de)}
+.pos-change-row .label{font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.pos-change-row .value{font-size:16px;font-weight:800;color:var(--ink)}
+.pos-change-row .value.is-positive{color:#0d7a6c}
+.pos-change-row .value.is-short{color:#b91c1c;font-size:13px}
 
 .payment-methods{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:12px}
 .pm-btn{padding:9px 4px;border:1px solid var(--pink-150);border-radius:9px;background:#fff;color:var(--muted);font-size:11px;font-weight:800;cursor:pointer;transition:.2s;font-family:inherit;display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center}

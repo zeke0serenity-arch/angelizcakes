@@ -97,7 +97,15 @@
   <section class="section">
     <!-- WALK-IN ORDERS (POS) -->
     <div class="card">
-      <div class="card-title">Walk-in Orders (POS) <span class="sub">From branch POS transactions</span></div>
+      <div class="card-title" style="flex-wrap:wrap;gap:10px;">
+        <span>Walk-in Orders (POS)</span>
+        <div style="display:flex;align-items:center;gap:10px;margin-left:auto;flex-wrap:wrap;">
+          <span class="sub">From branch POS transactions</span>
+          <select class="order-filter-select" id="posBranchFilter" aria-label="Filter POS orders by branch" style="min-width:165px;">
+            <option value="">All Branches</option>
+          </select>
+        </div>
+      </div>
       <div class="table-wrap">
         <table class="table">
           <thead><tr><th>Order / Ref</th><th>Customer</th><th>Branch</th><th>Amount</th><th>Status</th></tr></thead>
