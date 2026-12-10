@@ -139,7 +139,10 @@
       if (!favoritesOverlay || !favoritesTrigger) return;
       if (!window.__storefrontInteractionsLoaded && favoritesList && !favoritesList.children.length) {
         favoritesList.innerHTML = '<div class="favorites-empty"><i class="fa-regular fa-heart" aria-hidden="true"></i><strong>No favorites yet</strong><span>Save a treat you love and it will appear here.</span></div>';
-        if (favoritesBadge) favoritesBadge.textContent = "0";
+        if (favoritesBadge) {
+          favoritesBadge.textContent = "0";
+          favoritesBadge.hidden = true;
+        }
       }
       favoritesOverlay.classList.add("is-open");
       favoritesOverlay.setAttribute("aria-hidden", "false");
@@ -329,8 +332,10 @@
       }));
     });
 
-    // Customer first name under Profile icon + Profile update counter badge
+    // Profile initial (replaces icon when logged in) + Profile update counter badge
     const firstNameEl = document.getElementById("profileFirstName");
+    const profileUserIconEl = document.getElementById("profileUserIcon");
+    const profileInitialEl = document.getElementById("profileInitial");
     const updateBadgeEl = document.getElementById("profileUpdateBadge");
     const SEEN_UPDATES_KEY = "angeliz_seen_order_updates_v1";
 
@@ -372,13 +377,28 @@
       const user = await fetchCustomerSession();
       window.angelizAuthenticatedCustomer = user;
       if (firstNameEl) {
-        const fname = user?.name ? String(user.name).trim().split(/\s+/)[0] : "";
-        firstNameEl.textContent = fname;
-        firstNameEl.hidden = !fname;
+        firstNameEl.textContent = "";
+        firstNameEl.hidden = true;
+      }
+      const rawName = String(user?.name || user?.email || "").trim();
+      const initial = user && rawName ? rawName.charAt(0).toUpperCase() : "";
+      if (profileInitialEl && profileUserIconEl) {
+        profileInitialEl.textContent = initial;
+        profileInitialEl.hidden = !initial;
+        profileUserIconEl.hidden = Boolean(initial);
+      }
+      if (typeof window.__angelizSyncFavBadge === "function") {
+        window.__angelizSyncFavBadge();
+      } else if (favoritesBadge && !user) {
+        favoritesBadge.textContent = "0";
+        favoritesBadge.hidden = true;
       }
       if (!user) {
         window.__angelizPendingOrderUpdateKey = "";
-        if (updateBadgeEl) updateBadgeEl.hidden = true;
+        if (updateBadgeEl) {
+          updateBadgeEl.textContent = "0";
+          updateBadgeEl.hidden = true;
+        }
         return;
       }
       try {

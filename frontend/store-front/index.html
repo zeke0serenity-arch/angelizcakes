@@ -57,14 +57,15 @@
       </div>
       <button class="nav-icon-btn" id="navFavIcon" type="button" aria-label="Open Favorites" aria-controls="favOverlay" aria-expanded="false">
         <i class="fa-regular fa-heart" aria-hidden="true"></i>
-        <span class="badge" id="favCount">0</span>
+        <span class="badge" id="favCount" hidden>0</span>
       </button>
       <button class="nav-icon-btn" id="navMsgIcon" type="button" aria-label="Message Owner or Branch" aria-controls="msgOverlay" aria-expanded="false" title="Messages">
         <i class="fa-regular fa-comments" aria-hidden="true"></i>
       </button>
       <div class="profile-nav-wrap">
         <button class="nav-icon-btn profile-nav-btn" id="profileIcon" type="button" aria-label="Open customer profile" aria-controls="storefrontBodyMount" aria-expanded="false">
-          <i class="fa-regular fa-user" aria-hidden="true"></i>
+          <i class="fa-regular fa-user" id="profileUserIcon" aria-hidden="true"></i>
+          <span class="profile-nav-initial" id="profileInitial" hidden></span>
           <span class="badge profile-update-badge" id="profileUpdateBadge" hidden>0</span>
         </button>
         <span class="profile-nav-firstname" id="profileFirstName" hidden></span>

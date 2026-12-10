@@ -793,8 +793,16 @@ async function saveFavorites(previousFavorites) {
   return favoritesSaveChain;
 }
 
+function syncFavoritesBadge() {
+  const isLoggedIn = Boolean(window.angelizAuthenticatedCustomer);
+  const count = isLoggedIn ? favorites.length : 0;
+  favoritesBadge.textContent = String(count);
+  favoritesBadge.hidden = !isLoggedIn || count === 0;
+}
+window.__angelizSyncFavBadge = syncFavoritesBadge;
+
 function renderFavorites() {
-  favoritesBadge.textContent = String(favorites.length);
+  syncFavoritesBadge();
   const storageNotice = favoritesStorageError
     ? `<p class="favorites-storage-message" role="status">${escapeHTML(favoritesStorageError)}</p>`
     : "";
