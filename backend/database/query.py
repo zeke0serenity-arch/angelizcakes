@@ -699,7 +699,7 @@ def _bounded_database_url() -> str | None:
     if not os.environ.get("VERCEL"):
         return None
     sep = "&" if "?" in raw else "?"
-    return f"{raw}{sep}connection_limit=2&pool_timeout=15"
+    return f"{raw}{sep}connection_limit=1&pool_timeout=20"
 
 
 async def _get_shared_client() -> Prisma:

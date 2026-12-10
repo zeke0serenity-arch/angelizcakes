@@ -465,10 +465,12 @@ galleryDialogSave.addEventListener('click', async () => {
 async function loadDashboardFromDb() {
   if (!window.ownerAdminApi) return;
   try {
-    const [ordersRes, customersRes, promosRes, feedbackRes, lotsRes, galleryRes, branchesRes] = await Promise.all([
+    const [ordersRes, customersRes, promosRes] = await Promise.all([
       window.ownerAdminApi.getOrdersAndBookings(),
       window.ownerAdminApi.getCustomers(),
       window.ownerAdminApi.getPromotions(),
+    ]);
+    const [feedbackRes, lotsRes, galleryRes, branchesRes] = await Promise.all([
       window.ownerAdminApi.getFeedback(),
       window.ownerAdminApi.getInventoryLots(),
       galleryLoadedInitial
