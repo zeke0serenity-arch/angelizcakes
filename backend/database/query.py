@@ -5191,6 +5191,25 @@ def collection(resource_name: str):
                     "messages": {"order_by": {"createdAt": "asc"}},
                 }
             model = getattr(client, resource["model"])
+            if resource["model"] == "portfolioimage":
+                where_sql = ""
+                params: list[Any] = []
+                if "isActive" in where:
+                    where_sql = 'WHERE "isActive" = $1'
+                    params.append(bool(where["isActive"]))
+                lim_idx = len(params) + 1
+                off_idx = len(params) + 2
+                rows = await client.query_raw(
+                    f'SELECT "id", "title", "altText", "imageUrl", "sortOrder", "isActive", '
+                    f'"createdAt", "updatedAt", ("imageData" IS NOT NULL) AS "hasImageData" '
+                    f'FROM "PortfolioImage" {where_sql} '
+                    f'ORDER BY "createdAt" DESC, "id" DESC LIMIT ${lim_idx} OFFSET ${off_idx}',
+                    *params,
+                    int(limit),
+                    int(offset),
+                )
+                total = await model.count(where=where or None)
+                return rows, total, []
             items = await model.find_many(
                 where=where or None,
                 take=limit,
@@ -5244,9 +5263,10 @@ def collection(resource_name: str):
                         item["isRead"] = bool(owner_r if caller_role == "super_admin" else branch_r)
             if resource["model"] == "portfolioimage":
                 for item in serialized_items:
+                    has_img = bool(item.pop("hasImageData", False) or item.get("imageData"))
                     item["imageUrl"] = (
                         f"/portfolio-images/{item['id']}/image"
-                        if item.get("imageData")
+                        if has_img
                         else item.get("imageUrl")
                     )
                     item.pop("imageData", None)
