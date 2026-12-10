@@ -247,20 +247,34 @@ function renderHomepage() {
   if (!storefront.gallery.length) {
     gallery.innerHTML = '<p class="catalog-status" role="status">No portfolio images have been added yet.</p>';
   } else {
-    const galleryPage = `
-      <div class="gallery-page">
-        ${storefront.gallery.map((item, index) => `
-          <div class="gallery-slot interactive-card slot-size-${index + 1}">
-            <img src="${escapeHTML(imageAsset(item.image))}" alt="${escapeHTML(item.name)}" class="gallery-slot-img" loading="lazy">
-            <div class="gallery-overlay">
-              <span class="gallery-cat-label">${escapeHTML(item.name)}</span>
-              <small>${escapeHTML(item.category)}</small>
-            </div>
-          </div>
-        `).join("")}
+    const topItems = [];
+    const bottomItems = [];
+    storefront.gallery.forEach((item, index) => {
+      if (index % 2 === 0) topItems.push(item);
+      else bottomItems.push(item);
+    });
+    const renderRow = (items, rowOffset) => items.map((item, idx) => `
+      <div class="gallery-slot interactive-card slot-size-${((idx + rowOffset) % 6) + 1}">
+        <img src="${escapeHTML(imageAsset(item.image))}" alt="${escapeHTML(item.name)}" class="gallery-slot-img" loading="lazy" decoding="async">
+        <div class="gallery-overlay">
+          <span class="gallery-cat-label">${escapeHTML(item.name)}</span>
+          <small>${escapeHTML(item.category)}</small>
+        </div>
       </div>
-    `;
-    gallery.innerHTML = `<div class="gallery-track">${galleryPage}${galleryPage}</div>`;
+    `).join("");
+
+    const topDuration = Math.max(28, Math.round(topItems.length * 6));
+    const bottomDuration = Math.max(32, Math.round((bottomItems.length || topItems.length) * 6.5));
+    const topRowHtml = `<div class="gallery-page">${renderRow(topItems, 0)}</div>`;
+    const bottomRowHtml = bottomItems.length
+      ? `<div class="gallery-page">${renderRow(bottomItems, 3)}</div>`
+      : "";
+
+    gallery.innerHTML =
+      `<div class="gallery-row-wrap"><div class="gallery-track gallery-track-left" style="--gallery-duration:${topDuration}s;">${topRowHtml}${topRowHtml}</div></div>` +
+      (bottomRowHtml
+        ? `<div class="gallery-row-wrap"><div class="gallery-track gallery-track-right" style="--gallery-duration:${bottomDuration}s;">${bottomRowHtml}${bottomRowHtml}</div></div>`
+        : "");
   }
 
   const branchCards = Array.isArray(storefront.locations) && storefront.locations.length
@@ -925,8 +939,9 @@ headerSearch.addEventListener("input", renderSearchResults);
 });
 if (!window.__storefrontCoreHeaderBound) {
   navSearchBox.addEventListener("focusout", event => {
-    if (event.relatedTarget && navSearchBox.contains(event.relatedTarget)) return;
-    closeHeaderSearch();
+    if (event.relatedTarget instanceof Node && !navSearchBox.contains(event.relatedTarget)) {
+      closeHeaderSearch();
+    }
   });
   headerSearch.addEventListener("keydown", event => {
     if (event.key !== "Escape") return;
@@ -943,19 +958,24 @@ if (!window.__storefrontCoreHeaderBound) {
 
 let lastPanelTrigger = null;
 function openPanel(panel, trigger) {
+  window.__angelizCloseHeaderPanels?.(panel);
   lastPanelTrigger = trigger;
   panel.classList.add("is-open");
   panel.setAttribute("aria-hidden", "false");
   trigger.setAttribute("aria-expanded", "true");
   document.body.classList.add("panel-open");
-  panel.querySelector("[data-close-panel]").focus();
+  panel.querySelector("[data-close-panel], [data-close-msg-panel]")?.focus();
 }
 
 function closePanel(panel) {
   if (!panel || !panel.classList.contains("is-open")) return;
   panel.classList.remove("is-open");
   panel.setAttribute("aria-hidden", "true");
-  favoritesTrigger.setAttribute("aria-expanded", "false");
+  if (panel === favoritesOverlay) {
+    favoritesTrigger.setAttribute("aria-expanded", "false");
+  } else if (panel.id === "msgOverlay") {
+    document.getElementById("navMsgIcon")?.setAttribute("aria-expanded", "false");
+  }
   if (!document.querySelector(".panel-overlay.is-open")) {
     document.body.classList.remove("panel-open");
   }
@@ -965,6 +985,10 @@ function closePanel(panel) {
 }
 
 favoritesTrigger.addEventListener("click", () => {
+  if (favoritesOverlay.classList.contains("is-open")) {
+    closePanel(favoritesOverlay);
+    return;
+  }
   renderFavorites();
   openPanel(favoritesOverlay, favoritesTrigger);
 });
@@ -973,7 +997,7 @@ if (!window.__storefrontCoreHeaderBound) {
     document.dispatchEvent(new CustomEvent("storefront:show-profile"));
   });
 }
-[searchOverlay, favoritesOverlay].filter(Boolean).forEach(panel => {
+[favoritesOverlay].filter(Boolean).forEach(panel => {
   panel.addEventListener("click", event => {
     if (
       event.target === panel
