@@ -291,33 +291,56 @@
     }
   }
 
-  function createBranchSkeleton() {
+  function createBranchSkeleton(viewName) {
     const wrap = document.createElement("div");
     wrap.className = "ba-skeleton-page";
     wrap.setAttribute("aria-hidden", "true");
-    const rows = Array.from({ length: 4 }, () =>
+    const makeRows = (count, cols) => Array.from({ length: count }, () =>
       '<div class="ba-skeleton-row">' +
-        '<div class="ba-skel" style="width:15%;height:14px;"></div>' +
-        '<div class="ba-skel" style="width:26%;height:14px;"></div>' +
-        '<div class="ba-skel" style="width:20%;height:14px;"></div>' +
-        '<div class="ba-skel" style="width:15%;height:14px;"></div>' +
-        '<div class="ba-skel" style="width:12%;height:22px;border-radius:999px;"></div>' +
+        cols.map(c => `<div class="ba-skel" style="width:${c.w};height:${c.h || '14px'};${c.r ? `border-radius:${c.r};` : ''}"></div>`).join("") +
       '</div>'
     ).join("");
-    wrap.innerHTML =
-      '<div class="ba-skeleton-head">' +
-        '<div class="ba-skel" style="width:230px;height:28px;"></div>' +
-        '<div class="ba-skel" style="width:320px;max-width:85%;height:14px;"></div>' +
-      '</div>' +
-      '<div class="ba-skeleton-kpis">' +
-        '<div class="ba-skeleton-card"><div class="ba-skel" style="width:45%;height:12px;"></div><div class="ba-skel" style="width:56%;height:28px;"></div><div class="ba-skel" style="width:52%;height:12px;"></div></div>' +
-        '<div class="ba-skeleton-card"><div class="ba-skel" style="width:48%;height:12px;"></div><div class="ba-skel" style="width:52%;height:28px;"></div><div class="ba-skel" style="width:48%;height:12px;"></div></div>' +
-        '<div class="ba-skeleton-card"><div class="ba-skel" style="width:42%;height:12px;"></div><div class="ba-skel" style="width:58%;height:28px;"></div><div class="ba-skel" style="width:46%;height:12px;"></div></div>' +
-      '</div>' +
-      '<div class="ba-skeleton-card">' +
-        '<div class="ba-skel" style="width:180px;height:18px;margin-bottom:8px;"></div>' +
-        rows +
-      '</div>';
+    const makeKpis = count => '<div class="ba-skeleton-kpis" style="grid-template-columns:repeat(' + count + ',minmax(0,1fr));">' +
+      Array.from({ length: count }, () =>
+        '<div class="ba-skeleton-card"><div class="ba-skel" style="width:45%;height:12px;"></div><div class="ba-skel" style="width:58%;height:28px;"></div><div class="ba-skel" style="width:52%;height:12px;"></div></div>'
+      ).join("") + '</div>';
+    const head = '<div class="ba-skeleton-head"><div class="ba-skel" style="width:240px;height:28px;"></div><div class="ba-skel" style="width:340px;max-width:85%;height:14px;"></div></div>';
+
+    if (viewName === "pos-terminal") {
+      const cards = Array.from({ length: 6 }, () =>
+        '<div class="ba-skeleton-card"><div class="ba-skel" style="width:100%;height:110px;border-radius:10px;"></div><div class="ba-skel" style="width:72%;height:14px;"></div><div class="ba-skel" style="width:42%;height:16px;"></div></div>'
+      ).join("");
+      wrap.innerHTML = head +
+        '<div style="display:grid;grid-template-columns:minmax(0,1.8fr) minmax(260px,1fr);gap:18px;">' +
+          '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px;">' + cards + '</div>' +
+          '<div class="ba-skeleton-card"><div class="ba-skel" style="width:55%;height:18px;"></div>' + makeRows(3, [{ w: "58%" }, { w: "20%" }, { w: "18%" }]) + '<div class="ba-skel" style="width:100%;height:40px;border-radius:10px;margin-top:8px;"></div></div>' +
+        '</div>';
+      return wrap;
+    }
+    if (viewName === "daily-branch-report") {
+      wrap.innerHTML = head +
+        '<div class="ba-skeleton-card"><div class="ba-skel" style="width:200px;height:18px;"></div>' + makeRows(3, [{ w: "42%" }, { w: "28%" }, { w: "24%" }]) + '</div>' +
+        '<div class="ba-skeleton-card"><div class="ba-skel" style="width:220px;height:18px;"></div>' + makeRows(2, [{ w: "48%" }, { w: "46%" }]) + '</div>';
+      return wrap;
+    }
+    if (viewName === "dashboard") {
+      wrap.innerHTML = head + makeKpis(4) +
+        '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;">' +
+          '<div class="ba-skeleton-card"><div class="ba-skel" style="width:180px;height:18px;"></div>' + makeRows(4, [{ w: "34%" }, { w: "42%" }, { w: "18%", h: "20px", r: "999px" }]) + '</div>' +
+          '<div class="ba-skeleton-card"><div class="ba-skel" style="width:160px;height:18px;"></div>' + makeRows(4, [{ w: "54%" }, { w: "22%" }, { w: "18%", h: "20px", r: "999px" }]) + '</div>' +
+        '</div>';
+      return wrap;
+    }
+    const colMap = {
+      "order-management": [{ w: "12%" }, { w: "22%" }, { w: "18%" }, { w: "16%" }, { w: "14%" }, { w: "12%", h: "22px", r: "999px" }],
+      "branch-inventory": [{ w: "26%" }, { w: "16%" }, { w: "12%" }, { w: "18%" }, { w: "14%", h: "22px", r: "999px" }, { w: "10%", h: "24px", r: "8px" }],
+      "customer-records": [{ w: "24%" }, { w: "26%" }, { w: "18%" }, { w: "12%" }, { w: "16%" }],
+      "sales-financial-reports": [{ w: "28%" }, { w: "20%" }, { w: "16%" }, { w: "18%" }, { w: "14%" }],
+      "staff-shift-management": [{ w: "22%" }, { w: "18%" }, { w: "20%" }, { w: "18%" }, { w: "14%", h: "22px", r: "999px" }],
+    };
+    const cols = colMap[viewName] || [{ w: "15%" }, { w: "26%" }, { w: "20%" }, { w: "15%" }, { w: "12%", h: "22px", r: "999px" }];
+    wrap.innerHTML = head + makeKpis(3) +
+      '<div class="ba-skeleton-card"><div class="ba-skel" style="width:190px;height:18px;margin-bottom:8px;"></div>' + makeRows(5, cols) + '</div>';
     return wrap;
   }
 
@@ -342,9 +365,14 @@
     setStatus("");
 
     try {
+      const hasGetData = Boolean(view.onShow);
       let cachedView = cachedViews.get(viewName);
+      let skeletonEl = null;
       if (!cachedView) {
-        viewMount.replaceChildren(createBranchSkeleton());
+        if (hasGetData) {
+          skeletonEl = createBranchSkeleton(viewName);
+          viewMount.replaceChildren(skeletonEl);
+        }
         cachedView = {
           root: await loadViewFragment(viewName, view),
           functions: new Map(),
@@ -360,15 +388,32 @@
         activeStylesheet = null;
         activeStylesheetPath = "";
       }
-      viewMount.replaceChildren(cachedView.root);
       const wasAlreadyLoaded = cachedView.scriptLoaded;
+      if (skeletonEl) {
+        cachedView.root.hidden = true;
+        viewMount.append(cachedView.root);
+      } else {
+        viewMount.replaceChildren(cachedView.root);
+      }
       if (view.script && !cachedView.scriptLoaded) {
         cachedView.functions = await loadScript(view.script);
         cachedView.scriptLoaded = true;
       }
       restoreViewFunctions(cachedView.functions);
-      if (wasAlreadyLoaded && view.onShow && typeof window[view.onShow] === "function") {
-        window[view.onShow]();
+      if (view.onShow && typeof window[view.onShow] === "function") {
+        if (wasAlreadyLoaded) {
+          await Promise.resolve(window[view.onShow]()).catch(() => {});
+        } else if (skeletonEl) {
+          // Wait briefly for the script's initial GET load to complete before swapping out skeleton
+          await Promise.race([
+            Promise.resolve(window[view.onShow]()).catch(() => {}),
+            new Promise(r => setTimeout(r, 4000))
+          ]);
+        }
+      }
+      if (skeletonEl) {
+        cachedView.root.hidden = false;
+        skeletonEl.remove();
       }
       viewMount.dataset.activeView = viewName;
       setActiveNavigation(viewName);
@@ -995,12 +1040,40 @@
 
   const initialView = window.location.hash.slice(1) || "dashboard";
   let badgePollTimer = null;
+  let livePollInFlight = false;
+  const AUTO_REFRESH_SKIP_VIEWS = new Set(["pos-terminal", "daily-branch-report", "support-center"]);
+
+  function isSafeForLiveRefresh() {
+    if (document.hidden || viewMount.getAttribute("aria-busy") === "true") return false;
+    if (document.querySelector(".modal-overlay.show, .modal.open, dialog[open], #modalBackdrop.show, #genericModal.show")) return false;
+    const activeEl = document.activeElement;
+    if (activeEl && activeEl.matches && activeEl.matches("input, textarea, select, [contenteditable='true']")) return false;
+    return true;
+  }
+
   const bootPortal = () => {
     refreshHeaderBadges();
     if (!badgePollTimer) {
-      badgePollTimer = window.setInterval(() => {
-        if (!document.hidden) refreshHeaderBadges();
-      }, 45000);
+      badgePollTimer = window.setInterval(async () => {
+        if (document.hidden || livePollInFlight) return;
+        livePollInFlight = true;
+        try {
+          await Promise.resolve(refreshHeaderBadges()).catch(() => {});
+          const activeName = viewMount.dataset.activeView;
+          const activeViewCfg = activeName ? views[activeName] : null;
+          if (
+            activeViewCfg &&
+            activeViewCfg.onShow &&
+            !AUTO_REFRESH_SKIP_VIEWS.has(activeName) &&
+            isSafeForLiveRefresh() &&
+            typeof window[activeViewCfg.onShow] === "function"
+          ) {
+            await Promise.resolve(window[activeViewCfg.onShow]()).catch(() => {});
+          }
+        } finally {
+          livePollInFlight = false;
+        }
+      }, 2000);
     }
     navigateToView(views[initialView] ? initialView : "dashboard");
   };

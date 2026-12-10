@@ -94,10 +94,26 @@
   });
 
   const inFlightGetRequests = new Map();
+  const getResponseCache = new Map();
+
+  function getCacheTtlForUrl(url) {
+    const u = String(url || "");
+    if (u.includes("/auth/")) return 0;
+    if (u.includes("/catalog") || u.includes("/system-settings") || u.includes("/public/feedback")) return 15000;
+    return 1800;
+  }
 
   async function requestJson(url, options = {}) {
     const method = String(options.method || "GET").toUpperCase();
+    const ttl = getCacheTtlForUrl(url);
     const canCoalesce = method === "GET" && !options.body;
+    const canCache = canCoalesce && ttl > 0 && !options.noCache;
+    if (canCache) {
+      const cached = getResponseCache.get(url);
+      if (cached && (Date.now() - cached.ts) < ttl) {
+        return cached.data;
+      }
+    }
     if (canCoalesce && inFlightGetRequests.has(url)) {
       return inFlightGetRequests.get(url);
     }
@@ -113,11 +129,16 @@
           authUserCache = null;
           window.angelizAuthenticatedCustomer = null;
           csrfTokenCache = "";
+          getResponseCache.clear();
         }
         const err = new Error(msg);
         err.status = res.status;
         err.payload = data;
         throw err;
+      }
+      if (canCache) {
+        if (getResponseCache.size > 100) getResponseCache.clear();
+        getResponseCache.set(url, { ts: Date.now(), data });
       }
       return data;
     })();
@@ -140,6 +161,7 @@
   }
 
   async function mutateJson(method, url, body) {
+    getResponseCache.clear();
     const token = await getCsrfToken();
     try {
       return await requestJson(url, {

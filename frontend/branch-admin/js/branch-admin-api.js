@@ -15,27 +15,62 @@
     branchName: ""
   };
 
+  const getResponseCache = new Map();
+  const inFlightGetRequests = new Map();
+  const GET_CACHE_TTL_MS = 1800;
+
+  function invalidateGetCache() {
+    getResponseCache.clear();
+  }
+
   async function requestJson(url, options = {}) {
-    const res = await fetch(url, {
-      credentials: "include",
-      ...options
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      if (res.status === 401 && String(url || "").includes("/api/v1/admin/")) {
-        authState.authenticated = false;
-        authState.user = null;
-        csrfTokenCache = "";
-        if (typeof redirectToHomepage === "function") {
-          redirectToHomepage();
-        }
+    const method = String(options.method || "GET").toUpperCase();
+    const isCacheableGet = method === "GET" && !options.body && !options.noCache && !String(url).includes("/auth/");
+    if (isCacheableGet) {
+      const cached = getResponseCache.get(url);
+      if (cached && (Date.now() - cached.ts) < GET_CACHE_TTL_MS) {
+        return cached.data;
       }
-      const err = new Error(data.error || data.message || `Request failed (${res.status})`);
-      err.status = res.status;
-      err.payload = data;
-      throw err;
+      if (inFlightGetRequests.has(url)) {
+        return inFlightGetRequests.get(url);
+      }
     }
-    return data;
+    const run = (async () => {
+      const res = await fetch(url, {
+        credentials: "include",
+        ...options
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (res.status === 401 && String(url || "").includes("/api/v1/admin/")) {
+          authState.authenticated = false;
+          authState.user = null;
+          csrfTokenCache = "";
+          invalidateGetCache();
+          if (typeof redirectToHomepage === "function") {
+            redirectToHomepage();
+          }
+        }
+        const err = new Error(data.error || data.message || `Request failed (${res.status})`);
+        err.status = res.status;
+        err.payload = data;
+        throw err;
+      }
+      if (isCacheableGet) {
+        if (getResponseCache.size > 120) getResponseCache.clear();
+        getResponseCache.set(url, { ts: Date.now(), data });
+      }
+      return data;
+    })();
+    if (!isCacheableGet) return run;
+    inFlightGetRequests.set(url, run);
+    try {
+      return await run;
+    } finally {
+      if (inFlightGetRequests.get(url) === run) {
+        inFlightGetRequests.delete(url);
+      }
+    }
   }
 
   async function getCsrfToken(force = false) {
@@ -46,6 +81,7 @@
   }
 
   async function mutateJson(method, url, body, extraHeaders = {}) {
+    invalidateGetCache();
     const token = await getCsrfToken();
     try {
       return await requestJson(url, {

@@ -1021,6 +1021,12 @@ def _compute_best_promo_discount(
 
 @api.get("/public/feedback")
 def public_feedback():
+    try:
+        limit = min(200, max(1, int(request.args.get("limit", "60"))))
+        offset = max(0, int(request.args.get("offset", "0")))
+    except ValueError:
+        return _json_error("limit and offset must be integers", 400)
+
     async def load_feedback(client: Prisma):
         return await client.customerfeedback.find_many(
             where={
@@ -1029,11 +1035,19 @@ def public_feedback():
             },
             include={"order": {"include": {"items": {"include": {"product": True}}}}},
             order=[{"rating": "desc"}, {"submittedAt": "desc"}],
+            take=limit,
+            skip=offset,
         )
 
     try:
         reviews = _db(load_feedback)
-        return jsonify({"reviews": _serialize(_public_review_data(reviews))})
+        resp = jsonify({
+            "reviews": _serialize(_public_review_data(reviews)),
+            "limit": limit,
+            "offset": offset,
+        })
+        resp.headers["Cache-Control"] = "public, max-age=30, stale-while-revalidate=60"
+        return resp
     except Exception:
         logger.exception("Could not load customer reviews")
         return _json_error("Could not load customer reviews", 500)
@@ -8397,6 +8411,7 @@ def bulk_replace_customization_options():
     except Exception:
         logger.exception("Could not bulk-update customization options")
         return _json_error("Could not save customization options; check for duplicate values", 400)
+    _CATALOG_CACHE.clear()
     return jsonify({"items": _serialize(created_items)}), 200
 
 

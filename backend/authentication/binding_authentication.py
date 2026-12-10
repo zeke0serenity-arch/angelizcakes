@@ -281,7 +281,10 @@ def serve_owner_admin_assets(path):
 
 @app.route('/shared/<path:path>')
 def serve_shared_assets(path):
-    return _serve_frontend_dir('shared', path)
+    response = _serve_frontend_dir('shared', path)
+    if path.endswith(('.js', '.css')):
+        response.headers.setdefault('Cache-Control', 'public, max-age=300')
+    return response
 
 
 @app.route('/assets/<path:path>')

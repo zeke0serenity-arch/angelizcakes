@@ -1202,6 +1202,23 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
         `;
         preBox.append(head);
 
+        const livePriceBar = document.createElement("div");
+        livePriceBar.className = "customization-wizard-live-price";
+        livePriceBar.setAttribute("aria-live", "polite");
+        livePriceBar.style.cssText = "margin:8px 0 12px;font-size:0.9rem;font-weight:700;color:#9a4560;";
+        const updateTierLivePrice = () => {
+          const p = computePricing();
+          if (p.basePrice > 0) {
+            livePriceBar.textContent = p.promo && p.discountAmount > 0
+              ? `Estimated Base Price: ${formatMoney(p.basePrice)} (−${formatMoney(p.discountAmount)} promo → ${formatMoney(Math.max(0, p.basePrice - p.discountAmount))})`
+              : `Estimated Base Price: ${formatMoney(p.basePrice)}`;
+          } else {
+            livePriceBar.textContent = "Select a size for each tier to see the estimated base price.";
+          }
+        };
+        updateTierLivePrice();
+        preBox.append(livePriceBar);
+
         if (!predefined.length) {
           const empty = document.createElement("p");
           empty.className = "customization-wizard-empty";
@@ -1231,6 +1248,7 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
                   state.predefinedTiers.splice(idx, 1);
                   syncPerTierArrays();
                   drawPredefinedTiers();
+                  updateTierLivePrice();
                   setStepError("");
                 });
                 cardHead.append(rmBtn);
@@ -1257,6 +1275,7 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
                 state.predefinedTiers[idx] = match ? { label: match.label, price: match.price } : null;
                 state.sizeMode = "predefined";
                 syncPerTierArrays();
+                updateTierLivePrice();
                 setStepError("");
               });
               field.append(sel);
@@ -1280,6 +1299,7 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
             state.sizeMode = "predefined";
             syncPerTierArrays();
             drawPredefinedTiers();
+            updateTierLivePrice();
             setStepError("");
           });
           preBox.append(addTierBtn);
@@ -1292,6 +1312,18 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
         preLabel.style.marginTop = "12px";
         preLabel.textContent = `Predefined ${state.shape} ${state.structure} Sizes`;
         panel.append(preLabel);
+
+        const layerPriceBar = document.createElement("div");
+        layerPriceBar.className = "customization-wizard-live-price";
+        layerPriceBar.setAttribute("aria-live", "polite");
+        layerPriceBar.style.cssText = "margin:6px 0 10px;font-size:0.9rem;font-weight:700;color:#9a4560;";
+        const lp = computePricing();
+        if (lp.basePrice > 0) {
+          layerPriceBar.textContent = lp.promo && lp.discountAmount > 0
+            ? `Estimated Base Price: ${formatMoney(lp.basePrice)} (−${formatMoney(lp.discountAmount)} promo → ${formatMoney(Math.max(0, lp.basePrice - lp.discountAmount))})`
+            : `Estimated Base Price: ${formatMoney(lp.basePrice)}`;
+        }
+        if (layerPriceBar.textContent) panel.append(layerPriceBar);
 
         const grid = document.createElement("div");
         grid.className = "customization-wizard-options";
@@ -2081,7 +2113,7 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
           <div><dt>Customer</dt><dd>${esc(d.customerName)} · ${esc(d.customerEmail)} · ${esc(d.contactNumber)}</dd></div>
           <div><dt>Schedule</dt><dd>${esc(d.dateNeeded)} at ${esc(d.timeNeeded)} (${d.fulfillment === "pickup" ? "Branch Pickup" : "Delivery"})</dd></div>
           ${d.fulfillment === "delivery" ? `<div><dt>Delivery Address</dt><dd>${esc(d.deliveryAddress)}</dd></div>` : ""}
-          <div><dt>Base Price &amp; Delivery Fee</dt><dd>Base Price: <strong>${esc(basePriceDisplay)}</strong>${pricing.promo && pricing.discountAmount > 0 ? `<br>Promotion (${esc(pricing.promo.name || pricing.promo.label || "Discount")}): <strong>−${esc(formatCurrency(pricing.discountAmount))}</strong>` : ""}<br>Shipping / Delivery Fee: <strong>${esc(shippingDisplay)}</strong>${!pricing.customPriced && pricing.total > 0 ? `<br>Estimated Total: <strong>${esc(formatCurrency(pricing.total))}</strong>` : ""}</dd></div>
+          <div><dt>Base Price &amp; Delivery Fee</dt><dd>Base Price: <strong>${esc(basePriceDisplay)}</strong>${pricing.promo && pricing.discountAmount > 0 ? `<br>Promotion (${esc(pricing.promo.name || pricing.promo.label || "Discount")}): <strong>−${esc(formatMoney(pricing.discountAmount))}</strong>` : ""}<br>Shipping / Delivery Fee: <strong>${esc(shippingDisplay)}</strong>${!pricing.customPriced && pricing.total > 0 ? `<br>Estimated Total: <strong>${esc(formatMoney(pricing.total))}</strong>` : ""}</dd></div>
           ${d.isForSomeoneElse ? `<div><dt>Recipient</dt><dd>${esc([d.recipientName, d.recipientContact, d.recipientAddress].filter(Boolean).join(" · "))}</dd></div>` : ""}
           ${d.notes ? `<div><dt>Baker Notes</dt><dd>${esc(d.notes)}</dd></div>` : ""}
         </dl>

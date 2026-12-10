@@ -688,11 +688,19 @@
     });
   }
 
+  function enhanceLazyImage(img) {
+    if (!img || img.tagName !== "IMG") return;
+    if (img.dataset.eager === "true" || img.classList.contains("brand-logo-img") || img.closest(".hero-slide, .hero")) return;
+    if (!img.getAttribute("loading")) img.setAttribute("loading", "lazy");
+    if (!img.getAttribute("decoding")) img.setAttribute("decoding", "async");
+  }
+
   function scanTree(root) {
     ensureStyles();
     if (!root || !root.querySelectorAll) return;
     root.querySelectorAll('input[type="password"]').forEach(enhancePasswordInput);
     root.querySelectorAll('input[autocomplete="one-time-code"]').forEach(enhanceOtpInput);
+    root.querySelectorAll('img').forEach(enhanceLazyImage);
   }
 
   const start = () => {
@@ -703,6 +711,7 @@
           if (node.nodeType === 1) {
             if (node.matches?.('input[type="password"]')) enhancePasswordInput(node);
             if (node.matches?.('input[autocomplete="one-time-code"]')) enhanceOtpInput(node);
+            if (node.matches?.('img')) enhanceLazyImage(node);
             scanTree(node);
           }
         });

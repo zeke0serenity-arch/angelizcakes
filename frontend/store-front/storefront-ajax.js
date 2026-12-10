@@ -359,6 +359,7 @@
       } catch (_e) {}
     }
 
+    window.angelizCheckOrderUpdates = syncHeaderCustomerState;
     syncHeaderCustomerState();
     document.addEventListener("storefront:auth-changed", syncHeaderCustomerState);
     document.addEventListener("customer:session-changed", syncHeaderCustomerState);
@@ -408,9 +409,11 @@
       msgThreadList.scrollTop = msgThreadList.scrollHeight;
     }
 
-    async function loadDirectMessages() {
+    async function loadDirectMessages(silent = false) {
       if (!msgThreadList) return;
-      msgThreadList.innerHTML = '<p style="font-size:0.86rem;color:#6b5058;">Loading messages…</p>';
+      if (!silent) {
+        msgThreadList.innerHTML = '<div class="sf-skeleton-card" aria-hidden="true" style="gap:8px;padding:12px;"><div class="sf-skel sf-skel-line" style="width:62%;height:14px;"></div><div class="sf-skel sf-skel-line" style="width:48%;height:14px;align-self:flex-end;"></div><div class="sf-skel sf-skel-line" style="width:70%;height:14px;"></div></div>';
+      }
       try {
         const res = await fetch("/api/v1/customer/messages", { credentials: "include" });
         if (!res.ok) throw new Error("Could not load messages.");
@@ -497,7 +500,8 @@
         if (submitBtn) submitBtn.disabled = false;
       }
     });
-  })();
+      window.angelizRefreshCustomerMessages = () => loadDirectMessages(true);
+    })();
 
   const fragmentViews = {
     profile: {
@@ -1105,4 +1109,25 @@
   } else {
     loadHomepage(navToken, window.location.hash || "");
   }
+
+  // Silent 2-second AJAX update loop for live customer messages & order notifications (paused when tab hidden)
+  let storefrontPollInFlight = false;
+  window.setInterval(async () => {
+    if (document.hidden || storefrontPollInFlight) return;
+    if (!window.angelizAuthenticatedCustomer) return;
+    const activeEl = document.activeElement;
+    if (activeEl && activeEl.matches && activeEl.matches("input, textarea, select")) return;
+    storefrontPollInFlight = true;
+    try {
+      const msgOverlayEl = document.getElementById("msgOverlay");
+      if (msgOverlayEl && msgOverlayEl.classList.contains("is-open") && typeof window.angelizRefreshCustomerMessages === "function") {
+        await Promise.resolve(window.angelizRefreshCustomerMessages()).catch(() => {});
+      }
+      if (typeof window.angelizCheckOrderUpdates === "function") {
+        await Promise.resolve(window.angelizCheckOrderUpdates()).catch(() => {});
+      }
+    } finally {
+      storefrontPollInFlight = false;
+    }
+  }, 2000);
 })();

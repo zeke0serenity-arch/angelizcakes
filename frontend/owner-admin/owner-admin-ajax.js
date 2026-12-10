@@ -294,33 +294,42 @@
     }
   }
 
-  function createAdminSkeleton() {
+  function createAdminSkeleton(viewName) {
     const wrap = document.createElement("div");
     wrap.className = "oa-skeleton-page";
     wrap.setAttribute("aria-hidden", "true");
-    const rows = Array.from({ length: 5 }, () =>
+    const makeRows = (count, cols) => Array.from({ length: count }, () =>
       '<div class="oa-skeleton-row">' +
-        '<div class="oa-skel" style="width:14%;height:14px;"></div>' +
-        '<div class="oa-skel" style="width:26%;height:14px;"></div>' +
-        '<div class="oa-skel" style="width:20%;height:14px;"></div>' +
-        '<div class="oa-skel" style="width:15%;height:14px;"></div>' +
-        '<div class="oa-skel" style="width:12%;height:22px;border-radius:999px;"></div>' +
+        cols.map(c => `<div class="oa-skel" style="width:${c.w};height:${c.h || '14px'};${c.r ? `border-radius:${c.r};` : ''}"></div>`).join("") +
       '</div>'
     ).join("");
-    wrap.innerHTML =
-      '<div class="oa-skeleton-head">' +
-        '<div class="oa-skel" style="width:240px;height:28px;"></div>' +
-        '<div class="oa-skel" style="width:340px;max-width:85%;height:14px;"></div>' +
-      '</div>' +
-      '<div class="oa-skeleton-kpis">' +
-        '<div class="oa-skeleton-card"><div class="oa-skel" style="width:45%;height:12px;"></div><div class="oa-skel" style="width:60%;height:28px;"></div><div class="oa-skel" style="width:50%;height:12px;"></div></div>' +
-        '<div class="oa-skeleton-card"><div class="oa-skel" style="width:48%;height:12px;"></div><div class="oa-skel" style="width:55%;height:28px;"></div><div class="oa-skel" style="width:52%;height:12px;"></div></div>' +
-        '<div class="oa-skeleton-card"><div class="oa-skel" style="width:42%;height:12px;"></div><div class="oa-skel" style="width:58%;height:28px;"></div><div class="oa-skel" style="width:46%;height:12px;"></div></div>' +
-      '</div>' +
-      '<div class="oa-skeleton-card oa-skeleton-table">' +
-        '<div class="oa-skel" style="width:190px;height:18px;margin-bottom:8px;"></div>' +
-        rows +
-      '</div>';
+    const makeKpis = count => '<div class="oa-skeleton-kpis" style="grid-template-columns:repeat(' + count + ',minmax(0,1fr));">' +
+      Array.from({ length: count }, () =>
+        '<div class="oa-skeleton-card"><div class="oa-skel" style="width:45%;height:12px;"></div><div class="oa-skel" style="width:60%;height:28px;"></div><div class="oa-skel" style="width:50%;height:12px;"></div></div>'
+      ).join("") + '</div>';
+    const head = '<div class="oa-skeleton-head"><div class="oa-skel" style="width:240px;height:28px;"></div><div class="oa-skel" style="width:340px;max-width:85%;height:14px;"></div></div>';
+
+    if (viewName === "dashboard") {
+      wrap.innerHTML = head + makeKpis(4) +
+        '<div class="oa-skeleton-card"><div class="oa-skel" style="width:210px;height:18px;"></div><div class="oa-skel" style="width:100%;height:220px;border-radius:12px;"></div></div>' +
+        '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;">' +
+          '<div class="oa-skeleton-card"><div class="oa-skel" style="width:170px;height:18px;"></div>' + makeRows(4, [{ w: "42%" }, { w: "34%" }, { w: "18%", h: "20px", r: "999px" }]) + '</div>' +
+          '<div class="oa-skeleton-card"><div class="oa-skel" style="width:170px;height:18px;"></div>' + makeRows(4, [{ w: "38%" }, { w: "38%" }, { w: "18%", h: "20px", r: "999px" }]) + '</div>' +
+        '</div>';
+      return wrap;
+    }
+    const colMap = {
+      "branch-management": [{ w: "20%" }, { w: "24%" }, { w: "16%" }, { w: "16%" }, { w: "12%", h: "22px", r: "999px" }, { w: "10%", h: "24px", r: "8px" }],
+      "order-management": [{ w: "12%" }, { w: "22%" }, { w: "18%" }, { w: "16%" }, { w: "14%" }, { w: "12%", h: "22px", r: "999px" }],
+      "service-management": [{ w: "24%" }, { w: "18%" }, { w: "16%" }, { w: "16%" }, { w: "12%", h: "22px", r: "999px" }, { w: "10%", h: "24px", r: "8px" }],
+      "staff-shift-management": [{ w: "22%" }, { w: "20%" }, { w: "20%" }, { w: "16%" }, { w: "14%", h: "22px", r: "999px" }],
+      "sales-financial-reports": [{ w: "26%" }, { w: "20%" }, { w: "16%" }, { w: "16%" }, { w: "16%" }],
+      "customer-management": [{ w: "22%" }, { w: "24%" }, { w: "16%" }, { w: "14%" }, { w: "14%", h: "22px", r: "999px" }],
+      "system-management": [{ w: "24%" }, { w: "24%" }, { w: "22%" }, { w: "16%" }, { w: "12%", h: "22px", r: "999px" }],
+    };
+    const cols = colMap[viewName] || [{ w: "14%" }, { w: "26%" }, { w: "20%" }, { w: "15%" }, { w: "12%", h: "22px", r: "999px" }];
+    wrap.innerHTML = head + makeKpis(3) +
+      '<div class="oa-skeleton-card oa-skeleton-table"><div class="oa-skel" style="width:190px;height:18px;margin-bottom:8px;"></div>' + makeRows(5, cols) + '</div>';
     return wrap;
   }
 
@@ -344,9 +353,14 @@
     setStatus("");
 
     try {
+      const hasGetData = Boolean(view.onShow);
       let cachedView = cachedViews.get(viewName);
+      let skeletonEl = null;
       if (!cachedView) {
-        viewMount.replaceChildren(createAdminSkeleton());
+        if (hasGetData) {
+          skeletonEl = createAdminSkeleton(viewName);
+          viewMount.replaceChildren(skeletonEl);
+        }
         cachedView = {
           root: await loadViewFragment(viewName, view),
           functions: new Map(),
@@ -356,15 +370,31 @@
       }
 
       await loadStylesheet(view.stylesheet);
-      viewMount.replaceChildren(cachedView.root);
       const wasAlreadyLoaded = cachedView.scriptLoaded;
+      if (skeletonEl) {
+        cachedView.root.hidden = true;
+        viewMount.append(cachedView.root);
+      } else {
+        viewMount.replaceChildren(cachedView.root);
+      }
       if (view.script && !cachedView.scriptLoaded) {
         cachedView.functions = await loadScript(view.script);
         cachedView.scriptLoaded = true;
       }
       restoreViewFunctions(cachedView.functions);
-      if (wasAlreadyLoaded && view.onShow && typeof window[view.onShow] === "function") {
-        window[view.onShow]();
+      if (view.onShow && typeof window[view.onShow] === "function") {
+        if (wasAlreadyLoaded) {
+          await Promise.resolve(window[view.onShow]()).catch(() => {});
+        } else if (skeletonEl) {
+          await Promise.race([
+            Promise.resolve(window[view.onShow]()).catch(() => {}),
+            new Promise(r => setTimeout(r, 4000))
+          ]);
+        }
+      }
+      if (skeletonEl) {
+        cachedView.root.hidden = false;
+        skeletonEl.remove();
       }
       viewMount.dataset.activeView = viewName;
       setActiveNavigation(viewName);
@@ -965,12 +995,40 @@
 
   const initialView = window.location.hash.slice(1) || "dashboard";
   let badgePollTimer = null;
+  let livePollInFlight = false;
+  const AUTO_REFRESH_SKIP_VIEWS = new Set(["system-management", "support-center"]);
+
+  function isSafeForLiveRefresh() {
+    if (document.hidden || viewMount.getAttribute("aria-busy") === "true") return false;
+    if (document.querySelector(".modal-overlay.show, .modal.open, dialog[open]")) return false;
+    const activeEl = document.activeElement;
+    if (activeEl && activeEl.matches && activeEl.matches("input, textarea, select, [contenteditable='true']")) return false;
+    return true;
+  }
+
   const bootPortal = () => {
     refreshHeaderBadges();
     if (!badgePollTimer) {
-      badgePollTimer = window.setInterval(() => {
-        if (!document.hidden) refreshHeaderBadges();
-      }, 45000);
+      badgePollTimer = window.setInterval(async () => {
+        if (document.hidden || livePollInFlight) return;
+        livePollInFlight = true;
+        try {
+          await Promise.resolve(refreshHeaderBadges()).catch(() => {});
+          const activeName = viewMount.dataset.activeView;
+          const activeViewCfg = activeName ? views[activeName] : null;
+          if (
+            activeViewCfg &&
+            activeViewCfg.onShow &&
+            !AUTO_REFRESH_SKIP_VIEWS.has(activeName) &&
+            isSafeForLiveRefresh() &&
+            typeof window[activeViewCfg.onShow] === "function"
+          ) {
+            await Promise.resolve(window[activeViewCfg.onShow]()).catch(() => {});
+          }
+        } finally {
+          livePollInFlight = false;
+        }
+      }, 2000);
     }
     navigateToView(views[initialView] ? initialView : "dashboard");
   };
