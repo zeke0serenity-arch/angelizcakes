@@ -819,6 +819,7 @@ async function loadStockRequestsFromDb() {
       targetBranchName: n.targetBranchName || 'Owner / Main',
       productName: n.productName || n.title || 'Product',
       qty: Number(n.qty || 0),
+      approvedQty: n.approvedQty != null ? Number(n.approvedQty) : Number(n.qty || 0),
       neededBy: n.preferredDate || '—',
       reason: n.ownerNote ? `${n.reason || 'Restock'} (Owner: ${n.ownerNote})` : (n.reason || n.message || ''),
       status: n.status || 'Pending',
@@ -838,6 +839,20 @@ async function loadStockRequestsFromDb() {
 async function updateStockRequestStatus(reqId, nextStatus) {
   const item = dbStockRequestsCache.find(r => r.id === String(reqId));
   if (!item || !window.ownerAdminApi?.mutateJson) return;
+  let approvedQty;
+  if (nextStatus === 'Approved') {
+    const qtyInput = window.prompt(
+      `Maximum delivery quantity for ${item.sourceBranchName} (${item.productName} — requested ${item.qty} units):`,
+      String(item.qty || 1)
+    );
+    if (qtyInput === null) return;
+    const parsedQty = Number(String(qtyInput).trim());
+    if (!Number.isInteger(parsedQty) || parsedQty < 1 || parsedQty > 100000) {
+      alert('Please enter a valid whole-number maximum delivery quantity (1 to 100,000).');
+      return;
+    }
+    approvedQty = parsedQty;
+  }
   const noteInput = window.prompt(
     nextStatus === 'Approved'
       ? `Optional delivery/dispatch note for ${item.sourceBranchName}:`
@@ -846,10 +861,12 @@ async function updateStockRequestStatus(reqId, nextStatus) {
   );
   if (noteInput === null) return;
   try {
+    const payload = { status: nextStatus, ownerNote: String(noteInput || '').trim() };
+    if (approvedQty !== undefined) payload.approvedQty = approvedQty;
     await window.ownerAdminApi.mutateJson(
       'PATCH',
       `/api/v1/admin/stock-requests/${encodeURIComponent(item.id)}/decision`,
-      { status: nextStatus, ownerNote: String(noteInput || '').trim() }
+      payload
     );
     await loadStockRequestsFromDb();
   } catch (err) {
@@ -908,7 +925,11 @@ function renderStockRequests() {
       req.sourceBranchName,
       req.targetBranchName,
       req.productName,
-      req.qty ? `${req.qty} units` : '—',
+      req.qty
+        ? (req.approvedQty && req.approvedQty !== req.qty && ['approved', 'received'].includes(String(req.status || '').toLowerCase())
+            ? `${req.qty} units (Max ${req.approvedQty})`
+            : `${req.qty} units`)
+        : '—',
       req.neededBy,
       req.reason
     ].forEach(val => {

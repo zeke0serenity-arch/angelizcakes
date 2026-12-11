@@ -378,18 +378,72 @@
     )).join('');
   }
 
+  function getMaxApprovedStockForProduct(product) {
+    if (!product) return 0;
+    const approved = (branchStockRequests || []).filter(r => {
+      if (String(r.status || '').toLowerCase() !== 'approved') return false;
+      if (activeReceivingStockReqId && String(r.id) === String(activeReceivingStockReqId)) return true;
+      const pidMatch = r.productId != null && (String(r.productId) === String(product.dbId) || String(r.productId) === String(product.id));
+      const nameMatch = String(r.productName || '').trim().toLowerCase() === String(product.name || '').trim().toLowerCase();
+      return pidMatch || nameMatch;
+    });
+    if (activeReceivingStockReqId) {
+      const exact = approved.find(r => String(r.id) === String(activeReceivingStockReqId));
+      if (exact) {
+        const pidMatch = exact.productId != null && (String(exact.productId) === String(product.dbId) || String(exact.productId) === String(product.id));
+        const nameMatch = String(exact.productName || '').trim().toLowerCase() === String(product.name || '').trim().toLowerCase();
+        return (pidMatch || nameMatch) ? Math.max(0, Number(exact.approvedQty ?? exact.qty ?? 0)) : 0;
+      }
+    }
+    return approved.reduce((maxQ, r) => Math.max(maxQ, Number(r.approvedQty ?? r.qty ?? 0)), 0);
+  }
+
+  function syncDeliveryQtyLimit() {
+    const qtyInput = $('#delQty');
+    const productId = $('#delProduct')?.value;
+    if (!qtyInput) return;
+    const product = catalog.find(p => p.id === productId);
+    const maxQty = getMaxApprovedStockForProduct(product);
+    if (maxQty > 0) {
+      qtyInput.max = String(maxQty);
+      qtyInput.placeholder = `Max ${maxQty}`;
+    } else {
+      qtyInput.removeAttribute('max');
+      qtyInput.placeholder = 'Qty';
+    }
+  }
+
+  $('#delProduct')?.addEventListener('change', syncDeliveryQtyLimit);
+
   $('#addItemBtn').addEventListener('click', () => {
     const productId = $('#delProduct').value;
-    const qty = parseInt($('#delQty').value, 10);
+    const rawQty = String($('#delQty').value || '').trim();
+    const qty = Number(rawQty);
+    const deliveryDate = $('#delDate').value || isoDate(0);
     const expiry = $('#delExpiry').value;
 
     if(!productId){ toast('Please choose a product first.', 'warn'); return; }
-    if(!qty || qty < 1){ toast('Please enter a valid quantity.', 'warn'); return; }
+    if(!Number.isInteger(qty) || qty < 1){ toast('Please enter a valid whole-number quantity (at least 1).', 'warn'); return; }
+    if(daysUntil(deliveryDate) > 0){ toast('Delivery date cannot be in the future.', 'warn'); return; }
     if(!expiry){ toast('Please enter the expiry date.', 'warn'); return; }
     if(daysUntil(expiry) < 0){ toast('Expiry date cannot be in the past.', 'warn'); return; }
+    if(expiry < deliveryDate){ toast('Expiry date cannot be before the delivery date.', 'warn'); return; }
 
     const product = catalog.find(p => p.id === productId);
     if(!product) return;
+
+    const maxAllowed = getMaxApprovedStockForProduct(product);
+    if (maxAllowed <= 0) {
+      toast(`No approved stock request found for ${product.name}. Request stock and wait for Owner approval first.`, 'warn');
+      return;
+    }
+    const alreadyQueued = deliveryItems
+      .filter(it => it.productId === productId)
+      .reduce((sum, it) => sum + Number(it.qty || 0), 0);
+    if (alreadyQueued + qty > maxAllowed) {
+      toast(`Quantity exceeds the highest approved requested stock (${maxAllowed} max; ${alreadyQueued} already added) for ${product.name}.`, 'warn');
+      return;
+    }
 
     const existing = deliveryItems.find(it => it.productId === productId && it.expiry === expiry);
     if(existing){
@@ -401,6 +455,7 @@
     $('#delProduct').value = '';
     $('#delQty').value = '';
     $('#delExpiry').value = '';
+    syncDeliveryQtyLimit();
 
     renderDeliveryItems();
     toast('Product added to this delivery.');
@@ -421,8 +476,31 @@
 
     const confirmBtn = $('#confirmDeliveryBtn');
     if (confirmBtn?.disabled) return;
-    if (confirmBtn) confirmBtn.disabled = true;
     const deliveryDate = $('#delDate').value || isoDate(0);
+    if (daysUntil(deliveryDate) > 0) {
+      toast('Delivery date cannot be in the future.', 'warn');
+      return;
+    }
+    const totalsByProduct = new Map();
+    for (const item of deliveryItems) {
+      const prod = catalog.find(p => p.id === item.productId);
+      if (!prod) continue;
+      const prev = totalsByProduct.get(prod.id) || { prod, qty: 0 };
+      prev.qty += Number(item.qty || 0);
+      totalsByProduct.set(prod.id, prev);
+    }
+    for (const { prod, qty } of totalsByProduct.values()) {
+      const maxAllowed = getMaxApprovedStockForProduct(prod);
+      if (maxAllowed <= 0) {
+        toast(`No approved stock request found for ${prod.name}.`, 'warn');
+        return;
+      }
+      if (qty > maxAllowed) {
+        toast(`Total quantity for ${prod.name} (${qty}) exceeds highest approved requested stock (${maxAllowed}).`, 'warn');
+        return;
+      }
+    }
+    if (confirmBtn) confirmBtn.disabled = true;
     let totalUnits = 0;
 
     try {
@@ -524,27 +602,33 @@
 
   $('#submitRequestBtn').addEventListener('click', async () => {
     const productId = $('#reqProduct').value;
-    const qty = parseInt($('#reqQty').value, 10);
+    const rawQty = String($('#reqQty').value || '').trim();
+    const qty = Number(rawQty);
     const branchSelect = $('#reqBranch');
     const rawBranchVal = branchSelect ? branchSelect.value : 'owner';
     const targetBranchId = rawBranchVal && rawBranchVal !== 'owner' ? Number(rawBranchVal) : null;
     const targetBranchName = branchSelect?.selectedOptions?.[0]?.textContent || 'Owner / Main Supply';
+    const prefDate = $('#reqDate').value || '';
+    const reasonText = $('#reqReason').value.trim();
 
     if(!productId){ toast('Please choose a product first.', 'warn'); return; }
-    if(!qty || qty < 1){ toast('Please enter how many units you need.', 'warn'); return; }
+    if(!Number.isInteger(qty) || qty < 1 || qty > 10000){ toast('Enter a valid whole-number quantity between 1 and 10,000.', 'warn'); return; }
+    if(!prefDate){ toast('Please select a preferred delivery date.', 'warn'); return; }
+    if(daysUntil(prefDate) < 0){ toast('Preferred delivery date cannot be in the past.', 'warn'); return; }
+    if(reasonText.length < 3){ toast('Please enter a brief reason for this stock request.', 'warn'); return; }
 
     const product = catalog.find(p => p.id === productId);
     if(!product) return;
 
     const reqPayload = {
       ref: 'REQ-' + String(requestSeq).padStart(4,'0'),
-      productId: product.id,
+      productId: product.dbId || product.id,
       productName: product.name,
       qty: qty,
       targetBranchId: targetBranchId,
       targetBranchName: targetBranchName,
-      date: $('#reqDate').value || isoDate(3),
-      reason: $('#reqReason').value.trim(),
+      date: prefDate,
+      reason: reasonText,
       status: 'Submitted'
     };
 
@@ -569,7 +653,11 @@
   /* ============================================================
      events
      ============================================================ */
-  $('#logDeliveryBtn').addEventListener('click', openDeliveryModal);
+  $('#logDeliveryBtn').addEventListener('click', () => {
+    activeReceivingStockReqId = null;
+    openDeliveryModal();
+    syncDeliveryQtyLimit();
+  });
   $('#requestStockBtn').addEventListener('click', () => openRequestModal(''));
 
   document.addEventListener('click', e => {
@@ -612,10 +700,16 @@
     branchStockRequests.forEach(req => {
       const tr = document.createElement('tr');
       const stLower = String(req.status || 'Pending').toLowerCase();
+      const approvedMax = Number(req.approvedQty ?? req.qty ?? 0);
+      const qtyDisplay = req.qty
+        ? (['approved', 'received'].includes(stLower) && approvedMax !== Number(req.qty)
+            ? `${req.qty} req · Max ${approvedMax}`
+            : `${req.qty} units`)
+        : '—';
       [
         req.createdAt ? String(req.createdAt).slice(0, 10) : '—',
         req.productName || 'Product',
-        req.qty ? `${req.qty} units` : '—',
+        qtyDisplay,
         req.targetBranchName || 'Owner / Main',
         req.preferredDate || '—'
       ].forEach(val => {
@@ -655,7 +749,9 @@
             || String(p.name || '').toLowerCase() === String(req.productName || '').toLowerCase()
           );
           if (matchProd && $('#delProduct')) $('#delProduct').value = matchProd.id;
-          if ($('#delQty') && req.qty) $('#delQty').value = String(req.qty);
+          const maxDeliverable = Number(req.approvedQty ?? req.qty ?? 0);
+          if ($('#delQty') && maxDeliverable) $('#delQty').value = String(maxDeliverable);
+          syncDeliveryQtyLimit();
         });
         actionTd.appendChild(logBtn);
       } else {

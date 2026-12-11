@@ -462,7 +462,8 @@
         return;
       }
       msgs.forEach(m => {
-        const isCustomer = String(m.direction || "").toLowerCase() === "incoming";
+        const dir = String(m.direction || "").toLowerCase();
+        const isCustomer = dir === "incoming" || dir === "in";
         const bubble = document.createElement("div");
         bubble.style.cssText = isCustomer
           ? "align-self:flex-end;max-width:82%;padding:9px 12px;border-radius:12px 12px 2px 12px;background:#8c4e60;color:#fff;font-size:0.86rem;line-height:1.4;"

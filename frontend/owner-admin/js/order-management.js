@@ -22,6 +22,7 @@
   ];
   let initialOrderQuotePrice = "";
   let initialBookingQuotePrice = "";
+  const DEFAULT_PRICE_CHANGE_NOTE = "Thank you for your patience! The final price was updated after reviewing your requested details, ingredients, and preparation requirements.";
   const sharedDatabase = window.AngelizSharedDatabase || null;
   const rows = document.getElementById("websiteOrderRows");
   const bookingRows = document.getElementById("ownerBookingRows");
@@ -300,7 +301,7 @@
     const existingShipping = order.isPickup ? 0 : Math.max(0, Number(customReqForFee?.fulfillmentFee || 0));
     if (orderFulfSelect) orderFulfSelect.value = order.isPickup ? "pickup" : "delivery";
     if (orderEtaInput) orderEtaInput.value = (order.retouches && typeof order.retouches === "object" ? order.retouches.estimatedArrivalTime : "") || "";
-    if (orderNoteInput) orderNoteInput.value = (order.retouches && typeof order.retouches === "object" ? order.retouches.priceChangeNote : "") || "";
+    if (orderNoteInput) orderNoteInput.value = (order.retouches && typeof order.retouches === "object" ? order.retouches.priceChangeNote : "") || DEFAULT_PRICE_CHANGE_NOTE;
     if (orderNoteWrap) orderNoteWrap.hidden = true;
     if (orderQuoteInput) {
       const totalAmt = Number(order.totalAmount || 0);
@@ -534,7 +535,7 @@
     const isBookingPickup = String(booking.fulfillmentMethod || "").trim().toLowerCase() === "pickup";
     if (bookingFulfSelect) bookingFulfSelect.value = isBookingPickup ? "pickup" : "delivery";
     if (bookingEtaInput) bookingEtaInput.value = (booking.menu && typeof booking.menu === "object" ? booking.menu.estimatedArrivalTime : "") || "";
-    if (bookingNoteInput) bookingNoteInput.value = (booking.menu && typeof booking.menu === "object" ? booking.menu.priceChangeNote : "") || "";
+    if (bookingNoteInput) bookingNoteInput.value = (booking.menu && typeof booking.menu === "object" ? booking.menu.priceChangeNote : "") || DEFAULT_PRICE_CHANGE_NOTE;
     if (bookingNoteWrap) bookingNoteWrap.hidden = true;
     if (quoteInput) {
       quoteInput.value = booking.confirmedPrice != null ? String(booking.confirmedPrice) : (booking.total != null ? String(booking.total) : "");
@@ -1288,7 +1289,7 @@
     const ship = Math.max(0, Number(document.getElementById("orderShippingFee")?.value) || 0);
     const total = Math.round((base + ship) * 100) / 100;
     el.textContent = base > 0
-      ? `Final Total: ${formatMoney(total)} (Price ${formatMoney(base)} + Shipping ${formatMoney(ship)})`
+      ? `Final Total: ${formatMoney(total)} (Price ${formatMoney(base)} + Delivery Fee ${formatMoney(ship)})`
       : "";
   }
 
@@ -1299,21 +1300,27 @@
     const ship = Math.max(0, Number(document.getElementById("bookingShippingFee")?.value) || 0);
     const total = Math.round((base + ship) * 100) / 100;
     el.textContent = base > 0
-      ? `Final Total: ${formatMoney(total)} (Price ${formatMoney(base)} + Shipping ${formatMoney(ship)})`
+      ? `Final Total: ${formatMoney(total)} (Price ${formatMoney(base)} + Delivery Fee ${formatMoney(ship)})`
       : "";
   }
 
   document.getElementById("orderQuotePrice")?.addEventListener("input", () => {
     updateOrderFinalTotalPreview();
     const wrap = document.getElementById("orderPriceChangeNoteWrap");
+    const noteInput = document.getElementById("orderPriceChangeNote");
     const curVal = String(document.getElementById("orderQuotePrice")?.value || "").trim();
-    if (wrap) wrap.hidden = !curVal || curVal === initialOrderQuotePrice;
+    const changed = Boolean(curVal && curVal !== initialOrderQuotePrice);
+    if (wrap) wrap.hidden = !changed;
+    if (changed && noteInput && !noteInput.value.trim()) noteInput.value = DEFAULT_PRICE_CHANGE_NOTE;
   });
   document.getElementById("bookingQuotePrice")?.addEventListener("input", () => {
     updateBookingFinalTotalPreview();
     const wrap = document.getElementById("bookingPriceChangeNoteWrap");
+    const noteInput = document.getElementById("bookingPriceChangeNote");
     const curVal = String(document.getElementById("bookingQuotePrice")?.value || "").trim();
-    if (wrap) wrap.hidden = !curVal || curVal === initialBookingQuotePrice;
+    const changed = Boolean(curVal && curVal !== initialBookingQuotePrice);
+    if (wrap) wrap.hidden = !changed;
+    if (changed && noteInput && !noteInput.value.trim()) noteInput.value = DEFAULT_PRICE_CHANGE_NOTE;
   });
 
   document.getElementById("orderFulfillmentSelect")?.addEventListener("change", async e => {

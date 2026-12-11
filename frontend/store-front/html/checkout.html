@@ -23,10 +23,13 @@
         </div>
       </div>
       <dl class="checkout-totals">
-        <div><dt>Price</dt><dd data-checkout-price></dd></div>
-        <div><dt>Shipping</dt><dd data-checkout-shipping></dd></div>
+        <div data-checkout-original-row hidden><dt>Original Price</dt><dd data-checkout-original-price></dd></div>
+        <div data-checkout-discount-row hidden><dt data-checkout-discount-label>Discount</dt><dd data-checkout-discount></dd></div>
+        <div><dt data-checkout-price-label>Price</dt><dd data-checkout-price></dd></div>
+        <div><dt>Delivery Fee</dt><dd data-checkout-shipping></dd></div>
         <div class="checkout-grand-total"><dt>Total</dt><dd data-checkout-total></dd></div>
       </dl>
+      <p class="checkout-price-disclaimer" data-checkout-disclaimer style="margin:10px 0 0;font-size:0.8rem;color:#7a4e5e;line-height:1.45;"></p>
       <p class="checkout-price-note" data-checkout-price-note></p>
     </section>
 

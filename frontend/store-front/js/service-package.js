@@ -106,6 +106,37 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
   const priceRow = price.closest(".service-package-price");
   if (priceRow) priceRow.hidden = !packageOffering.price;
   price.textContent = packageOffering.price || "Price to be confirmed";
+  const discountBreakdownEl = root.querySelector("[data-package-discount-breakdown]");
+  if (discountBreakdownEl && packageOffering.price) {
+    const pMatch = String(packageOffering.price).match(/[\d,]+(?:\.\d{1,2})?/);
+    const rawPkgNum = pMatch ? Number(pMatch[0].replace(/,/g, "")) : NaN;
+    const sym = window.angelizCurrencySymbol || "₱";
+    const fmtPkg = n => `${sym}${Number(n || 0).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const promos = Array.isArray(window.storefrontData?.promotions) ? window.storefrontData.promotions : [];
+    const titleLc = String(packageOffering.title || "").trim().toLowerCase();
+    const catLc = String(packageOffering.category || "").trim().toLowerCase();
+    const matchedPromo = Number.isFinite(rawPkgNum) && rawPkgNum > 0
+      ? promos.find(pr => {
+          if (!pr || pr.isActive === false) return false;
+          const applies = String(pr.appliesTo || pr.description || "").toLowerCase();
+          if (!applies || applies.includes("all")) return true;
+          return (titleLc && applies.includes(titleLc)) || (catLc && applies.includes(catLc));
+        })
+      : null;
+    if (matchedPromo) {
+      const dType = String(matchedPromo.discountType || "percentage").toLowerCase();
+      const dVal = Number(matchedPromo.discountValue ?? matchedPromo.percent ?? 0);
+      const discAmt = dVal > 0
+        ? (dType === "fixed" ? Math.min(rawPkgNum, dVal) : Math.round(rawPkgNum * (dVal / 100) * 100) / 100)
+        : 0;
+      if (discAmt > 0) {
+        const netPkg = Math.max(0, Math.round((rawPkgNum - discAmt) * 100) / 100);
+        const label = matchedPromo.name || "Promotion";
+        discountBreakdownEl.hidden = false;
+        discountBreakdownEl.textContent = `Original: ${fmtPkg(rawPkgNum)} · Discount (${label}): −${fmtPkg(discAmt)} · Estimated After Discount: ${fmtPkg(netPkg)}`;
+      }
+    }
+  }
   const storageKey = `angeliz_service_package_${packageOffering.id}`;
   const primaryBranch = (Array.isArray(window.storefrontData?.locations) && window.storefrontData.locations[0])
     || window.storefrontData?.location

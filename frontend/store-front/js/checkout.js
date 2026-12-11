@@ -38,6 +38,13 @@ window.initializeCheckoutFragment = function initializeCheckoutFragment(root, pr
   const shippingTotal = root.querySelector("[data-checkout-shipping]");
   const orderTotal = root.querySelector("[data-checkout-total]");
   const priceNote = root.querySelector("[data-checkout-price-note]");
+  const originalRow = root.querySelector("[data-checkout-original-row]");
+  const originalPriceEl = root.querySelector("[data-checkout-original-price]");
+  const discountRow = root.querySelector("[data-checkout-discount-row]");
+  const discountLabelEl = root.querySelector("[data-checkout-discount-label]");
+  const discountEl = root.querySelector("[data-checkout-discount]");
+  const priceLabelEl = root.querySelector("[data-checkout-price-label]");
+  const disclaimerEl = root.querySelector("[data-checkout-disclaimer]");
   if (
     !form || !productImage || !deliveryAddressField || !pickupLocationField
     || !deliveryAddress || !recipientToggle || !recipientToggleGroup || !recipientFields
@@ -52,20 +59,73 @@ window.initializeCheckoutFragment = function initializeCheckoutFragment(root, pr
     throw new TypeError("The checkout form is missing required fields.");
   }
 
-  const priceMatch = String(product.price || "").match(/[\d,]+(?:\.\d{1,2})?/);
-  const priceValue = priceMatch ? Number(priceMatch[0].replace(/,/g, "")) : Number.NaN;
-  const hasPrice = Number.isFinite(priceValue) && priceValue >= 0;
-  const isValidEmail = value => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value);
-  const isValidPhone = value => /^09[0-9]{9}$/.test(value);
   const formatPrice = amount => `${window.angelizCurrencySymbol || "₱"}${amount.toLocaleString("en-PH", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2
   })}`;
+  const priceMatch = String(product.price || "").match(/[\d,]+(?:\.\d{1,2})?/);
+  const rawPriceValue = priceMatch ? Number(priceMatch[0].replace(/,/g, "")) : Number.NaN;
+  const origMatch = String(product.originalPrice || "").match(/[\d,]+(?:\.\d{1,2})?/);
+  const origPriceNum = origMatch ? Number(origMatch[0].replace(/,/g, "")) : Number.NaN;
+  let originalAmount = Number.isFinite(origPriceNum) && origPriceNum > rawPriceValue ? origPriceNum : rawPriceValue;
+  let discountAmount = 0;
+  let discountLabel = "Promotion Discount";
+  let priceValue = rawPriceValue;
+  if (Number.isFinite(origPriceNum) && Number.isFinite(rawPriceValue) && origPriceNum > rawPriceValue) {
+    discountAmount = Math.round((origPriceNum - rawPriceValue) * 100) / 100;
+    const pct = origPriceNum > 0 ? Math.round((discountAmount / origPriceNum) * 100) : 0;
+    discountLabel = product.promoLabel || (pct > 0 ? `Promo (${pct}% off)` : "Promotion Discount");
+  } else if (Number.isFinite(rawPriceValue) && rawPriceValue > 0) {
+    const promos = Array.isArray(window.storefrontData?.promotions) ? window.storefrontData.promotions : [];
+    const nameLc = String(product.name || "").trim().toLowerCase();
+    const catLc = String(product.category || "").trim().toLowerCase();
+    const matchedPromo = promos.find(pr => {
+      if (!pr || pr.isActive === false) return false;
+      const applies = String(pr.appliesTo || pr.description || "").toLowerCase();
+      if (!applies || applies.includes("all")) return true;
+      return (nameLc && applies.includes(nameLc)) || (catLc && applies.includes(catLc));
+    });
+    if (matchedPromo) {
+      const dType = String(matchedPromo.discountType || "percentage").toLowerCase();
+      const dVal = Number(matchedPromo.discountValue ?? matchedPromo.percent ?? 0);
+      if (dVal > 0) {
+        discountAmount = dType === "fixed"
+          ? Math.min(rawPriceValue, dVal)
+          : Math.round(rawPriceValue * (dVal / 100) * 100) / 100;
+        if (discountAmount > 0) {
+          originalAmount = rawPriceValue;
+          priceValue = Math.max(0, Math.round((rawPriceValue - discountAmount) * 100) / 100);
+          discountLabel = `${matchedPromo.name || "Promotion"} (${dType === "fixed" ? `−${formatPrice(dVal)}` : `${dVal}% off`})`;
+        }
+      }
+    }
+  }
+  const hasPrice = Number.isFinite(priceValue) && priceValue >= 0;
+  const isValidEmail = value => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value);
+  const isValidPhone = value => /^09[0-9]{9}$/.test(value);
 
   productImage.src = imageUrl;
   productImage.alt = product.name;
   productName.textContent = product.name;
-  productPrice.textContent = product.price || "To be confirmed";
+  if (discountAmount > 0 && hasPrice) {
+    if (originalRow) originalRow.hidden = false;
+    if (originalPriceEl) originalPriceEl.textContent = formatPrice(originalAmount);
+    if (discountRow) discountRow.hidden = false;
+    if (discountLabelEl) discountLabelEl.textContent = discountLabel;
+    if (discountEl) discountEl.textContent = `−${formatPrice(discountAmount)}`;
+    if (priceLabelEl) priceLabelEl.textContent = "Discounted Price";
+    productPrice.textContent = formatPrice(priceValue);
+  } else {
+    if (originalRow) originalRow.hidden = true;
+    if (discountRow) discountRow.hidden = true;
+    if (priceLabelEl) priceLabelEl.textContent = "Price";
+    productPrice.textContent = hasPrice ? formatPrice(priceValue) : (product.price || "To be confirmed");
+  }
+  if (disclaimerEl) {
+    disclaimerEl.textContent = !hasPrice || product.bookingOnly
+      ? "Disclaimer: This price is not fixed and is subject to bakery review and confirmation (including any applicable delivery fee)."
+      : "Disclaimer: Delivery fee is calculated by distance and may vary for special/custom requests pending bakery confirmation.";
+  }
 
   const primaryBranch = (Array.isArray(window.storefrontData?.locations) && window.storefrontData.locations[0])
     || window.storefrontData?.location

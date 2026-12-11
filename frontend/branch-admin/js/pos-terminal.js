@@ -333,6 +333,27 @@ async function checkoutOrder() {
   const receiptEmailInput = document.getElementById('receiptEmail');
   const receiptEmail = String(receiptEmailInput?.value || '').trim();
   const totalCheck = calcSubtotal();
+  if (totalCheck <= 0) {
+    showToast('Cart total must be greater than ₱0.00.', 'error');
+    return;
+  }
+  for (const item of cart) {
+    const qty = Number(item.quantity || 0);
+    if (!Number.isInteger(qty) || qty < 1) {
+      showToast(`Invalid quantity for ${item.name}.`, 'error');
+      return;
+    }
+    const prod = products.find(p => p.id === item.productId);
+    const available = Number(prod?.stock ?? 0);
+    if (!prod || available <= 0) {
+      showToast(`${item.name} is out of stock. Remove it before checkout.`, 'error');
+      return;
+    }
+    if (qty > available) {
+      showToast(`Only ${available} left in stock for ${item.name} (${qty} in cart).`, 'error');
+      return;
+    }
+  }
   const rawReceived = String(receivedInput?.value ?? '').trim();
   const amountReceived = rawReceived === '' ? NaN : Number(rawReceived);
   if (!Number.isFinite(amountReceived) || amountReceived < totalCheck) {

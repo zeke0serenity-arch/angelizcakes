@@ -1624,6 +1624,11 @@ def receive_branch_inventory():
         return _json_error("Received and expiry dates must be valid ISO dates", 400)
     if expires_at and expires_at < received_at:
         return _json_error("Expiry date cannot be before the received date", 400)
+    today_iso = date.today().isoformat()
+    if received_at > today_iso:
+        return _json_error("Delivery received date cannot be in the future", 400)
+    if expires_at and expires_at < today_iso:
+        return _json_error("Expiry date cannot be in the past", 400)
     raw_unit_price = data.get("unitPrice")
     if raw_unit_price is None or raw_unit_price == "":
         unit_price = None
@@ -1662,6 +1667,43 @@ def receive_branch_inventory():
                 product = await transaction.product.find_unique(where={"id": product_id})
                 if product is None or not product.isActive:
                     raise ValueError("Select an active product")
+
+            # Enforce branch delivery cap: Branch Admins can only log up to the highest approved requested stock
+            if identity.get("role") == "admin":
+                req_notifs = await transaction.notification.find_many(
+                    where={
+                        "branchId": branch_id,
+                        "categoryKey": "stock_request",
+                    },
+                    order={"createdAt": "desc"},
+                    take=100,
+                )
+                prod_name_lc = str(product.name or "").strip().lower()
+                approved_qtys: list[int] = []
+                for rn in req_notifs:
+                    det = rn.details if isinstance(rn.details, dict) else {}
+                    if str(det.get("status") or "").strip().lower() != "approved":
+                        continue
+                    det_pid = det.get("productId")
+                    det_pname = str(det.get("productName") or "").strip().lower()
+                    pid_match = det_pid is not None and str(det_pid) == str(product.id)
+                    name_match = bool(prod_name_lc and det_pname == prod_name_lc)
+                    if pid_match or name_match:
+                        try:
+                            q_val = int(det.get("approvedQty") or det.get("qty") or 0)
+                        except (TypeError, ValueError):
+                            q_val = 0
+                        if q_val > 0:
+                            approved_qtys.append(q_val)
+                if not approved_qtys:
+                    raise ValueError(
+                        f"No approved stock request found for {product.name}. Submit a stock request and wait for Owner approval first."
+                    )
+                max_requested_qty = max(approved_qtys)
+                if quantity > max_requested_qty:
+                    raise ValueError(
+                        f"Logged quantity ({quantity}) exceeds the highest approved requested stock ({max_requested_qty}) for {product.name}."
+                    )
 
             branch_inventory = await transaction.branchinventory.find_first(
                 where={"branchId": branch_id, "productId": product.id}
@@ -3909,18 +3951,24 @@ def create_pos_sale():
                 # FEFO deduction from non-expired InventoryLot rows (earliest-expiring batch first)
                 remaining_to_deduct = int(quantity)
                 today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
-                lots = await transaction.inventorylot.find_many(
+                all_product_lots = await transaction.inventorylot.find_many(
                     where={
                         "branchId": branch_id,
                         "productId": product_id,
                         "quantity": {"gt": 0},
-                        "OR": [
-                            {"expiresAt": None},
-                            {"expiresAt": {"gte": today_start}},
-                        ],
                     },
                     order=[{"expiresAt": "asc"}, {"receivedAt": "asc"}, {"id": "asc"}],
                 )
+                lots = [
+                    lt for lt in all_product_lots
+                    if lt.expiresAt is None or lt.expiresAt.replace(tzinfo=None) >= today_start.replace(tzinfo=None)
+                ]
+                if all_product_lots:
+                    unexpired_available = sum(int(lt.quantity or 0) for lt in lots)
+                    if unexpired_available < remaining_to_deduct:
+                        raise ValueError(
+                            f"Insufficient non-expired stock ({unexpired_available} available, {remaining_to_deduct} requested)."
+                        )
                 for lot in lots:
                     if remaining_to_deduct <= 0:
                         break
@@ -5717,8 +5765,13 @@ def record(resource_name: str, record_id: str):
         if request.method == "DELETE":
             if identity["role"] == "admin" and resource["model"] == "cateringbooking":
                 raise PermissionError("Only the Owner Admin can delete package bookings")
-            if identity["role"] == "admin" and resource["model"] in {"productcategory", "notification"}:
+            if identity["role"] == "admin" and resource["model"] == "productcategory":
                 where = {"id": parsed_id, "branchId": branch_id}
+            elif identity["role"] == "admin" and resource["model"] == "notification":
+                where = {
+                    "id": parsed_id,
+                    "OR": [{"branchId": branch_id}, {"branchId": None}],
+                }
             item = await model.find_first(where=where)
             if item is None:
                 return None
@@ -6920,7 +6973,14 @@ def update_owner_booking_status(booking_id: str):
                 or str(update_payload.get("bookingStatus") or "").strip().lower() == "ready"
             )
         )
-        return updated, became_ready
+        prev_confirmed_num = float(existing.confirmedPrice) if existing.confirmedPrice is not None else None
+        new_confirmed_num = float(updated.confirmedPrice) if updated.confirmedPrice is not None else None
+        price_confirmed_now = (
+            confirmed_price is not None
+            and confirmed_price != ""
+            and (not bool(existing.priceConfirmed) or prev_confirmed_num != new_confirmed_num)
+        )
+        return updated, became_ready, price_confirmed_now
 
     try:
         result = _db(apply_update)
@@ -6931,13 +6991,13 @@ def update_owner_booking_status(booking_id: str):
         return _json_error("Could not update booking status", 500)
     if result is None:
         return _json_error("Booking not found", 404)
-    updated_booking, became_ready = result
+    updated_booking, became_ready, price_confirmed_now = result
     serialized = _serialize(updated_booking)
     if isinstance(serialized.get("customer"), dict):
         _strip_customer_secrets(serialized["customer"])
+    cust = serialized.get("customer") if isinstance(serialized.get("customer"), dict) else {}
     ready_email_sent = False
     if became_ready:
-        cust = serialized.get("customer") if isinstance(serialized.get("customer"), dict) else {}
         ready_email_sent = _send_order_ready_email(
             serialized.get("email") or cust.get("email"),
             serialized.get("clientName") or cust.get("name"),
@@ -6949,7 +7009,20 @@ def update_owner_booking_status(booking_id: str):
             requested_time=str(serialized.get("eventTime") or ""),
             is_package=True,
         )
-    return jsonify({"item": serialized, "readyEmailSent": ready_email_sent})
+    email_sent = False
+    if price_confirmed_now:
+        email_sent = _send_quote_confirmation_email(
+            serialized.get("email") or cust.get("email"),
+            serialized.get("clientName") or cust.get("name"),
+            str(serialized.get("bookingNumber") or serialized.get("id") or booking_id),
+            str(serialized.get("packageTitle") or serialized.get("eventType") or "Event Package"),
+            serialized.get("confirmedPrice") if serialized.get("confirmedPrice") is not None else serialized.get("total"),
+            requested_date=str(serialized.get("eventDate") or "")[:10],
+            requested_time=str(serialized.get("eventTime") or ""),
+            fulfillment=str(serialized.get("fulfillmentMethod") or ""),
+            is_package=True,
+        )
+    return jsonify({"item": serialized, "readyEmailSent": ready_email_sent, "emailSent": email_sent})
 
 
 DEFAULT_STOREFRONT_PACKAGES: list[dict[str, Any]] = [
@@ -7200,36 +7273,7 @@ def send_conversation_email_reply(conversation_id: str):
     if conversation is None:
         return _json_error("Conversation not found", 404)
 
-    existing_messages = list(conversation.messages or [])
-    already_replied = (
-        str(conversation.status or "").strip().lower() == "archived"
-        or any(str(getattr(m, "direction", "") or "").strip().lower() == "out" for m in existing_messages)
-    )
-    if already_replied:
-        return _json_error(
-            "This customer inquiry has already been replied to via email and archived.",
-            409,
-        )
-
-    recipient = (conversation.email or "").strip()
-    if not recipient and conversation.customer:
-        recipient = (conversation.customer.email or "").strip()
-    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", recipient):
-        return _json_error("This conversation has no valid customer email address", 400)
-
-    topic_clean = str(conversation.topic or "").strip()
-    email_subject = f"Re: {topic_clean} — Angeliz Cakes" if topic_clean else "Reply from Angeliz Cakes"
-
-    try:
-        send_email_message(recipient, email_subject, message)
-    except EmailConfigurationError as error:
-        logger.exception("Email reply is not configured for conversation %s", conversation_id)
-        return _json_error(str(error), 503)
-    except EmailDeliveryError:
-        logger.exception("Could not send email reply for conversation %s", conversation_id)
-        return _json_error("Could not send the reply email", 502)
-
-    async def save_reply_and_archive(client: Prisma):
+    async def save_reply(client: Prisma):
         async with client.tx(max_wait=10_000, timeout=30_000) as transaction:
             saved_msg = await transaction.conversationmessage.create(
                 data=_prepare_model_data("conversationmessage", {
@@ -7240,19 +7284,12 @@ def send_conversation_email_reply(conversation_id: str):
             )
             updated_conv = await transaction.conversation.update(
                 where={"id": conversation_id},
-                data={"status": "archived", "unreadCount": 0},
+                data={"status": "open", "unreadCount": 0},
             )
-            if conversation_id.startswith("website-"):
-                inquiry_id = conversation_id[len("website-"):]
-                if inquiry_id:
-                    await transaction.inquiry.update_many(
-                        where={"id": inquiry_id},
-                        data={"status": "archived"},
-                    )
             return saved_msg, updated_conv
 
     try:
-        saved_message, updated_conversation = _db(save_reply_and_archive)
+        saved_message, updated_conversation = _db(save_reply)
     except Exception:
         logger.exception(
             "Email reply was sent but could not be saved for conversation %s",
@@ -8373,13 +8410,54 @@ def create_public_inquiry():
                 title=f"New Inquiry from {data['customerName'].strip()}",
                 message=data["summary"].strip()[:240],
             )
-            return inquiry
+            owner_account = await transaction.superadmin.find_first(
+                where={"isActive": True},
+                order={"id": "asc"},
+            )
+            owner_email = (
+                (owner_account.email if owner_account and owner_account.email else None)
+                or os.environ.get("SUPER_ADMIN_EMAIL")
+                or ""
+            ).strip()
+            return inquiry, branch.name, owner_email
 
     try:
-        return jsonify({"item": _serialize(_db(create_inquiry))}), 201
+        created_result = _db(create_inquiry)
     except Exception:
         logger.exception("Could not create public inquiry")
         return _json_error("Could not submit inquiry; verify its details", 400)
+
+    if is_website_contact:
+        inquiry_obj, branch_label, owner_email = created_result
+        owner_email_sent = False
+        if owner_email and "@" in owner_email:
+            subject_clean = data["details"]["subject"].strip()
+            sender_name = data["customerName"].strip()
+            sender_email = str(data.get("email") or "").strip()
+            sender_phone = str(data.get("phone") or "").strip()
+            body_text = (
+                f"New Contact Us inquiry submitted on Angeliz Cakes Storefront.\n\n"
+                f"From: {sender_name}\n"
+                f"Email: {sender_email}\n"
+                + (f"Phone: {sender_phone}\n" if sender_phone else "")
+                + f"Branch: {branch_label}\n"
+                f"Subject: {subject_clean}\n\n"
+                f"Message:\n{data['summary'].strip()}\n"
+            )
+            try:
+                send_email_message(
+                    recipient=owner_email,
+                    subject=f"Angeliz Cakes — Contact Us: {subject_clean}",
+                    body=body_text,
+                )
+                owner_email_sent = True
+            except (EmailConfigurationError, EmailDeliveryError) as mail_err:
+                logger.warning("Contact Us email to owner (%s) skipped: %s", owner_email, mail_err)
+            except Exception:
+                logger.exception("Unexpected error sending Contact Us email to owner")
+        return jsonify({"item": _serialize(inquiry_obj), "emailSent": owner_email_sent}), 201
+
+    return jsonify({"item": _serialize(created_result)}), 201
 
 
 @api.post("/public/catering-bookings")
@@ -10163,6 +10241,7 @@ def list_stock_requests():
                 "productId": d.get("productId"),
                 "productName": d.get("productName") or n.title or "Product",
                 "qty": d.get("qty") or 0,
+                "approvedQty": d.get("approvedQty") if d.get("approvedQty") is not None else (d.get("qty") or 0),
                 "preferredDate": d.get("preferredDate") or "",
                 "reason": d.get("reason") or "",
                 "ownerNote": d.get("ownerNote") or "",
@@ -10196,6 +10275,17 @@ def decide_stock_request(req_id: str):
 
     next_status = str(data.get("status") or "").strip()
     owner_note = str(data.get("ownerNote") or "").strip()[:400]
+    raw_approved_qty = data.get("approvedQty")
+    approved_qty_override: int | None = None
+    if raw_approved_qty is not None and raw_approved_qty != "":
+        if isinstance(raw_approved_qty, bool):
+            return _json_error("Maximum delivery quantity must be a whole number", 400)
+        try:
+            approved_qty_override = int(raw_approved_qty)
+        except (TypeError, ValueError):
+            return _json_error("Maximum delivery quantity must be a whole number", 400)
+        if not 1 <= approved_qty_override <= 100000:
+            return _json_error("Maximum delivery quantity must be between 1 and 100,000", 400)
     if is_super_admin:
         if next_status not in {"Approved", "Rejected", "Received"}:
             return _json_error("Status must be Approved, Rejected, or Received", 400)
@@ -10223,6 +10313,9 @@ def decide_stock_request(req_id: str):
             if is_super_admin:
                 details["reviewedBy"] = identity.get("email") or "Owner"
                 details["reviewedAt"] = datetime.now(timezone.utc).isoformat()
+                if next_status == "Approved":
+                    req_qty_int = int(details.get("qty") or 0)
+                    details["approvedQty"] = approved_qty_override if approved_qty_override is not None else max(1, req_qty_int)
                 if owner_note:
                     details["ownerNote"] = owner_note
             else:
@@ -10242,11 +10335,15 @@ def decide_stock_request(req_id: str):
 
             product_name = str(details.get("productName") or "Product")
             qty = details.get("qty") or 0
+            approved_qty_final = details.get("approvedQty") if details.get("approvedQty") is not None else qty
             src_name = str(details.get("sourceBranchName") or "Branch")
 
             if is_super_admin and next_status in {"Approved", "Rejected"} and src_branch_id:
                 reply_id = f"stock-dec-{int(datetime.now().timestamp() * 1000)}-{secrets.token_hex(3)}"
-                reply_msg = f"Owner {next_status.lower()} your request for {qty} units of {product_name}."
+                if next_status == "Approved":
+                    reply_msg = f"Owner approved your stock request for {product_name} (max delivery: {approved_qty_final} units; requested: {qty})."
+                else:
+                    reply_msg = f"Owner rejected your request for {qty} units of {product_name}."
                 if owner_note:
                     reply_msg += f" Note: {owner_note}"
                 await tx.notification.create(data=_prepare_model_data(
@@ -10258,9 +10355,9 @@ def decide_stock_request(req_id: str):
                         "categoryKey": "inventory",
                         "priority": "high" if next_status == "Approved" else "normal",
                         "iconType": "inventory",
-                        "title": f"Stock Request {next_status}: {product_name} ({qty} units)",
+                        "title": f"Stock Request {next_status}: {product_name} ({approved_qty_final if next_status == 'Approved' else qty} units)",
                         "message": reply_msg[:400],
-                        "details": {"requestId": req_id, "status": next_status, "ownerNote": owner_note},
+                        "details": {"requestId": req_id, "status": next_status, "approvedQty": approved_qty_final, "ownerNote": owner_note},
                     },
                     creating=True,
                 ))

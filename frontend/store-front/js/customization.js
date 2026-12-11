@@ -2113,12 +2113,15 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
           <div><dt>Customer</dt><dd>${esc(d.customerName)} · ${esc(d.customerEmail)} · ${esc(d.contactNumber)}</dd></div>
           <div><dt>Schedule</dt><dd>${esc(d.dateNeeded)} at ${esc(d.timeNeeded)} (${d.fulfillment === "pickup" ? "Branch Pickup" : "Delivery"})</dd></div>
           ${d.fulfillment === "delivery" ? `<div><dt>Delivery Address</dt><dd>${esc(d.deliveryAddress)}</dd></div>` : ""}
-          <div><dt>Base Price &amp; Delivery Fee</dt><dd>Base Price: <strong>${esc(basePriceDisplay)}</strong>${pricing.promo && pricing.discountAmount > 0 ? `<br>Promotion (${esc(pricing.promo.name || pricing.promo.label || "Discount")}): <strong>−${esc(formatMoney(pricing.discountAmount))}</strong>` : ""}<br>Shipping / Delivery Fee: <strong>${esc(shippingDisplay)}</strong>${!pricing.customPriced && pricing.total > 0 ? `<br>Estimated Total: <strong>${esc(formatMoney(pricing.total))}</strong>` : ""}</dd></div>
+          <div><dt>Base Price</dt><dd><strong>${esc(basePriceDisplay)}</strong></dd></div>
+          ${pricing.promo && pricing.discountAmount > 0 ? `<div><dt>Discount (${esc(pricing.promo.name || pricing.promo.label || "Promotion")})</dt><dd><strong style="color:#0d7a6c;">−${esc(formatMoney(pricing.discountAmount))}</strong> (Subtotal: ${esc(formatMoney(Math.max(0, pricing.basePrice - pricing.discountAmount)))})</dd></div>` : ""}
+          <div><dt>Delivery Fee</dt><dd><strong>${esc(shippingDisplay)}</strong></dd></div>
+          <div><dt>Estimated Total</dt><dd><strong>${!pricing.customPriced && pricing.total > 0 ? esc(formatMoney(pricing.total)) : "To be confirmed"}</strong></dd></div>
           ${d.isForSomeoneElse ? `<div><dt>Recipient</dt><dd>${esc([d.recipientName, d.recipientContact, d.recipientAddress].filter(Boolean).join(" · "))}</dd></div>` : ""}
           ${d.notes ? `<div><dt>Baker Notes</dt><dd>${esc(d.notes)}</dd></div>` : ""}
         </dl>
 
-        <p style="margin:12px 0 4px;font-size:0.84rem;color:#7a4e5e;font-weight:600;">Note: All prices shown are estimated and subject to final confirmation.</p>
+        <p style="margin:12px 0 4px;font-size:0.84rem;color:#7a4e5e;font-weight:600;">Disclaimer: Custom cake prices are estimates and not fixed. Final pricing may vary based on design complexity, add-ons, and delivery fee, subject to bakery confirmation.</p>
         <p class="customization-wizard-detail-status" id="cwSummaryStatus" role="alert"></p>
 
         <div class="customization-wizard-actions" style="margin-top:16px;">

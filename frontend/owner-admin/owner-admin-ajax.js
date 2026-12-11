@@ -504,9 +504,8 @@
           : "No new notifications";
       }
       const openConvs = (convRes.items || []).filter(c => {
-        const archived = String(c.status || "open").toLowerCase() === "archived"
-          || (Array.isArray(c.messages) && c.messages.some(m => String(m.direction || "").toLowerCase() === "out"));
-        return !archived;
+        const archived = String(c.status || "open").toLowerCase() === "archived";
+        return !archived && Number(c.unreadCount || 0) > 0;
       });
       const unreadInternal = Number(internalRes.totalUnread || 0);
       const totalUnreadMsgs = openConvs.length + unreadInternal;
@@ -581,14 +580,13 @@
   }
 
   function isConversationArchived(c) {
-    return String(c.status || "open").toLowerCase() === "archived"
-      || (Array.isArray(c.messages) && c.messages.some(m => String(m.direction || "").toLowerCase() === "out"));
+    return String(c.status || "open").toLowerCase() === "archived";
   }
 
   function renderMsgPanelBody() {
     if (!msgPanel) return;
     const contentEl = msgPanel.querySelector("#ownerMsgContent");
-    const openCustCount = msgState.conversations.filter(c => !isConversationArchived(c)).length;
+    const openCustCount = msgState.conversations.filter(c => !isConversationArchived(c) && Number(c.unreadCount || 0) > 0).length;
     const unreadIntCount = msgState.internalThreads.reduce((s, t) => s + Number(t.unreadCount || 0), 0);
     const totalNew = openCustCount + unreadIntCount;
 
@@ -657,9 +655,9 @@
             </div>
             <div class="ac-conv-meta">${escHtml(metaParts.join(" · "))}</div>
             <div class="ac-conv-preview">${escHtml(preview)}</div>
-            <span class="ac-conv-status-pill">${archived ? "Replied & Archived" : "Awaiting Email Reply"}</span>
+            <span class="ac-conv-status-pill">${archived ? "Archived" : (Number(c.unreadCount || 0) > 0 ? "New Message" : "Open")}</span>
           </div>
-          ${archived ? "" : '<span class="ac-conv-unread-dot" aria-label="Unread"></span>'}
+          ${!archived && Number(c.unreadCount || 0) > 0 ? '<span class="ac-conv-unread-dot" aria-label="Unread"></span>' : ""}
         </button>
       `;
     }).join("")}</div>`;
@@ -692,20 +690,19 @@
             return `
               <div class="ac-msg-row ${isOut ? "outgoing" : "incoming"}">
                 <div class="ac-msg-bubble">${escHtml(m.content || "")}</div>
-                <div class="ac-msg-meta">${isOut ? "Sent via email" : escHtml(conv.contactName || "Customer")} · ${escHtml(formatShortTime(m.createdAt || m.sentAt))}</div>
+                <div class="ac-msg-meta">${isOut ? "Owner" : escHtml(conv.contactName || "Customer")} · ${escHtml(formatShortTime(m.createdAt || m.sentAt))}</div>
               </div>
             `;
           }).join("") : '<div class="ac-msg-empty">No messages in this inquiry.</div>'}
         </div>
         <div class="ac-composer-area">
           ${archived ? `
-            <div class="ac-composer-locked">Replied via email &amp; archived (1 reply limit per customer inquiry)</div>
+            <div class="ac-composer-locked">This conversation is archived.</div>
           ` : `
             <form class="ac-composer-row" id="ownerCustomerReplyForm">
-              <input type="text" id="ownerCustomerReplyInput" placeholder="Write your email reply to ${escHtml(recipientEmail)}…" autocomplete="off" required>
-              <button type="submit" class="ac-composer-send" id="ownerCustomerReplyBtn">Send Email</button>
+              <input type="text" id="ownerCustomerReplyInput" placeholder="Write a reply to ${escHtml(conv.contactName || "Customer")}…" autocomplete="off" required>
+              <button type="submit" class="ac-composer-send" id="ownerCustomerReplyBtn">Send</button>
             </form>
-            <div class="ac-composer-note">Sends 1 email reply to the customer's Storefront email and automatically archives this inquiry.</div>
           `}
         </div>
       </div>
@@ -730,15 +727,16 @@
           const res = await window.ownerAdminApi.replyConversation(conv.id, text);
           if (!Array.isArray(conv.messages)) conv.messages = [];
           if (res.item) conv.messages.push(res.item);
-          conv.status = "archived";
+          conv.status = "open";
           conv.unreadCount = 0;
-          showToast("Email reply sent and inquiry archived.");
+          input.value = "";
+          showToast("Reply sent.");
           renderMsgPanelBody();
           refreshHeaderBadges();
         } catch (err) {
-          showToast(err.message || "Failed to send email reply.");
+          showToast(err.message || "Failed to send reply.");
           btn.disabled = false;
-          btn.textContent = "Send Email";
+          btn.textContent = "Send";
         }
       });
     }
