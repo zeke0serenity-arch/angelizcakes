@@ -17,8 +17,7 @@ body{font-family:'Inter','Segoe UI',system-ui,sans-serif;background:linear-gradi
 .kpi-delta.up{color:var(--teal-700);}
 
 /* KPI Inline Grid */
-.kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
-@media(max-width: 1024px) { .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.kpi-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 @media(max-width: 600px) { .kpi-grid { grid-template-columns: 1fr; } }
 
 /* Order Filter Toolbar */

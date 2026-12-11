@@ -9079,7 +9079,7 @@ def manage_branch_admins():
     status_value = str(data.get("status") or "Active").strip()
     password = data.get("password")
 
-    if not first_name or not last_name or not email or not phone:
+    if not first_name or not last_name or not email or (not previous_email and not phone):
         return _json_error("First name, last name, email, and contact number are required", 400)
     if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
         return _json_error("A valid email address is required", 400)
@@ -9142,7 +9142,7 @@ def manage_branch_admins():
                         "branchId": branch.id,
                         "name": full_name,
                         "role": role_title,
-                        "phone": phone,
+                        "phone": phone or existing_staff.phone or "",
                         "email": email,
                         "status": "Active" if is_active else "Inactive",
                     },

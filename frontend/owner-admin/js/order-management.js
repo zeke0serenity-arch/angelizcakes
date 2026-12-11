@@ -26,10 +26,8 @@
   const rows = document.getElementById("websiteOrderRows");
   const bookingRows = document.getElementById("ownerBookingRows");
   const posOrderRows = document.getElementById("posOrderRows");
-  const kpiPendingPackageOrders = document.getElementById("kpiPendingPackageOrders");
-  const kpiCakeOrders = document.getElementById("kpiCakeOrders");
-  const kpiCompletedCakeOrders = document.getElementById("kpiCompletedCakeOrders");
-  const kpiPackageOrders = document.getElementById("kpiPackageOrders");
+  const kpiAwaitingConfirmation = document.getElementById("kpiAwaitingConfirmation");
+  const kpiUnpaidService = document.getElementById("kpiUnpaidService");
   const orderStatusUpdater = document.getElementById("orderStatusUpdater");
   const bookingStatusUpdater = document.getElementById("bookingStatusUpdater");
   const bookingStatusSelect = document.getElementById("bookingStatusSelect");
@@ -697,9 +695,23 @@
     return row;
   }
 
+  function normalizePaymentBucket(rawPayment) {
+    const p = String(rawPayment || "").trim().toLowerCase();
+    if (p === "paid" || p === "completed" || p === "succeeded") return "paid";
+    return "unpaid";
+  }
+
   function renderBackendTables() {
     const webOrders = backendOrders.filter(o => o.channel !== "pos" && o.orderType !== "pos");
-    const posOrders = backendOrders.filter(o => o.channel === "pos" || o.orderType === "pos");
+    const posOrders = backendOrders
+      .filter(o => o.channel === "pos" || o.orderType === "pos")
+      .slice()
+      .sort((a, b) => {
+        const ta = new Date(a.createdAt || a.orderDate || 0).getTime() || 0;
+        const tb = new Date(b.createdAt || b.orderDate || 0).getTime() || 0;
+        if (tb !== ta) return tb - ta;
+        return (Number(b.id) || 0) - (Number(a.id) || 0);
+      });
 
     if (!webOrders.length) {
       rows.innerHTML = '<tr><td colspan="8">No booked cake orders found.</td></tr>';
@@ -714,6 +726,7 @@
         const prodStatus = order.productionStatus || order.status || "Preparing";
         row.dataset.type = typeLabel;
         row.dataset.status = prodStatus;
+        row.dataset.paymentStatus = normalizePaymentBucket(order.paymentStatus);
         row.dataset.createdIsoDate = toOwnerLocalIsoDate(order.createdAt || order.orderDate);
       row.dataset.scheduledIsoDate = toOwnerLocalIsoDate(order.deliveryDate);
       row.dataset.isoDate = row.dataset.createdIsoDate || row.dataset.scheduledIsoDate;
@@ -757,6 +770,7 @@
         const bBranch = booking.branch?.name || (booking.branchId ? `Branch #${booking.branchId}` : "Unassigned");
         row.dataset.type = "Package";
         row.dataset.status = bStatus;
+        row.dataset.paymentStatus = normalizePaymentBucket(booking.paymentStatus);
         row.dataset.createdIsoDate = toOwnerLocalIsoDate(booking.createdAt);
       row.dataset.scheduledIsoDate = toOwnerLocalIsoDate(booking.eventDate);
       row.dataset.isoDate = row.dataset.createdIsoDate || row.dataset.scheduledIsoDate;
@@ -807,6 +821,7 @@
           const posStatusLabel = order.paymentStatus === "completed" ? "Paid / Completed" : String(order.status || "Pending");
           row.dataset.type = "POS";
           row.dataset.status = posStatus;
+          row.dataset.paymentStatus = normalizePaymentBucket(order.paymentStatus || (posStatus === "Completed" ? "paid" : "unpaid"));
           row.dataset.branchId = order.branchId != null ? String(order.branchId) : "";
           row.dataset.branchName = posBranch.toLowerCase();
           row.dataset.createdIsoDate = toOwnerLocalIsoDate(order.createdAt || order.orderDate);
@@ -909,12 +924,12 @@
   function applyOwnerOrderFilters() {
     const searchEl = document.getElementById("ownerOrdSearch");
     const statusEl = document.getElementById("ownerOrdStatus");
-    const typeEl = document.getElementById("ownerOrdType");
+    const paymentEl = document.getElementById("ownerOrdPayment");
     const periodEl = document.getElementById("ownerOrdPeriod");
     const posBranchEl = document.getElementById("posBranchFilter");
     const term = String(searchEl?.value || "").toLowerCase().trim();
     const st = String(statusEl?.value || "").toLowerCase().trim();
-    const tp = String(typeEl?.value || "").toLowerCase().trim();
+    const pay = String(paymentEl?.value || "").toLowerCase().trim();
     const pr = String(periodEl?.value || "").toLowerCase().trim();
     const posBranchId = String(posBranchEl?.value || "").trim();
 
@@ -926,14 +941,14 @@
       const tbody = document.getElementById(tbl.id);
       if (!tbody) return;
       const isPosTable = tbl.id === "posOrderRows";
-      const hasActiveFilter = Boolean(term || st || tp || pr || (isPosTable && posBranchId));
+      const hasActiveFilter = Boolean(term || st || pay || pr || (isPosTable && posBranchId));
       tbody.querySelector("tr[data-filter-empty]")?.remove();
       const dataRows = [...tbody.querySelectorAll("tr")].filter(tr => tr.dataset.type || tr.dataset.status);
       if (!dataRows.length) return;
       let visibleCount = 0;
       dataRows.forEach(tr => {
         const rowStatus = String(tr.dataset.status || "").toLowerCase();
-        const rowType = String(tr.dataset.type || "").toLowerCase();
+        const rowPay = String(tr.dataset.paymentStatus || "").toLowerCase();
         const periodOk = !pr
           || matchesOwnerPeriodFilter(tr.dataset.createdIsoDate || "", pr)
           || matchesOwnerPeriodFilter(tr.dataset.scheduledIsoDate || "", pr)
@@ -942,7 +957,7 @@
         const ok =
           (!term || (tr.dataset.search || tr.textContent).toLowerCase().includes(term)) &&
           (!st || rowStatus === st || rowStatus.includes(st)) &&
-          (!tp || rowType === tp || rowType.includes(tp)) &&
+          (!pay || rowPay === pay) &&
           periodOk &&
           branchOk;
         tr.style.display = ok ? "" : "none";
@@ -959,7 +974,7 @@
 
   document.getElementById("ownerOrdSearch")?.addEventListener("input", applyOwnerOrderFilters);
   document.getElementById("ownerOrdStatus")?.addEventListener("change", applyOwnerOrderFilters);
-  document.getElementById("ownerOrdType")?.addEventListener("change", applyOwnerOrderFilters);
+  document.getElementById("ownerOrdPayment")?.addEventListener("change", applyOwnerOrderFilters);
   document.getElementById("ownerOrdPeriod")?.addEventListener("change", applyOwnerOrderFilters);
   document.getElementById("posBranchFilter")?.addEventListener("change", applyOwnerOrderFilters);
 
@@ -1151,20 +1166,32 @@
     const cakeOrdersList = backendOrders.filter(
       o => String(o.channel || '').toLowerCase() !== 'pos' && String(o.orderType || '').toLowerCase() !== 'pos'
     );
-    const completedCakeCount = cakeOrdersList.filter(o => {
-      const st = String(o.status || '').trim().toLowerCase();
-      const prodSt = String(o.productionStatus || '').trim().toLowerCase();
-      return st === 'completed' || prodSt === 'completed';
+    const isTerminal = val => ['completed', 'cancelled'].includes(String(val || '').trim().toLowerCase());
+    const isAwaitingStatus = val => {
+      const s = String(val || '').trim().toLowerCase();
+      return !s || s === 'pending' || s === 'booking requested' || s === 'awaiting confirmation' || s === 'quote requested' || s === 'under review';
+    };
+
+    const awaitingOrders = cakeOrdersList.filter(o => {
+      if (isTerminal(o.status) || isTerminal(o.productionStatus)) return false;
+      return o.priceConfirmed === false || isAwaitingStatus(o.status) || isAwaitingStatus(o.productionStatus);
     }).length;
-    const pendingPackageCount = backendBookings.filter(b => {
-      const st = String(b.status || '').trim().toLowerCase();
-      const bSt = String(b.bookingStatus || '').trim().toLowerCase();
-      return !['completed', 'cancelled'].includes(st) && !['completed', 'cancelled'].includes(bSt);
+    const awaitingBookings = backendBookings.filter(b => {
+      if (isTerminal(b.status) || isTerminal(b.bookingStatus)) return false;
+      return b.priceConfirmed === false || isAwaitingStatus(b.status) || isAwaitingStatus(b.bookingStatus);
     }).length;
-    if (kpiPendingPackageOrders) kpiPendingPackageOrders.textContent = String(pendingPackageCount);
-    if (kpiCakeOrders) kpiCakeOrders.textContent = String(cakeOrdersList.length);
-    if (kpiCompletedCakeOrders) kpiCompletedCakeOrders.textContent = String(completedCakeCount);
-    if (kpiPackageOrders) kpiPackageOrders.textContent = String(backendBookings.length);
+
+    const unpaidOrders = cakeOrdersList.filter(o => {
+      if (String(o.status || '').trim().toLowerCase() === 'cancelled' || String(o.productionStatus || '').trim().toLowerCase() === 'cancelled') return false;
+      return normalizePaymentBucket(o.paymentStatus) === 'unpaid';
+    }).length;
+    const unpaidBookings = backendBookings.filter(b => {
+      if (String(b.status || '').trim().toLowerCase() === 'cancelled' || String(b.bookingStatus || '').trim().toLowerCase() === 'cancelled') return false;
+      return normalizePaymentBucket(b.paymentStatus) === 'unpaid';
+    }).length;
+
+    if (kpiAwaitingConfirmation) kpiAwaitingConfirmation.textContent = String(awaitingOrders + awaitingBookings);
+    if (kpiUnpaidService) kpiUnpaidService.textContent = String(unpaidOrders + unpaidBookings);
   }
 
   async function loadFromBackend() {

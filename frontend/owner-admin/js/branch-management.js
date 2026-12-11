@@ -45,15 +45,80 @@ function updateBranchListLayout(){
   const count = branchList.querySelectorAll('.branch-card').length;
   branchList.dataset.branchCount = String(count);
   branchList.classList.toggle('is-scrollable', count > 3);
-  branchCount.textContent = String(count);
-  const openCount = [...branchList.querySelectorAll('.branch-status')]
-    .filter(status => status.textContent.replace(/^●\s*/, '') === 'Open').length;
-  branchStatusSummary.textContent = count > 0 && openCount === count
-    ? 'All branches open today'
-    : openCount === 0
-      ? 'No branches open today'
-      : `${openCount} ${openCount === 1 ? 'branch' : 'branches'} open today`;
+  if (branchCount) branchCount.textContent = String(count);
+  if (branchStatusSummary) {
+    const openCount = [...branchList.querySelectorAll('.branch-status')]
+      .filter(status => status.textContent.replace(/^●\s*/, '') === 'Open').length;
+    branchStatusSummary.textContent = count > 0 && openCount === count
+      ? 'All branches open today'
+      : openCount === 0
+        ? 'No branches open today'
+        : `${openCount} ${openCount === 1 ? 'branch' : 'branches'} open today`;
+  }
   branchEmptyState.hidden = count !== 0;
+}
+
+function isDateInCurrentWeek(rawDate) {
+  if (!rawDate) return false;
+  const s = String(rawDate).trim();
+  let dt;
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+  if (isoMatch) {
+    dt = new Date(Number(isoMatch[1]), Number(isoMatch[2]) - 1, Number(isoMatch[3]));
+  } else {
+    dt = new Date(s);
+  }
+  if (Number.isNaN(dt.getTime())) return false;
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const dow = (startOfToday.getDay() + 6) % 7; // Monday = 0
+  const weekStart = new Date(startOfToday);
+  weekStart.setDate(weekStart.getDate() - dow);
+  const weekEnd = new Date(weekStart);
+  weekEnd.setDate(weekEnd.getDate() + 6);
+  const dayOnly = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate());
+  return dayOnly >= weekStart && dayOnly <= weekEnd;
+}
+
+async function loadWeeklyCombinedSales() {
+  const combinedEl = document.getElementById('combinedSalesKpi');
+  if (!combinedEl) return;
+  try {
+    const payload = window.ownerAdminApi?.getOrdersAndBookings
+      ? await window.ownerAdminApi.getOrdersAndBookings()
+      : await fetch('/api/v1/admin/orders-and-bookings', { credentials: 'include' }).then(r => r.ok ? r.json() : {});
+    const orders = Array.isArray(payload?.orders) ? payload.orders : [];
+    const bookings = Array.isArray(payload?.bookings) ? payload.bookings : [];
+    let weeklyTotal = 0;
+
+    orders.forEach(o => {
+      const st = String(o.status || '').toLowerCase();
+      const prodSt = String(o.productionStatus || '').toLowerCase();
+      const paySt = String(o.paymentStatus || '').toLowerCase();
+      if (st === 'cancelled' || prodSt === 'cancelled' || paySt === 'refunded' || paySt === 'failed') return;
+      const isSale = st === 'completed' || prodSt === 'completed' || paySt === 'paid' || paySt === 'completed';
+      if (!isSale) return;
+      if (isDateInCurrentWeek(o.createdAt || o.orderDate)) {
+        weeklyTotal += Number(o.totalAmount ?? o.total ?? 0) || 0;
+      }
+    });
+
+    bookings.forEach(b => {
+      const st = String(b.status || '').toLowerCase();
+      const bSt = String(b.bookingStatus || '').toLowerCase();
+      const paySt = String(b.paymentStatus || '').toLowerCase();
+      if (st === 'cancelled' || bSt === 'cancelled' || paySt === 'refunded' || paySt === 'failed') return;
+      const isSale = st === 'completed' || bSt === 'completed' || paySt === 'paid' || paySt === 'completed';
+      if (!isSale) return;
+      if (isDateInCurrentWeek(b.createdAt || b.eventDate)) {
+        weeklyTotal += Number(b.confirmedPrice ?? b.total ?? 0) || 0;
+      }
+    });
+
+    combinedEl.textContent = `₱${weeklyTotal.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  } catch (_err) {
+    // Keep existing value if request fails transiently
+  }
 }
 
 function branchStatusClass(status){
@@ -444,8 +509,14 @@ async function loadBranchesFromDb() {
       }
       if (idx + 1 >= nextBranchCodeNumber) nextBranchCodeNumber = idx + 2;
     });
-    const combinedEl = document.getElementById('combinedSalesKpi');
-    if (combinedEl) combinedEl.textContent = `₱${combinedSales.toLocaleString('en-PH')}`;
+    const assignBranchSelect = document.getElementById('assignAdminBranch');
+    if (assignBranchSelect && branchSelect) {
+      const prevVal = assignBranchSelect.value;
+      assignBranchSelect.replaceChildren(...[...branchSelect.options].map(o => o.cloneNode(true)));
+      if (prevVal && [...assignBranchSelect.options].some(o => o.value === prevVal)) {
+        assignBranchSelect.value = prevVal;
+      }
+    }
     updateBranchListLayout();
   } catch (err) {
     branchEmptyState.hidden = false;
@@ -455,159 +526,189 @@ async function loadBranchesFromDb() {
 }
 
 let editingAdminEmail = null;
+let adminModalMode = 'create';
+let branchAdminsCache = [];
 
-function openAdminModal(){
-  editingAdminEmail = null;
-  ['adminFName','adminLName','adminEmail','adminPhone','adminPassword','adminConfirmPassword'].forEach(id=>document.getElementById(id).value='');
-  document.getElementById('adminRole').value='Branch Manager';
-  document.getElementById('adminStatus').value='Active';
-  openModal('adminModal');
-}
-
-function editAdmin(adminOrName, branch, email){
-  const admin = (adminOrName && typeof adminOrName === 'object')
-    ? adminOrName
-    : { name: adminOrName, branchName: branch, email };
-  editingAdminEmail = admin.email || null;
-  const parts = String(admin.name || '').trim().split(/\s+/);
-  document.getElementById('adminFName').value = parts[0] || '';
-  document.getElementById('adminLName').value = parts.slice(1).join(' ') || '';
-  document.getElementById('adminEmail').value = admin.email || '';
-  document.getElementById('adminPhone').value = admin.phone || '';
-  document.getElementById('adminRole').value = admin.role || 'Branch Manager';
-  document.getElementById('adminStatus').value = admin.status || 'Active';
-  document.getElementById('adminPassword').value = '';
-  document.getElementById('adminConfirmPassword').value = '';
-  const branchSelect = document.getElementById('adminBranch');
-  if (branchSelect) {
-    const target = String(admin.branchName || '').trim().toLowerCase();
-    const targetId = admin.branchId != null ? String(admin.branchId) : '';
-    const matchOpt = [...branchSelect.options].find(opt =>
-      (targetId && opt.value === targetId) ||
-      opt.value.toLowerCase() === target ||
-      opt.textContent.trim().toLowerCase() === target
-    );
-    if (matchOpt) branchSelect.value = matchOpt.value;
+function setAdminModalMode(mode) {
+  adminModalMode = mode === 'assign' ? 'assign' : 'create';
+  const isAssign = adminModalMode === 'assign';
+  const createPanel = document.getElementById('adminCreatePanel');
+  const assignPanel = document.getElementById('adminAssignPanel');
+  const tabCreate = document.getElementById('adminTabCreate');
+  const tabAssign = document.getElementById('adminTabAssign');
+  const submitBtn = document.getElementById('adminModalSubmitBtn');
+  if (createPanel) createPanel.hidden = isAssign;
+  if (assignPanel) assignPanel.hidden = !isAssign;
+  if (tabCreate) {
+    tabCreate.classList.toggle('is-active', !isAssign);
+    tabCreate.setAttribute('aria-selected', String(!isAssign));
   }
-  openModal('adminModal');
+  if (tabAssign) {
+    tabAssign.classList.toggle('is-active', isAssign);
+    tabAssign.setAttribute('aria-selected', String(isAssign));
+  }
+  if (submitBtn) submitBtn.textContent = isAssign ? 'Assign Admin' : 'Create Account';
+  if (isAssign) populateAssignAdminSelect();
 }
 
-function renderAdminManagerRow(admin) {
-  const fullName = String(admin.name || admin.email || 'Branch Admin').trim();
-  const parts = fullName.split(/\s+/);
-  const initials = ((parts[0]?.[0] || '') + (parts[1]?.[0] || parts[0]?.[1] || '')).toUpperCase() || 'BA';
-  const branch = admin.branchName || 'Assigned Branch';
-  const role = admin.role || 'Branch Manager';
-  const status = admin.status || 'Active';
-  const badgeClass = status === 'Active' ? 'badge-teal' : 'badge-gray';
-  const row = document.createElement('tr');
-  row.innerHTML = `
-    <td class="flex items-center gap-8"><div class="avatar">${initials}</div><span class="strong"></span></td>
-    <td></td>
-    <td></td>
-    <td><span class="badge ${badgeClass}"></span></td>
-    <td><button class="btn btn-outline btn-sm" type="button">Edit</button></td>
-  `;
-  row.querySelector('.strong').textContent = fullName;
-  row.children[1].textContent = branch;
-  row.children[2].textContent = role;
-  row.querySelector('.badge').textContent = status;
-  row.querySelector('button').addEventListener('click', () => editAdmin(admin));
-  return row;
+function populateAssignAdminSelect() {
+  const select = document.getElementById('assignAdminSelect');
+  if (!select) return;
+  const prev = select.value;
+  select.replaceChildren();
+  const placeholder = document.createElement('option');
+  placeholder.value = '';
+  placeholder.textContent = branchAdminsCache.length ? 'Select an existing admin…' : 'No existing admin accounts found';
+  select.append(placeholder);
+  branchAdminsCache.forEach(admin => {
+    const opt = document.createElement('option');
+    opt.value = admin.email || String(admin.id || '');
+    const currentBranch = admin.branchName || 'Unassigned';
+    opt.textContent = `${admin.name || admin.email} (${admin.email}) — ${currentBranch}`;
+    select.append(opt);
+  });
+  if (prev && [...select.options].some(o => o.value === prev)) {
+    select.value = prev;
+  }
+}
+
+document.getElementById('assignAdminSelect')?.addEventListener('change', event => {
+  const email = event.target.value;
+  const admin = branchAdminsCache.find(a => (a.email || String(a.id || '')) === email);
+  if (!admin) return;
+  const branchSel = document.getElementById('assignAdminBranch');
+  const roleSel = document.getElementById('assignAdminRole');
+  const statusSel = document.getElementById('assignAdminStatus');
+  if (roleSel && admin.role) roleSel.value = admin.role;
+  if (statusSel && admin.status) statusSel.value = admin.status;
+  if (branchSel) {
+    const target = String(admin.branchName || '').trim().toLowerCase();
+    const matchOpt = [...branchSel.options].find(opt =>
+      opt.value.toLowerCase() === target || opt.textContent.trim().toLowerCase() === target
+    );
+    branchSel.value = matchOpt ? matchOpt.value : '';
+  }
+});
+
+function openAdminModal(initialMode = 'create'){
+  editingAdminEmail = null;
+  ['adminFName','adminLName','adminEmail','adminPhone','adminPassword','adminConfirmPassword'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  });
+  const roleEl = document.getElementById('adminRole');
+  const statusEl = document.getElementById('adminStatus');
+  if (roleEl) roleEl.value = 'Branch Manager';
+  if (statusEl) statusEl.value = 'Active';
+  setAdminModalMode(initialMode);
+  openModal('adminModal');
 }
 
 async function loadBranchAdmins() {
-  const tbody = document.getElementById('managerRows');
-  if (!tbody) return;
   try {
     const res = await fetch('/api/v1/admin/branch-admins', { credentials: 'include' });
     if (!res.ok) throw new Error('Could not load branch admin accounts.');
     const payload = await res.json();
-    const items = Array.isArray(payload.items) ? payload.items : [];
-    const mgrKpi = document.getElementById('branchManagersKpi');
-    if (mgrKpi) mgrKpi.textContent = String(items.length);
-    if (!items.length) {
-      tbody.innerHTML = '<tr><td colspan="5" class="muted">No branch admin accounts found.</td></tr>';
-      return;
-    }
-    tbody.replaceChildren(...items.map(renderAdminManagerRow));
-  } catch (err) {
-    tbody.innerHTML = `<tr><td colspan="5" role="alert" style="color:#a61d24;">Error loading branch admins: ${String(err.message || 'Connection failed').replace(/[<>&]/g, '')}</td></tr>`;
+    branchAdminsCache = Array.isArray(payload.items) ? payload.items : [];
+    populateAssignAdminSelect();
+  } catch (_err) {
+    // Keep cached list if request fails transiently
   }
 }
 
 async function saveAdmin(){
-  const fname=document.getElementById('adminFName').value.trim();
-  const lname=document.getElementById('adminLName').value.trim();
-  const email=document.getElementById('adminEmail').value.trim();
-  const phone=document.getElementById('adminPhone').value.trim();
-  const pass=document.getElementById('adminPassword').value;
-  const confirmPass=document.getElementById('adminConfirmPassword').value;
+  let adminRequestBody;
 
-  const isEditing = Boolean(editingAdminEmail);
-  if(!fname||!lname||!email||!phone||(!isEditing && !pass)){
-    alert('Please fill in all required fields.'); return;
+  if (adminModalMode === 'assign') {
+    const selectedEmail = document.getElementById('assignAdminSelect')?.value || '';
+    const targetBranch = document.getElementById('assignAdminBranch')?.value || '';
+    const targetRole = document.getElementById('assignAdminRole')?.value || 'Branch Manager';
+    const targetStatus = document.getElementById('assignAdminStatus')?.value || 'Active';
+    const admin = branchAdminsCache.find(a => (a.email || String(a.id || '')) === selectedEmail);
+    if (!admin) {
+      alert('Please select an existing admin account to assign.');
+      return;
+    }
+    if (!targetBranch) {
+      alert('Please select a branch to assign this admin to.');
+      return;
+    }
+    const nameParts = String(admin.name || admin.email || 'Branch Admin').trim().split(/\s+/);
+    const firstName = nameParts[0] || 'Branch';
+    const lastName = nameParts.slice(1).join(' ') || 'Admin';
+    adminRequestBody = {
+      firstName,
+      lastName,
+      email: admin.email,
+      previousEmail: admin.email,
+      phone: admin.phone || '',
+      role: targetRole,
+      branchName: targetBranch,
+      status: targetStatus,
+      password: ''
+    };
+  } else {
+    const fname = document.getElementById('adminFName').value.trim();
+    const lname = document.getElementById('adminLName').value.trim();
+    const email = document.getElementById('adminEmail').value.trim();
+    const phone = document.getElementById('adminPhone').value.trim();
+    const pass = document.getElementById('adminPassword').value;
+    const confirmPass = document.getElementById('adminConfirmPassword').value;
+
+    const role = document.getElementById('adminRole').value;
+    const branch = document.getElementById('adminBranch').value;
+    const status = document.getElementById('adminStatus').value;
+
+    const isEditing = Boolean(editingAdminEmail);
+    if (!fname || !lname || !email || !phone || !branch || (!isEditing && !pass)) {
+      alert('Please fill in all required fields including Assigned Branch.'); return;
+    }
+    if (pass && pass.length < 12) {
+      alert('Temporary password must be at least 12 characters.'); return;
+    }
+    if (pass && pass !== confirmPass) {
+      alert('Passwords do not match.'); return;
+    }
+
+    adminRequestBody = {
+      firstName: fname,
+      lastName: lname,
+      email,
+      ...(editingAdminEmail ? { previousEmail: editingAdminEmail } : {}),
+      phone,
+      role,
+      branchName: branch,
+      status,
+      password: pass
+    };
   }
-  if(pass && pass.length < 12){
-    alert('Temporary password must be at least 12 characters.'); return;
-  }
-  if(pass && pass !== confirmPass){
-    alert('Passwords do not match.'); return;
-  }
-
-  const role = document.getElementById('adminRole').value;
-  const branch = document.getElementById('adminBranch').value;
-  const status = document.getElementById('adminStatus').value;
-
-  let savedItem = {
-    name: `${fname} ${lname}`,
-    email,
-    phone,
-    role,
-    branchName: branch,
-    status
-  };
-
-  const adminRequestBody = {
-    firstName: fname,
-    lastName: lname,
-    email,
-    ...(editingAdminEmail ? { previousEmail: editingAdminEmail } : {}),
-    phone,
-    role,
-    branchName: branch,
-    status,
-    password: pass
-  };
 
   try {
-    const payload = window.ownerAdminApi?.createBranchAdmin
-      ? await window.ownerAdminApi.createBranchAdmin(adminRequestBody)
-      : await (async () => {
-          const csrfRes = await fetch('/api/v1/auth/csrf', { credentials: 'include' });
-          const csrfData = csrfRes.ok ? await csrfRes.json() : {};
-          const res = await fetch('/api/v1/admin/branch-admins', {
-            method: 'POST',
-            credentials: 'include',
-            headers: {
-              'Content-Type': 'application/json',
-              ...(csrfData.csrfToken ? { 'X-CSRF-Token': csrfData.csrfToken } : {})
-            },
-            body: JSON.stringify(adminRequestBody)
-          });
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok) throw new Error(data.error || 'Could not save branch admin account.');
-          return data;
-        })();
-    if (payload.item) savedItem = payload.item;
+    if (window.ownerAdminApi?.createBranchAdmin) {
+      await window.ownerAdminApi.createBranchAdmin(adminRequestBody);
+    } else {
+      const csrfRes = await fetch('/api/v1/auth/csrf', { credentials: 'include' });
+      const csrfData = csrfRes.ok ? await csrfRes.json() : {};
+      const res = await fetch('/api/v1/admin/branch-admins', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(csrfData.csrfToken ? { 'X-CSRF-Token': csrfData.csrfToken } : {})
+        },
+        body: JSON.stringify(adminRequestBody)
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Could not save branch admin account.');
+    }
   } catch (err) {
     alert(err.message || 'Could not save branch admin account.');
     return;
   }
 
-  await loadBranchAdmins();
+  await Promise.all([loadBranchAdmins(), loadBranchesFromDb()]);
   closeModal('adminModal');
-  alert('Branch admin account saved!');
+  alert(adminModalMode === 'assign' ? 'Admin assigned to branch!' : 'Branch admin account created!');
 }
 
 let dbBranchReportsCache = [];
@@ -658,6 +759,11 @@ async function loadBranchReportsFromDb() {
         rawReportData: rd
       };
     });
+    const reportsWeekEl = document.getElementById('branchReportsWeekKpi');
+    if (reportsWeekEl) {
+      const weeklyReports = dbBranchReportsCache.filter(r => isDateInCurrentWeek(r.reportDate || r.submittedAt)).length;
+      reportsWeekEl.textContent = String(weeklyReports);
+    }
     renderBranchReports();
   } catch (err) {
     if (tbody) {
@@ -688,6 +794,11 @@ async function loadStockRequestsFromDb() {
       status: n.status || 'Pending',
       rawDetails: n.details || {}
     }));
+    const stockWeekEl = document.getElementById('stockRequestsWeekKpi');
+    if (stockWeekEl) {
+      const weeklyStockReqs = dbStockRequestsCache.filter(r => isDateInCurrentWeek(r.createdAt)).length;
+      stockWeekEl.textContent = String(weeklyStockReqs);
+    }
     renderStockRequests();
   } catch (err) {
     tbody.innerHTML = `<tr><td colspan="9" role="alert" style="color:#a61d24;">Error loading stock requests: ${String(err.message || 'Connection failed').replace(/[<>&]/g, '')}</td></tr>`;
@@ -813,6 +924,7 @@ function renderStockRequests() {
 
 window.refreshOwnerBranchManagement = function () {
   loadBranchesFromDb();
+  loadWeeklyCombinedSales();
   loadBranchAdmins();
   loadBranchReportsFromDb();
   loadStockRequestsFromDb();

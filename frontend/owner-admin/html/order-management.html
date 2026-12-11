@@ -19,24 +19,14 @@
   <section class="section">
     <div class="kpi-grid">
       <div class="card">
-        <div class="kpi-label">Pending Package Orders</div>
-        <div class="kpi-value" id="kpiPendingPackageOrders">0</div>
-        <div class="kpi-delta up">Awaiting confirmation or completion</div>
+        <div class="kpi-label">Awaiting Confirmation</div>
+        <div class="kpi-value" id="kpiAwaitingConfirmation">0</div>
+        <div class="kpi-delta up">Orders &amp; bookings awaiting confirmation</div>
       </div>
       <div class="card">
-        <div class="kpi-label">Cake Orders</div>
-        <div class="kpi-value" id="kpiCakeOrders">0</div>
-        <div class="kpi-delta up">Preset &amp; custom cake bookings</div>
-      </div>
-      <div class="card">
-        <div class="kpi-label">Completed Cake Orders</div>
-        <div class="kpi-value" id="kpiCompletedCakeOrders">0</div>
-        <div class="kpi-delta up">Delivered or picked up</div>
-      </div>
-      <div class="card">
-        <div class="kpi-label">Package Orders</div>
-        <div class="kpi-value" id="kpiPackageOrders">0</div>
-        <div class="kpi-delta up">All package &amp; catering bookings</div>
+        <div class="kpi-label">Unpaid Service</div>
+        <div class="kpi-value" id="kpiUnpaidService">0</div>
+        <div class="kpi-delta up">Active orders &amp; bookings awaiting payment</div>
       </div>
     </div>
   </section>
@@ -45,6 +35,17 @@
   <section class="section">
     <div class="order-filter-toolbar">
       <input class="order-filter-input" type="search" id="ownerOrdSearch" placeholder="Search by order #, customer, branch, or item…">
+      <select class="order-filter-select" id="ownerOrdPeriod" aria-label="Filter by date">
+        <option value="">All dates</option>
+        <option value="today">Today</option>
+        <option value="week">This Week</option>
+        <option value="month">This Month</option>
+      </select>
+      <select class="order-filter-select" id="ownerOrdPayment" aria-label="Filter by payment">
+        <option value="">All payments</option>
+        <option value="paid">Paid</option>
+        <option value="unpaid">Unpaid</option>
+      </select>
       <select class="order-filter-select" id="ownerOrdStatus" aria-label="Filter by status">
         <option value="">All statuses</option>
         <option value="Pending">Pending</option>
@@ -53,19 +54,6 @@
         <option value="Ready">Ready</option>
         <option value="Completed">Completed</option>
         <option value="Cancelled">Cancelled</option>
-      </select>
-      <select class="order-filter-select" id="ownerOrdType" aria-label="Filter by type">
-        <option value="">All types</option>
-        <option value="Custom">Custom Cake</option>
-        <option value="menu">Preset / Menu</option>
-        <option value="Package">Package</option>
-        <option value="POS">POS</option>
-      </select>
-      <select class="order-filter-select" id="ownerOrdPeriod" aria-label="Filter by period">
-        <option value="">All dates</option>
-        <option value="today">Today</option>
-        <option value="week">This Week</option>
-        <option value="month">This Month</option>
       </select>
     </div>
   </section>

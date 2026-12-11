@@ -19,8 +19,11 @@ body{font-family:'Inter','Segoe UI',system-ui,sans-serif;background:linear-gradi
 @media(max-width:768px){.kpi-grid{grid-template-columns:1fr;}}
 .kpi-label{font-size:12px;color:var(--text-muted);font-weight:600;text-transform:uppercase;letter-spacing:0.06em;}
 .kpi-value{font-size:26px;font-weight:800;color:#3A2830;margin-top:10px;}
-.kpi-delta{font-size:12px;font-weight:600;margin-top:8px;}
+.kpi-delta{font-size:12px;font-weight:600;margin-top:8px;color:var(--text-muted);}
 .kpi-delta.up{color:var(--teal-700);}
+.admin-mode-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:16px;padding:4px;border-radius:12px;background:var(--sakura-100);border:1px solid var(--card-border);}
+.admin-mode-tab{padding:9px 12px;border:0;border-radius:9px;background:transparent;color:var(--text-muted);font-family:inherit;font-size:12.5px;font-weight:700;cursor:pointer;transition:all .16s;}
+.admin-mode-tab.is-active{background:#FFFFFF;color:#9A4560;box-shadow:0 2px 8px rgba(154,69,96,0.12);}
 
 /* Show up to three branches at once and scroll when the list grows. */
 .branch-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;}

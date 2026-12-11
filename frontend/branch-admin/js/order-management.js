@@ -837,7 +837,7 @@
      ============================================================ */
   const q = $('#ordSearch');
   const s = $('#ordStatus');
-  const t = $('#ordType');
+  const payFilter = $('#ordPayment');
 
   const PRODUCTION_STATUSES = [
     'Pending',
@@ -1421,21 +1421,27 @@
     return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
   }
 
+  function normalizeBranchPaymentBucket(rawPayment) {
+    const val = String(rawPayment || '').trim().toLowerCase();
+    if (val === 'paid' || val === 'completed' || val === 'succeeded') return 'paid';
+    return 'unpaid';
+  }
+
   function applyFilters(){
     const term = q.value.toLowerCase().trim();
-    const st = s.value.toLowerCase().trim();
-    const tp = t.value.toLowerCase().trim();
+    const st = s ? s.value.toLowerCase().trim() : '';
+    const pay = payFilter ? payFilter.value.toLowerCase().trim() : '';
     const pr = p ? p.value.toLowerCase().trim() : '';
-    const hasFilter = Boolean(term || st || tp || pr);
+    const hasFilter = Boolean(term || st || pay || pr);
     let totalDataRows = 0;
     let shown = 0;
 
-    $$('#ordTable tbody tr, #bookingRows tr').forEach(tr => {
+    $$('#ordTable tbody tr, #bookingRows tr, #branchPosRows tr').forEach(tr => {
       if (tr.querySelector('.table-empty') || tr.querySelector('[role="alert"]')) return;
       totalDataRows += 1;
       const rowStatus = String(tr.dataset.status || '').toLowerCase();
-      const rowType = String(tr.dataset.type || '').toLowerCase();
-      const typeMatches = !tp || rowType === tp || rowType.includes(tp);
+      const rowPay = String(tr.dataset.paymentStatus || '').toLowerCase();
+      const paymentMatches = !pay || rowPay === pay;
       const periodMatches = !pr
         || matchesPeriodFilter(tr.dataset.createdIsoDate || '', pr)
         || matchesPeriodFilter(tr.dataset.scheduledIsoDate || '', pr)
@@ -1443,7 +1449,7 @@
       const ok =
         (!term || (tr.dataset.search || tr.textContent).toLowerCase().indexOf(term) !== -1) &&
         (!st || rowStatus === st || rowStatus.includes(st)) &&
-        typeMatches &&
+        paymentMatches &&
         periodMatches;
       tr.style.display = ok ? '' : 'none';
       if(ok) shown++;
@@ -1453,8 +1459,8 @@
   }
 
   q.addEventListener('input', applyFilters);
-  s.addEventListener('change', applyFilters);
-  t.addEventListener('change', applyFilters);
+  s?.addEventListener('change', applyFilters);
+  payFilter?.addEventListener('change', applyFilters);
   p?.addEventListener('change', applyFilters);
 
   /* ============================================================
@@ -1484,14 +1490,21 @@
           });
       const allOrders = Array.isArray(payload.orders) ? payload.orders : [];
       const orders = allOrders.filter(o => String(o.channel || '').toLowerCase() !== 'pos' && String(o.orderType || '').toLowerCase() !== 'pos');
+      const posOrders = allOrders
+        .filter(o => String(o.channel || '').toLowerCase() === 'pos' || String(o.orderType || '').toLowerCase() === 'pos')
+        .slice()
+        .sort((a, b) => {
+          const ta = new Date(a.createdAt || a.orderDate || 0).getTime() || 0;
+          const tb = new Date(b.createdAt || b.orderDate || 0).getTime() || 0;
+          if (tb !== ta) return tb - ta;
+          return (Number(b.id) || 0) - (Number(a.id) || 0);
+        });
       const bookings = Array.isArray(payload.bookings) ? payload.bookings : [];
       backendOrders = orders;
       backendBookings = bookings;
-      canControlProductionStatus = Boolean(
-        payload.permissions?.canControlProductionStatus
-        ?? payload.permissions?.canUpdateOrderStatus
-      );
-      const viewBtnLabel = canControlProductionStatus ? 'View / Update' : 'View';
+      // Branch Order & Booking Management is view-only
+      canControlProductionStatus = false;
+      const viewBtnLabel = 'View';
 
       const orderTbody = $('#ordTable tbody');
       if (orderTbody) {
@@ -1511,6 +1524,7 @@
             const itemSummary = (order.items || []).map(i => i.product?.name || (i.customCakeRequest ? `Custom Cake (${i.customCakeRequest.occasion})` : 'Item')).join(', ');
             tr.dataset.type = orderType;
             tr.dataset.status = prodStatus;
+            tr.dataset.paymentStatus = normalizeBranchPaymentBucket(order.paymentStatus);
             tr.dataset.item = itemSummary || orderType;
             tr.dataset.createdIsoDate = toBranchLocalIsoDate(order.createdAt || order.orderDate);
         tr.dataset.scheduledIsoDate = toBranchLocalIsoDate(order.deliveryDate);
@@ -1572,6 +1586,7 @@
             tr.dataset.booking = 'true';
             tr.dataset.type = 'Package';
             tr.dataset.status = bStatus;
+            tr.dataset.paymentStatus = normalizeBranchPaymentBucket(booking.paymentStatus);
             tr.dataset.item = pkgTitle;
             tr.dataset.createdIsoDate = toBranchLocalIsoDate(booking.createdAt);
         tr.dataset.scheduledIsoDate = toBranchLocalIsoDate(booking.eventDate);
@@ -1612,27 +1627,67 @@
           }));
         }
       }
-      const cakeOrdersList = orders.filter(
-        o => String(o.channel || '').toLowerCase() !== 'pos' && String(o.orderType || '').toLowerCase() !== 'pos'
-      );
-      const completedCakeCount = cakeOrdersList.filter(o => {
-        const st = String(o.status || '').trim().toLowerCase();
-        const prodSt = String(o.productionStatus || '').trim().toLowerCase();
-        return st === 'completed' || prodSt === 'completed';
+      const posTbody = $('#branchPosRows');
+      if (posTbody) {
+        if (!posOrders.length) {
+          posTbody.innerHTML = '<tr><td colspan="5" class="table-empty">No POS orders recorded yet.</td></tr>';
+        } else {
+          posTbody.replaceChildren(...posOrders.map(order => {
+            const tr = document.createElement('tr');
+            const posNum = order.orderNumber || `#POS-${order.id}`;
+            const posCust = order.customer?.name || 'Walk-in Guest';
+            const posBranch = order.branch?.name || (order.branchId ? `Branch #${order.branchId}` : 'Branch');
+            const posStatus = order.paymentStatus === 'completed' ? 'Completed' : String(order.status || 'Pending');
+            const posStatusLabel = order.paymentStatus === 'completed' ? 'Paid / Completed' : String(order.status || 'Pending');
+            tr.dataset.type = 'POS';
+            tr.dataset.status = posStatus;
+            tr.dataset.paymentStatus = normalizeBranchPaymentBucket(order.paymentStatus || (posStatus === 'Completed' ? 'paid' : 'unpaid'));
+            tr.dataset.createdIsoDate = toBranchLocalIsoDate(order.createdAt || order.orderDate);
+            tr.dataset.scheduledIsoDate = '';
+            tr.dataset.isoDate = tr.dataset.createdIsoDate;
+            tr.dataset.search = `${posNum} ${posCust} ${posBranch} pos ${posStatus} ${posStatusLabel}`.toLowerCase();
+            [posNum, posCust, posBranch, fmtMoney(order.totalAmount)].forEach((val, idx) => {
+              const td = document.createElement('td');
+              td.textContent = val;
+              if (idx === 0) td.className = 'order-id-cell';
+              tr.append(td);
+            });
+            const statusTd = document.createElement('td');
+            const badge = document.createElement('span');
+            badge.className = `status-badge ${statusBadgeClass(posStatus)}`;
+            badge.textContent = posStatusLabel;
+            statusTd.append(badge);
+            tr.append(statusTd);
+            return tr;
+          }));
+        }
+      }
+
+      const isTerminal = val => ['completed', 'cancelled'].includes(String(val || '').trim().toLowerCase());
+      const isAwaitingStatus = val => {
+        const sv = String(val || '').trim().toLowerCase();
+        return !sv || sv === 'pending' || sv === 'booking requested' || sv === 'awaiting confirmation' || sv === 'quote requested' || sv === 'under review';
+      };
+      const awaitingOrders = orders.filter(o => {
+        if (isTerminal(o.status) || isTerminal(o.productionStatus)) return false;
+        return o.priceConfirmed === false || isAwaitingStatus(o.status) || isAwaitingStatus(o.productionStatus);
       }).length;
-      const pendingPackageCount = bookings.filter(b => {
-        const st = String(b.status || '').trim().toLowerCase();
-        const bSt = String(b.bookingStatus || '').trim().toLowerCase();
-        return !['completed', 'cancelled'].includes(st) && !['completed', 'cancelled'].includes(bSt);
+      const awaitingBookings = bookings.filter(b => {
+        if (isTerminal(b.status) || isTerminal(b.bookingStatus)) return false;
+        return b.priceConfirmed === false || isAwaitingStatus(b.status) || isAwaitingStatus(b.bookingStatus);
       }).length;
-      const elPendingPkg = $('#kpiPendingPackageOrders');
-      const elCake = $('#kpiCakeOrders');
-      const elCompletedCake = $('#kpiCompletedCakeOrders');
-      const elPkg = $('#kpiPackageOrders');
-      if (elPendingPkg) elPendingPkg.textContent = String(pendingPackageCount);
-      if (elCake) elCake.textContent = String(cakeOrdersList.length);
-      if (elCompletedCake) elCompletedCake.textContent = String(completedCakeCount);
-      if (elPkg) elPkg.textContent = String(bookings.length);
+      const unpaidOrders = orders.filter(o => {
+        if (String(o.status || '').trim().toLowerCase() === 'cancelled' || String(o.productionStatus || '').trim().toLowerCase() === 'cancelled') return false;
+        return normalizeBranchPaymentBucket(o.paymentStatus) === 'unpaid';
+      }).length;
+      const unpaidBookings = bookings.filter(b => {
+        if (String(b.status || '').trim().toLowerCase() === 'cancelled' || String(b.bookingStatus || '').trim().toLowerCase() === 'cancelled') return false;
+        return normalizeBranchPaymentBucket(b.paymentStatus) === 'unpaid';
+      }).length;
+      const elAwaiting = $('#kpiAwaitingConfirmation');
+      const elUnpaid = $('#kpiUnpaidService');
+      if (elAwaiting) elAwaiting.textContent = String(awaitingOrders + awaitingBookings);
+      if (elUnpaid) elUnpaid.textContent = String(unpaidOrders + unpaidBookings);
       applyFilters();
     } catch (error) {
       console.error('Could not load branch orders and bookings from database:', error);

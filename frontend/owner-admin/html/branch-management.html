@@ -14,7 +14,7 @@
       <p class="page-subtitle">See how each branch is doing and manage branch managers.</p>
     </div>
     <div class="flex gap-8">
-      <button class="btn btn-outline" onclick="openAdminModal()">Create Admin Account</button>
+      <button class="btn btn-outline" onclick="openAdminModal()">Create/Assign Admin</button>
       <button class="btn btn-teal" onclick="openBranchModal()">+ Add Branch</button>
     </div>
   </header>
@@ -23,19 +23,19 @@
   <section class="section">
     <div class="kpi-grid">
       <div class="card">
-        <div class="kpi-label">Total Branches</div>
-        <div class="kpi-value" id="branchCount">0</div>
-        <div class="kpi-delta" id="branchStatusSummary">Loading branches…</div>
-      </div>
-      <div class="card">
         <div class="kpi-label">Combined Sales</div>
         <div class="kpi-value" id="combinedSalesKpi">₱0</div>
-        <div class="kpi-delta">Across all active branches</div>
+        <div class="kpi-delta">This Week</div>
       </div>
       <div class="card">
-        <div class="kpi-label">Branch Managers</div>
-        <div class="kpi-value" id="branchManagersKpi">0</div>
-        <div class="kpi-delta">Active</div>
+        <div class="kpi-label">Stock Requests</div>
+        <div class="kpi-value" id="stockRequestsWeekKpi">0</div>
+        <div class="kpi-delta">This Week</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Branch Reports</div>
+        <div class="kpi-value" id="branchReportsWeekKpi">0</div>
+        <div class="kpi-delta">This Week</div>
       </div>
     </div>
   </section>
@@ -104,20 +104,6 @@
           </thead>
           <tbody id="stockRequestRows">
             <tr><td colspan="9" class="muted">Loading branch stock requests…</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </div>
-  </section>
-
-  <section class="section">
-    <div class="card">
-      <div class="card-title">Branch User Accounts</div>
-      <div class="table-wrap">
-        <table class="table">
-          <thead><tr><th>Name</th><th>Branch</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead>
-          <tbody id="managerRows">
-            <tr><td colspan="5" class="muted">No branch admin accounts found.</td></tr>
           </tbody>
         </table>
       </div>
@@ -264,32 +250,70 @@
   </div>
 </div>
 
-<!-- Create Admin Account Modal -->
+<!-- Create / Assign Admin Modal -->
 <div class="modal-overlay" id="adminModal">
   <div class="modal">
-    <div class="modal-header"><div class="modal-title">Create Admin Account</div></div>
+    <div class="modal-header"><div class="modal-title" id="adminModalTitle">Create / Assign Admin</div></div>
     <div class="modal-body">
-      <div class="form-row">
-        <div class="form-group"><label class="form-label">First Name *</label><input class="form-input" id="adminFName" placeholder="First name"></div>
-        <div class="form-group"><label class="form-label">Last Name *</label><input class="form-input" id="adminLName" placeholder="Last name"></div>
+      <div class="admin-mode-tabs" role="tablist" aria-label="Admin action mode">
+        <button type="button" class="admin-mode-tab is-active" id="adminTabCreate" role="tab" aria-selected="true" onclick="setAdminModalMode('create')">Create New Admin</button>
+        <button type="button" class="admin-mode-tab" id="adminTabAssign" role="tab" aria-selected="false" onclick="setAdminModalMode('assign')">Assign Existing Admin</button>
       </div>
-      <div class="form-group"><label class="form-label">Email Address *</label><input class="form-input" id="adminEmail" type="email" placeholder="name@angelizcakes.com"></div>
-      <div class="form-row">
-        <div class="form-group"><label class="form-label">Contact Number *</label><input class="form-input" id="adminPhone" placeholder="09XX XXX XXXX"></div>
-        <div class="form-group"><label class="form-label">Role *</label><select class="form-select" id="adminRole"><option>Branch Manager</option><option>Super Admin</option></select></div>
+
+      <div id="adminCreatePanel">
+        <div class="form-row">
+          <div class="form-group"><label class="form-label">First Name *</label><input class="form-input" id="adminFName" placeholder="First name"></div>
+          <div class="form-group"><label class="form-label">Last Name *</label><input class="form-input" id="adminLName" placeholder="Last name"></div>
+        </div>
+        <div class="form-group"><label class="form-label">Email Address *</label><input class="form-input" id="adminEmail" type="email" placeholder="name@angelizcakes.com"></div>
+        <div class="form-row">
+          <div class="form-group"><label class="form-label">Contact Number *</label><input class="form-input" id="adminPhone" placeholder="09XX XXX XXXX"></div>
+          <div class="form-group"><label class="form-label">Role *</label><select class="form-select" id="adminRole"><option>Branch Manager</option><option>Super Admin</option></select></div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label class="form-label">Assigned Branch *</label><select class="form-select" id="adminBranch"><option value="">Select branch…</option></select></div>
+          <div class="form-group"><label class="form-label">Account Status *</label><select class="form-select" id="adminStatus"><option>Active</option><option>Inactive</option></select></div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label class="form-label">Temporary Password *</label><input class="form-input" id="adminPassword" type="password" placeholder="Min. 12 characters"></div>
+          <div class="form-group"><label class="form-label">Confirm Password *</label><input class="form-input" id="adminConfirmPassword" type="password" placeholder="Re-enter password"></div>
+        </div>
       </div>
-      <div class="form-row">
-        <div class="form-group"><label class="form-label">Assigned Branch *</label><select class="form-select" id="adminBranch"><option value="">Select branch…</option></select></div>
-        <div class="form-group"><label class="form-label">Account Status *</label><select class="form-select" id="adminStatus"><option>Active</option><option>Inactive</option></select></div>
-      </div>
-      <div class="form-row">
-        <div class="form-group"><label class="form-label">Temporary Password *</label><input class="form-input" id="adminPassword" type="password" placeholder="Min. 12 characters"></div>
-        <div class="form-group"><label class="form-label">Confirm Password *</label><input class="form-input" id="adminConfirmPassword" type="password" placeholder="Re-enter password"></div>
+
+      <div id="adminAssignPanel" hidden>
+        <div class="form-group">
+          <label class="form-label" for="assignAdminSelect">Select Admin Account *</label>
+          <select class="form-select" id="assignAdminSelect">
+            <option value="">Select an existing admin…</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="assignAdminBranch">Assign to Branch *</label>
+          <select class="form-select" id="assignAdminBranch">
+            <option value="">Select branch…</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="assignAdminRole">Role</label>
+            <select class="form-select" id="assignAdminRole">
+              <option>Branch Manager</option>
+              <option>Super Admin</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="assignAdminStatus">Account Status</label>
+            <select class="form-select" id="assignAdminStatus">
+              <option>Active</option>
+              <option>Inactive</option>
+            </select>
+          </div>
+        </div>
       </div>
     </div>
     <div class="modal-footer">
       <button class="btn btn-outline" onclick="closeModal('adminModal')">Cancel</button>
-      <button class="btn btn-teal" onclick="saveAdmin()">Create Account</button>
+      <button class="btn btn-teal" id="adminModalSubmitBtn" onclick="saveAdmin()">Create Account</button>
     </div>
   </div>
 </div>
