@@ -49,29 +49,35 @@
 
   <!-- REPORTS SECTION -->
   <section class="section">
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
-      <div class="section-title" style="margin:0;">Daily Branch Operation Summary</div>
-      <select id="branchReportBranchFilter" aria-label="Filter daily reports by branch" style="padding:7px 12px;border-radius:10px;border:1px solid #e4c5d0;background:#fff;color:#3a2830;font:inherit;font-size:0.86rem;min-width:200px;">
-        <option value="">All Branches</option>
-      </select>
-    </div>
-    <div class="card">
-      <div class="table-wrap">
-        <table class="table">
+    <div class="sbr-card">
+      <div class="sbr-head">
+        <svg class="sbr-ico" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
+        <h2>Submitted Branch Reports</h2>
+        <div class="sbr-head-right">
+          <select id="branchReportBranchFilter" class="sbr-branch-filter" aria-label="Filter daily reports by branch">
+            <option value="">All Branches</option>
+          </select>
+          <span class="sbr-count" id="branchReportCount">0 reports</span>
+        </div>
+      </div>
+
+      <div class="sbr-table-wrap">
+        <table class="sbr-table">
           <thead>
             <tr>
-              <th>Date</th>
+              <th>Report ID</th>
               <th>Branch</th>
-              <th>Total Sales</th>
-              <th>POS Transactions</th>
-              <th>Deliveries</th>
-              <th>Successful Orders</th>
+              <th>Report Date</th>
+              <th>Products</th>
+              <th>Delivered</th>
+              <th>Sold</th>
+              <th>Waste</th>
               <th>Status</th>
               <th>Action</th>
             </tr>
           </thead>
           <tbody id="branchReportRows">
-            <tr><td colspan="8" class="muted">No branch reports have been submitted yet.</td></tr>
+            <tr><td colspan="9" class="muted">No branch reports have been submitted yet.</td></tr>
           </tbody>
         </table>
       </div>
@@ -318,21 +324,39 @@
   </div>
 </div>
 
-<!-- Comprehensive Report View Modal -->
-<div class="modal-overlay" id="reportViewModal">
-  <div class="modal" style="max-width:750px;">
-    <div class="modal-header">
-      <div class="modal-title" id="reportViewTitle">Daily Branch Operation Summary</div>
+<!-- Branch Report Details Modal -->
+<div class="modal-overlay sbr-modal-overlay" id="reportViewModal" role="dialog" aria-modal="true" aria-labelledby="reportViewTitle">
+  <div class="sbr-modal" role="document">
+    <div class="sbr-modal-head">
+      <div class="sbr-modal-head-top">
+        <div>
+          <h2 class="sbr-modal-title" id="reportViewTitle">
+            <svg class="sbr-ico" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
+            Branch Report Details
+          </h2>
+          <p class="sbr-modal-sub">Full inventory report as submitted by the branch manager.</p>
+        </div>
+        <button type="button" class="sbr-modal-close" onclick="closeModal('reportViewModal')" aria-label="Close">×</button>
+      </div>
+      <div class="sbr-modal-meta" id="reportViewMeta"></div>
     </div>
-    <div class="modal-body" id="reportViewContent">
-      <!-- Content will be dynamically injected here based on branch and date -->
-    </div>
-    <div class="modal-footer">
-      <button class="btn btn-outline" onclick="closeModal('reportViewModal')">Close</button>
-      <button class="btn btn-teal" id="markReportReviewedBtn" type="button" onclick="markCurrentReportReviewed()">Mark as Reviewed</button>
+
+    <div class="sbr-modal-body" id="reportViewContent"></div>
+
+    <div class="sbr-modal-foot">
+      <div class="sbr-modal-foot-meta" id="reportViewFootMeta"></div>
+      <div class="sbr-modal-foot-actions">
+        <button type="button" class="sbr-btn" onclick="closeModal('reportViewModal')">Close</button>
+        <button type="button" class="sbr-btn sbr-btn-primary" id="markReportReviewedBtn" onclick="markCurrentReportReviewed()">
+          <svg class="sbr-ico" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>
+          Acknowledge Report
+        </button>
+      </div>
     </div>
   </div>
 </div>
+
+<div class="sbr-toast-container" id="branchReportToastContainer"></div>
 
 <script src="../js/branch-management.js"></script>
 </body>

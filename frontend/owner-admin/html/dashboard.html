@@ -21,7 +21,20 @@
   <!-- KPIs -->
   <section class="section">
     <div class="grid grid-4">
-      <div class="card"><div class="kpi-label">Total Sales</div><div class="kpi-value" id="dashTotalSales">₱0</div><div class="kpi-delta" id="dashTotalSalesDelta">From completed orders</div></div>
+      <div class="card">
+        <div class="kpi-label">Total Sales</div>
+        <div class="kpi-tax-stack">
+          <div class="kpi-tax-line">
+            <span class="kpi-tax-key">Before Tax:</span>
+            <strong class="kpi-tax-val" id="dashTotalSalesBeforeTax">₱0.00</strong>
+          </div>
+          <div class="kpi-tax-line">
+            <span class="kpi-tax-key">BIR Taxed:</span>
+            <strong class="kpi-tax-val kpi-tax-net" id="dashTotalSalesTaxed">₱0.00</strong>
+          </div>
+        </div>
+        <div class="kpi-delta" id="dashTotalSalesDelta">Overall sales · 2% BIR tax</div>
+      </div>
       <div class="card"><div class="kpi-label">Total Booking</div><div class="kpi-value" id="dashTotalOrders">0</div><div class="kpi-delta" id="dashTotalOrdersDelta">Across all branches</div></div>
       <div class="card">
         <div class="kpi-label">Top Customers</div>
@@ -60,6 +73,17 @@
           <span style="font-size:11px;">Click a branch to filter its channels</span>
         </div>
       </div>
+    </div>
+  </section>
+
+  <!-- Quarterly Sales & BIR Taxation (2%) -->
+  <section class="section">
+    <div class="card quarterly-tax-card">
+      <div class="card-title" style="flex-wrap:wrap;gap:10px;">
+        <span>Quarterly Sales &amp; Taxation <span class="sub">2% BIR Tax</span></span>
+        <select id="quarterlyTaxYear" class="quarterly-year-select" aria-label="Select year for quarterly sales and taxation"></select>
+      </div>
+      <div class="quarterly-tax-grid" id="quarterlyTaxGrid"></div>
     </div>
   </section>
 

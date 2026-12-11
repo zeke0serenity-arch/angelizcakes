@@ -10,10 +10,31 @@ body{font-family:'Inter','Segoe UI',system-ui,sans-serif;background:linear-gradi
 .section{margin-bottom:24px;}
 .card{background:var(--card-bg);border:1px solid var(--card-border);border-radius:var(--radius);padding:22px;box-shadow:0 4px 20px rgba(212,122,151,0.06);height:100%;display:flex;flex-direction:column;}
 .card-title{font-size:15px;font-weight:700;color:#9A4560;margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;}
+.card-title .sub{font-size:12px;font-weight:500;color:var(--text-muted);}
 .kpi-label{font-size:12px;color:var(--text-muted);font-weight:600;text-transform:uppercase;letter-spacing:0.06em;}
 .kpi-value{font-size:26px;font-weight:800;color:#3A2830;margin-top:10px;}
 .kpi-delta{font-size:12px;font-weight:600;margin-top:8px;}
 .kpi-delta.up{color:var(--teal-700);}.kpi-delta.down{color:#B91C1C;}
+.kpi-tax-stack{display:flex;flex-direction:column;gap:6px;margin-top:10px;}
+.kpi-tax-line{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;}
+.kpi-tax-key{font-size:12px;font-weight:700;color:var(--text-muted);}
+.kpi-tax-val{font-size:17px;font-weight:800;color:#3A2830;letter-spacing:-0.01em;}
+.kpi-tax-val.kpi-tax-net{color:var(--teal-700);}
+.quarterly-year-select{padding:6px 12px;border-radius:10px;border:1px solid var(--card-border);background:#FFFFFF;color:#9A4560;font:inherit;font-size:12px;font-weight:700;cursor:pointer;}
+.quarterly-year-select:focus{outline:2px solid rgba(232,160,181,0.4);border-color:var(--sakura-400);}
+.quarterly-tax-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--card-border);border-radius:16px;overflow:hidden;background:var(--sakura-50);}
+.quarter-col{padding:16px 18px;display:flex;flex-direction:column;gap:8px;border-right:1px solid var(--card-border);}
+.quarter-col:last-child{border-right:none;}
+.quarter-col-head{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:0.08em;color:#9A4560;margin-bottom:4px;}
+.quarter-row{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;color:#5A4048;}
+.quarter-row-label{font-weight:600;}
+.quarter-row-val{font-weight:700;color:#3A2830;font-variant-numeric:tabular-nums;}
+.quarter-divider{height:1px;background:var(--sakura-300);margin:6px 0;}
+.quarter-row.is-total .quarter-row-label,.quarter-row.is-total .quarter-row-val{font-weight:800;color:#3A2830;font-size:13.5px;}
+.quarter-row.is-tax .quarter-row-label{font-weight:700;color:#9A4560;}
+.quarter-row.is-tax .quarter-row-val{font-weight:800;color:#9A4560;}
+@media(max-width:1000px){.quarterly-tax-grid{grid-template-columns:repeat(2,minmax(0,1fr));}.quarter-col:nth-child(2n){border-right:none;}.quarter-col:nth-child(-n+2){border-bottom:1px solid var(--card-border);}}
+@media(max-width:640px){.quarterly-tax-grid{grid-template-columns:minmax(0,1fr);}.quarter-col{border-right:none;border-bottom:1px solid var(--card-border);}.quarter-col:last-child{border-bottom:none;}}
 .grid{display:grid;gap:16px;}
 .grid-2{grid-template-columns:repeat(2,minmax(0,1fr));}.grid-3{grid-template-columns:repeat(3,minmax(0,1fr));}.grid-4{grid-template-columns:repeat(4,minmax(0,1fr));}
 @media(max-width:1000px){.grid-4{grid-template-columns:repeat(2,1fr);}.grid-3{grid-template-columns:repeat(2,1fr);}.grid-2{grid-template-columns:1fr;}}

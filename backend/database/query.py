@@ -4177,9 +4177,10 @@ def branch_daily_report_summary():
     pos_sales = sum((Decimal(str(o.totalAmount)) for o in pos_orders), Decimal("0.00"))
 
     deliveries_list = []
+    active_inventory_list = []
     try:
-        async def load_day_deliveries(client: Prisma):
-            return await client.inventorylot.find_many(
+        async def load_day_deliveries_and_inventory(client: Prisma):
+            day_lots = await client.inventorylot.find_many(
                 where={
                     **({"branchId": branch_id} if branch_id is not None else {}),
                     "receivedAt": {"gte": start, "lt": end},
@@ -4187,15 +4188,34 @@ def branch_daily_report_summary():
                 include={"product": True},
                 order={"receivedAt": "desc"},
             )
-        lots = _db(load_day_deliveries)
+            stock_lots = await client.inventorylot.find_many(
+                where={
+                    **({"branchId": branch_id} if branch_id is not None else {}),
+                    "quantity": {"gt": 0},
+                },
+                include={"product": True},
+                order={"receivedAt": "desc"},
+            )
+            return day_lots, stock_lots
+        lots, stock_lots = _db(load_day_deliveries_and_inventory)
         deliveries_list = [
             {
                 "id": lot.id,
                 "productName": (lot.product.name if lot.product else None) or lot.itemName or f"Product #{lot.productId}",
+                "unit": (lot.unit or "pcs").strip() or "pcs",
                 "quantity": int(lot.quantity or 0),
                 "batchCode": lot.batchCode or "",
             }
             for lot in lots
+        ]
+        active_inventory_list = [
+            {
+                "id": lot.id,
+                "productName": (lot.product.name if lot.product else None) or lot.itemName or f"Product #{lot.productId}",
+                "unit": (lot.unit or "pcs").strip() or "pcs",
+                "quantity": int(lot.quantity or 0),
+            }
+            for lot in stock_lots
         ]
     except Exception:
         logger.exception("Could not load daily delivery lots for branch report summary")
@@ -4213,12 +4233,14 @@ def branch_daily_report_summary():
         "cardPayments": float(payment_totals["card"]),
         "totalTransactions": len(paid_orders),
         "deliveries": deliveries_list,
+        "activeInventory": active_inventory_list,
     }
     return jsonify({
         "summary": summary_payload,
         "posTransactions": len(pos_orders),
         "posSales": float(pos_sales),
         "deliveries": deliveries_list,
+        "activeInventory": active_inventory_list,
     })
 
 
@@ -4251,6 +4273,11 @@ def create_branch_daily_report():
     raw_cash = report_data.get("cashChecking") if isinstance(report_data.get("cashChecking"), dict) else {}
     raw_notes = report_data.get("notes")
     raw_deliveries = report_data.get("deliveryLog") if isinstance(report_data.get("deliveryLog"), list) else []
+    raw_products = report_data.get("products") if isinstance(report_data.get("products"), list) else []
+    raw_waste = report_data.get("waste") if isinstance(report_data.get("waste"), list) else []
+    raw_totals = report_data.get("totals") if isinstance(report_data.get("totals"), dict) else {}
+    raw_branch_name = str(report_data.get("branchName") or "").strip()[:160]
+    raw_branch_manager = str(report_data.get("branchManager") or "").strip()[:160]
 
     def _safe_nonneg_int(val: Any) -> int:
         if isinstance(val, bool) or val is None or val == "":
@@ -4288,6 +4315,68 @@ def create_branch_daily_report():
             raw_cash.get("cashVariance") if "cashVariance" in raw_cash else (actual_cash_val - total_sales_val),
             signed=True,
         )
+
+        sanitized_products: list[dict[str, Any]] = []
+        for item in raw_products[:200]:
+            if not isinstance(item, dict):
+                continue
+            p_name = str(item.get("name") or "").strip()[:160]
+            if not p_name:
+                continue
+            p_unit = str(item.get("unit") or "pcs").strip()[:40] or "pcs"
+            p_onhand = _safe_amount(item.get("onHandOpening"))
+            p_delivered = _safe_amount(item.get("delivered"))
+            p_sold = _safe_amount(item.get("sold"))
+            p_waste = _safe_amount(item.get("waste"))
+            p_closing = _safe_amount(
+                item.get("closingOnHand")
+                if "closingOnHand" in item
+                else (p_onhand + p_delivered - p_sold - p_waste),
+                signed=True,
+            )
+            sanitized_products.append({
+                "name": p_name,
+                "unit": p_unit,
+                "onHandOpening": p_onhand,
+                "delivered": p_delivered,
+                "sold": p_sold,
+                "waste": p_waste,
+                "closingOnHand": p_closing,
+            })
+
+        sanitized_waste: list[dict[str, Any]] = []
+        for entry in raw_waste[:200]:
+            if not isinstance(entry, dict):
+                continue
+            w_product = str(entry.get("product") or "").strip()[:160]
+            w_qty = _safe_amount(entry.get("quantity"))
+            w_reason = str(entry.get("reason") or "").strip()[:60]
+            w_label = str(entry.get("reasonLabel") or w_reason).strip()[:120]
+            if not w_product or w_qty <= 0:
+                continue
+            sanitized_waste.append({
+                "product": w_product,
+                "quantity": w_qty,
+                "reason": w_reason,
+                "reasonLabel": w_label,
+                "isExpired": bool(entry.get("isExpired", w_reason.lower() == "expired")),
+            })
+
+        total_onhand_val = round(sum(p["onHandOpening"] for p in sanitized_products), 2)
+        total_delivered_val = round(sum(p["delivered"] for p in sanitized_products), 2)
+        total_sold_val = round(sum(p["sold"] for p in sanitized_products), 2)
+        total_waste_val = round(sum(w["quantity"] for w in sanitized_waste), 2) or round(sum(p["waste"] for p in sanitized_products), 2)
+        total_expired_val = round(sum(w["quantity"] for w in sanitized_waste if w["isExpired"]), 2)
+        total_closing_val = round(sum(p["closingOnHand"] for p in sanitized_products), 2)
+        sanitized_totals = {
+            "productsTracked": len(sanitized_products),
+            "totalOnHand": _safe_amount(raw_totals.get("totalOnHand")) if "totalOnHand" in raw_totals else total_onhand_val,
+            "totalDelivered": _safe_amount(raw_totals.get("totalDelivered")) if "totalDelivered" in raw_totals else total_delivered_val,
+            "totalSold": _safe_amount(raw_totals.get("totalSold")) if "totalSold" in raw_totals else total_sold_val,
+            "totalWaste": _safe_amount(raw_totals.get("totalWaste")) if "totalWaste" in raw_totals else total_waste_val,
+            "totalExpired": _safe_amount(raw_totals.get("totalExpired")) if "totalExpired" in raw_totals else total_expired_val,
+            "totalClosing": _safe_amount(raw_totals.get("totalClosing"), signed=True) if "totalClosing" in raw_totals else total_closing_val,
+        }
     except (ValueError, InvalidOperation, TypeError) as err:
         return _json_error(str(err), 400)
 
@@ -4301,6 +4390,15 @@ def create_branch_daily_report():
         return _json_error("Report notes must be no longer than 4,000 characters", 400)
 
     report_data = {
+        "reportType": "inventory" if sanitized_products else "legacy",
+        "branchName": raw_branch_name,
+        "branchManager": raw_branch_manager,
+        "reportDate": report_date.isoformat(),
+        "products": sanitized_products,
+        "waste": sanitized_waste,
+        "totals": sanitized_totals,
+        "confirmed": bool(report_data.get("confirmed", True)),
+        "submittedAt": str(report_data.get("submittedAt") or datetime.now(timezone.utc).isoformat()),
         "orders": {
             "total": total_orders,
             "completed": completed_orders,
@@ -4387,6 +4485,85 @@ def create_branch_daily_report():
     if record is None:
         return _json_error("A report already exists for this branch and date", 409)
     return jsonify({"item": _serialize(record)}), 201
+
+
+@api.patch("/admin/branch-reports/<int:report_id>/acknowledge")
+def acknowledge_branch_daily_report(report_id: int):
+    """SuperAdmin acknowledges a branch daily report and creates an in-app notification for that branch (no email)."""
+    identity, permission_error = _require_super_admin()
+    if permission_error:
+        return permission_error
+    csrf_error = _require_csrf()
+    if csrf_error:
+        return csrf_error
+
+    ack_time = datetime.now(timezone.utc).isoformat()
+    ack_by = str(identity.get("email") or "Super Admin")
+
+    async def do_ack(client: Prisma):
+        async with client.tx(max_wait=10_000, timeout=30_000) as tx:
+            existing = await tx.branchdailyreport.find_unique(
+                where={"id": report_id},
+                include={"branch": True},
+            )
+            if existing is None:
+                return None
+            base_data = existing.reportData if isinstance(existing.reportData, dict) else {}
+            prev_status = str(base_data.get("status") or "").strip().lower()
+            updated_data = {
+                **base_data,
+                "status": "Acknowledged",
+                "acknowledgedAt": base_data.get("acknowledgedAt") or ack_time,
+                "acknowledgedBy": base_data.get("acknowledgedBy") or ack_by,
+            }
+            updated = await tx.branchdailyreport.update(
+                where={"id": report_id},
+                data=_prepare_model_data(
+                    "branchdailyreport",
+                    {"reportData": updated_data},
+                    creating=False,
+                ),
+            )
+            if prev_status not in {"acknowledged", "reviewed"} and existing.branchId:
+                report_date_str = str(existing.reportDate)[:10] if existing.reportDate else str(base_data.get("reportDate") or "")
+                branch_name = (existing.branch.name if existing.branch else None) or str(base_data.get("branchName") or f"Branch #{existing.branchId}")
+                notif_id = f"report-ack-{report_id}-{int(datetime.now().timestamp() * 1000)}-{secrets.token_hex(2)}"
+                await tx.notification.create(data=_prepare_model_data(
+                    "notification",
+                    {
+                        "id": notif_id,
+                        "branchId": int(existing.branchId),
+                        "category": "Reports",
+                        "categoryKey": "reports",
+                        "priority": "normal",
+                        "iconType": "inventory",
+                        "title": f"Daily Report Acknowledged ({report_date_str})",
+                        "message": f"Owner Admin acknowledged your daily inventory report for {branch_name} ({report_date_str}).",
+                        "details": {
+                            "reportId": report_id,
+                            "reportDate": report_date_str,
+                            "status": "Acknowledged",
+                            "acknowledgedAt": updated_data["acknowledgedAt"],
+                        },
+                    },
+                    creating=True,
+                ))
+                await tx.execute_raw(
+                    'UPDATE "Notification" SET "isReadByOwner" = $1, "isReadByBranch" = $2 WHERE "id" = $3',
+                    True,
+                    False,
+                    notif_id,
+                )
+            return updated
+
+    try:
+        updated_record = _db(do_ack)
+    except Exception:
+        logger.exception("Could not acknowledge daily report %s", report_id)
+        return _json_error("Could not acknowledge the branch report", 500)
+    if updated_record is None:
+        return _json_error("Branch report not found", 404)
+    return jsonify({"item": _serialize(updated_record)}), 200
 
 
 _BRANCH_PROD_CONTROL_COL_READY = False

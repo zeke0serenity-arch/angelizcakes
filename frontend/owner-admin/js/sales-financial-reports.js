@@ -17,12 +17,16 @@
     yearly: [0, 0, 0, 0, 0]
   };
 
+  const BIR_TAX_RATE = 0.02;
+  let latestReceivedOrders = [];
+  let latestReceivedBookings = [];
+
   // KPI data per period (populated from PostgreSQL)
   const kpiData = {
-    today:   { overall:'₱0', overallDelta:'From today\'s orders', cakes:'₱0', cakesDelta:'Custom cake orders', packages:'₱0', packagesDelta:'Package bookings', posSales:'₱0', posSalesDelta:'Walk-in POS sales' },
-    weekly:  { overall:'₱0', overallDelta:'Last 7 days', cakes:'₱0', cakesDelta:'Custom cake orders', packages:'₱0', packagesDelta:'Package bookings', posSales:'₱0', posSalesDelta:'Walk-in POS sales' },
-    monthly: { overall:'₱0', overallDelta:'Current month', cakes:'₱0', cakesDelta:'Custom cake orders', packages:'₱0', packagesDelta:'Package bookings', posSales:'₱0', posSalesDelta:'Walk-in POS sales' },
-    yearly:  { overall:'₱0', overallDelta:'Current year', cakes:'₱0', cakesDelta:'Custom cake orders', packages:'₱0', packagesDelta:'Package bookings', posSales:'₱0', posSalesDelta:'Walk-in POS sales' }
+    today:   { overallBeforeTax:'₱0.00', overallTaxed:'₱0.00', overallDelta:'From today\'s orders · 2% BIR tax', cakes:'₱0', cakesDelta:'Custom cake orders', packages:'₱0', packagesDelta:'Package bookings', posSales:'₱0', posSalesDelta:'Walk-in POS sales' },
+    weekly:  { overallBeforeTax:'₱0.00', overallTaxed:'₱0.00', overallDelta:'Last 7 days · 2% BIR tax', cakes:'₱0', cakesDelta:'Custom cake orders', packages:'₱0', packagesDelta:'Package bookings', posSales:'₱0', posSalesDelta:'Walk-in POS sales' },
+    monthly: { overallBeforeTax:'₱0.00', overallTaxed:'₱0.00', overallDelta:'Current month · 2% BIR tax', cakes:'₱0', cakesDelta:'Custom cake orders', packages:'₱0', packagesDelta:'Package bookings', posSales:'₱0', posSalesDelta:'Walk-in POS sales' },
+    yearly:  { overallBeforeTax:'₱0.00', overallTaxed:'₱0.00', overallDelta:'Current year · 2% BIR tax', cakes:'₱0', cakesDelta:'Custom cake orders', packages:'₱0', packagesDelta:'Package bookings', posSales:'₱0', posSalesDelta:'Walk-in POS sales' }
   };
 
   // ---------- STATE ----------
@@ -35,6 +39,130 @@
     return _sym() + Math.round(n);
   };
   const fmtFull = n => _sym() + Number(n || 0).toLocaleString('en-PH');
+  const fmtPeso = n => _sym() + (Number(n) || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  function renderSalesQuarterlyTaxCard() {
+    const grid = document.getElementById('salesQuarterlyTaxGrid');
+    const yearSel = document.getElementById('salesQuarterlyTaxYear');
+    if (!grid) return;
+
+    const curYear = new Date().getFullYear();
+    const yearsSet = new Set([curYear]);
+    const extractYearMonth = raw => {
+      if (!raw) return null;
+      const d = new Date(raw);
+      if (Number.isNaN(d.getTime())) return null;
+      return { year: d.getFullYear(), month: d.getMonth() };
+    };
+
+    latestReceivedOrders.forEach(o => {
+      const ym = extractYearMonth(o.createdAt || o.orderDate);
+      if (ym) yearsSet.add(ym.year);
+    });
+    latestReceivedBookings.forEach(b => {
+      const ym = extractYearMonth(b.createdAt || b.eventDate);
+      if (ym) yearsSet.add(ym.year);
+    });
+
+    const sortedYears = [...yearsSet].sort((a, b) => b - a);
+    let selectedYear = curYear;
+    if (yearSel) {
+      const prevYear = Number(yearSel.value);
+      const sig = sortedYears.join(',');
+      if (yearSel.dataset.yearSig !== sig) {
+        yearSel.dataset.yearSig = sig;
+        yearSel.replaceChildren(...sortedYears.map(y => {
+          const opt = document.createElement('option');
+          opt.value = String(y);
+          opt.textContent = String(y);
+          return opt;
+        }));
+      }
+      if (prevYear && sortedYears.includes(prevYear)) {
+        yearSel.value = String(prevYear);
+        selectedYear = prevYear;
+      } else {
+        yearSel.value = String(curYear);
+        selectedYear = curYear;
+      }
+    }
+
+    const monthTotals = Array.from({ length: 12 }, () => 0);
+    latestReceivedOrders.forEach(o => {
+      const ym = extractYearMonth(o.createdAt || o.orderDate);
+      if (ym && ym.year === selectedYear) {
+        monthTotals[ym.month] += Number(o.totalAmount || 0);
+      }
+    });
+    latestReceivedBookings.forEach(b => {
+      const ym = extractYearMonth(b.createdAt || b.eventDate);
+      if (ym && ym.year === selectedYear) {
+        monthTotals[ym.month] += Number(b.confirmedPrice ?? b.total ?? 0);
+      }
+    });
+
+    const quarters = [
+      { label: 'Q1', months: [[0, 'January'], [1, 'February'], [2, 'March']] },
+      { label: 'Q2', months: [[3, 'April'], [4, 'May'], [5, 'June']] },
+      { label: 'Q3', months: [[6, 'July'], [7, 'August'], [8, 'September']] },
+      { label: 'Q4', months: [[9, 'October'], [10, 'November'], [11, 'December']] },
+    ];
+
+    grid.replaceChildren(...quarters.map(q => {
+      const col = document.createElement('div');
+      col.className = 'quarter-col';
+
+      const head = document.createElement('div');
+      head.className = 'quarter-col-head';
+      head.textContent = `${q.label} · ${selectedYear}`;
+      col.append(head);
+
+      let qTotal = 0;
+      q.months.forEach(([mIdx, mName]) => {
+        const amt = monthTotals[mIdx] || 0;
+        qTotal += amt;
+        const row = document.createElement('div');
+        row.className = 'quarter-row';
+        const lbl = document.createElement('span');
+        lbl.className = 'quarter-row-label';
+        lbl.textContent = mName;
+        const val = document.createElement('span');
+        val.className = 'quarter-row-val';
+        val.textContent = fmtPeso(amt);
+        row.append(lbl, val);
+        col.append(row);
+      });
+
+      const divider = document.createElement('div');
+      divider.className = 'quarter-divider';
+      col.append(divider);
+
+      const totalRow = document.createElement('div');
+      totalRow.className = 'quarter-row is-total';
+      const totalLbl = document.createElement('span');
+      totalLbl.className = 'quarter-row-label';
+      totalLbl.textContent = 'Total';
+      const totalVal = document.createElement('span');
+      totalVal.className = 'quarter-row-val';
+      totalVal.textContent = fmtPeso(qTotal);
+      totalRow.append(totalLbl, totalVal);
+
+      const taxRow = document.createElement('div');
+      taxRow.className = 'quarter-row is-tax';
+      const taxLbl = document.createElement('span');
+      taxLbl.className = 'quarter-row-label';
+      taxLbl.textContent = 'BIR Tax (2%)';
+      const taxVal = document.createElement('span');
+      taxVal.className = 'quarter-row-val';
+      taxVal.textContent = fmtPeso(qTotal * BIR_TAX_RATE);
+      taxRow.append(taxLbl, taxVal);
+
+      col.append(totalRow, taxRow);
+      return col;
+    }));
+  }
+
+  document.getElementById('salesQuarterlyTaxYear')?.addEventListener('change', renderSalesQuarterlyTaxCard);
 
   // ---------- OFFERING BAR CHART ----------
   const svg = document.getElementById('lineChart');
@@ -101,7 +229,10 @@
     periodButtons.forEach(b => b.classList.toggle('active', b.dataset.period === period));
 
     const k = kpiData[period];
-    document.getElementById('kpiOverall').textContent = k.overall;
+    const elBefore = document.getElementById('kpiOverallBeforeTax');
+    const elTaxed = document.getElementById('kpiOverallTaxed');
+    if (elBefore) elBefore.textContent = k.overallBeforeTax;
+    if (elTaxed) elTaxed.textContent = k.overallTaxed;
     document.getElementById('kpiOverallDelta').textContent = k.overallDelta;
     document.getElementById('kpiCakes').textContent = k.cakes;
     document.getElementById('kpiCakesDelta').textContent = k.cakesDelta;
@@ -133,6 +264,9 @@
         if (st === 'cancelled' || bSt === 'cancelled' || paySt === 'refunded' || paySt === 'failed') return false;
         return st === 'completed' || bSt === 'completed' || paySt === 'paid' || paySt === 'completed';
       });
+      latestReceivedOrders = orders;
+      latestReceivedBookings = bookings;
+      renderSalesQuarterlyTaxCard();
       const now = new Date();
       const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
       const startOfWeek = startOfToday - 6 * 86400000;
@@ -189,7 +323,8 @@
           else bundles += amt;
         });
         chartData[period] = [cakes, grazing, pastry, party, bundles];
-        kpiData[period].overall = fmtFull(overall);
+        kpiData[period].overallBeforeTax = fmtPeso(overall);
+        kpiData[period].overallTaxed = fmtPeso(overall * (1 - BIR_TAX_RATE));
         kpiData[period].cakes = fmtFull(cakes);
         kpiData[period].packages = fmtFull(packages);
         kpiData[period].posSales = fmtFull(pos);
@@ -270,6 +405,7 @@
 
   // ---------- INIT ----------
   window.refreshOwnerSalesReports = loadSalesReportsFromDb;
+  renderSalesQuarterlyTaxCard();
   setPeriod('today');
   loadSalesReportsFromDb();
 
@@ -285,7 +421,8 @@
       const cmp = latestSalesSnapshot.comparisons;
       const rows = [
         ['SALES KPI SUMMARY', 'PERIOD', reportPeriod.toUpperCase()],
-        ['Overall Sales', k.overall || '0'],
+        ['Overall Sales (Before Tax)', k.overallBeforeTax || '0'],
+        ['Overall Sales (BIR Taxed - 2%)', k.overallTaxed || '0'],
         ['Custom Cakes', k.cakes || '0'],
         ['Packages', k.packages || '0'],
         ['POS Sales', k.posSales || '0'],

@@ -462,6 +462,138 @@ galleryDialogSave.addEventListener('click', async () => {
   }
 });
 
+const BIR_TAX_RATE = 0.02;
+let latestReceivedOrders = [];
+let latestReceivedBookings = [];
+
+function formatDashPeso(val) {
+  const sym = window.angelizCurrencySymbol || '₱';
+  return `${sym}${(Number(val) || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function renderQuarterlyTaxCard() {
+  const grid = document.getElementById('quarterlyTaxGrid');
+  const yearSel = document.getElementById('quarterlyTaxYear');
+  if (!grid) return;
+
+  const curYear = new Date().getFullYear();
+  const yearsSet = new Set([curYear]);
+  const extractYearMonth = raw => {
+    if (!raw) return null;
+    const d = new Date(raw);
+    if (Number.isNaN(d.getTime())) return null;
+    return { year: d.getFullYear(), month: d.getMonth() };
+  };
+
+  latestReceivedOrders.forEach(o => {
+    const ym = extractYearMonth(o.createdAt || o.orderDate);
+    if (ym) yearsSet.add(ym.year);
+  });
+  latestReceivedBookings.forEach(b => {
+    const ym = extractYearMonth(b.createdAt || b.eventDate);
+    if (ym) yearsSet.add(ym.year);
+  });
+
+  const sortedYears = [...yearsSet].sort((a, b) => b - a);
+  let selectedYear = curYear;
+  if (yearSel) {
+    const prevYear = Number(yearSel.value);
+    const sig = sortedYears.join(',');
+    if (yearSel.dataset.yearSig !== sig) {
+      yearSel.dataset.yearSig = sig;
+      yearSel.replaceChildren(...sortedYears.map(y => {
+        const opt = document.createElement('option');
+        opt.value = String(y);
+        opt.textContent = String(y);
+        return opt;
+      }));
+    }
+    if (prevYear && sortedYears.includes(prevYear)) {
+      yearSel.value = String(prevYear);
+      selectedYear = prevYear;
+    } else {
+      yearSel.value = String(curYear);
+      selectedYear = curYear;
+    }
+  }
+
+  const monthTotals = Array.from({ length: 12 }, () => 0);
+  latestReceivedOrders.forEach(o => {
+    const ym = extractYearMonth(o.createdAt || o.orderDate);
+    if (ym && ym.year === selectedYear) {
+      monthTotals[ym.month] += Number(o.totalAmount || 0);
+    }
+  });
+  latestReceivedBookings.forEach(b => {
+    const ym = extractYearMonth(b.createdAt || b.eventDate);
+    if (ym && ym.year === selectedYear) {
+      monthTotals[ym.month] += Number(b.confirmedPrice ?? b.total ?? 0);
+    }
+  });
+
+  const quarters = [
+    { label: 'Q1', months: [[0, 'January'], [1, 'February'], [2, 'March']] },
+    { label: 'Q2', months: [[3, 'April'], [4, 'May'], [5, 'June']] },
+    { label: 'Q3', months: [[6, 'July'], [7, 'August'], [8, 'September']] },
+    { label: 'Q4', months: [[9, 'October'], [10, 'November'], [11, 'December']] },
+  ];
+
+  grid.replaceChildren(...quarters.map(q => {
+    const col = document.createElement('div');
+    col.className = 'quarter-col';
+
+    const head = document.createElement('div');
+    head.className = 'quarter-col-head';
+    head.textContent = `${q.label} · ${selectedYear}`;
+    col.append(head);
+
+    let qTotal = 0;
+    q.months.forEach(([mIdx, mName]) => {
+      const amt = monthTotals[mIdx] || 0;
+      qTotal += amt;
+      const row = document.createElement('div');
+      row.className = 'quarter-row';
+      const lbl = document.createElement('span');
+      lbl.className = 'quarter-row-label';
+      lbl.textContent = mName;
+      const val = document.createElement('span');
+      val.className = 'quarter-row-val';
+      val.textContent = formatDashPeso(amt);
+      row.append(lbl, val);
+      col.append(row);
+    });
+
+    const divider = document.createElement('div');
+    divider.className = 'quarter-divider';
+    col.append(divider);
+
+    const totalRow = document.createElement('div');
+    totalRow.className = 'quarter-row is-total';
+    const totalLbl = document.createElement('span');
+    totalLbl.className = 'quarter-row-label';
+    totalLbl.textContent = 'Total';
+    const totalVal = document.createElement('span');
+    totalVal.className = 'quarter-row-val';
+    totalVal.textContent = formatDashPeso(qTotal);
+    totalRow.append(totalLbl, totalVal);
+
+    const taxRow = document.createElement('div');
+    taxRow.className = 'quarter-row is-tax';
+    const taxLbl = document.createElement('span');
+    taxLbl.className = 'quarter-row-label';
+    taxLbl.textContent = 'BIR Tax (2%)';
+    const taxVal = document.createElement('span');
+    taxVal.className = 'quarter-row-val';
+    taxVal.textContent = formatDashPeso(qTotal * BIR_TAX_RATE);
+    taxRow.append(taxLbl, taxVal);
+
+    col.append(totalRow, taxRow);
+    return col;
+  }));
+}
+
+document.getElementById('quarterlyTaxYear')?.addEventListener('change', renderQuarterlyTaxCard);
+
 async function loadDashboardFromDb() {
   if (!window.ownerAdminApi) return;
   try {
@@ -503,9 +635,12 @@ async function loadDashboardFromDb() {
     };
     const receivedOrders = orders.filter(isReceivedSaleOrder);
     const receivedBookings = (Array.isArray(ordersRes.bookings) ? ordersRes.bookings : []).filter(isReceivedSaleBooking);
+    latestReceivedOrders = receivedOrders;
+    latestReceivedBookings = receivedBookings;
 
     const totalSales = receivedOrders.reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0)
       + receivedBookings.reduce((sum, b) => sum + (Number(b.confirmedPrice ?? b.total ?? 0) || 0), 0);
+    const birTaxedSales = totalSales * (1 - BIR_TAX_RATE);
     const nowMs = Date.now();
     const activePromos = promos.filter(p => {
       if (p.isActive === false) return false;
@@ -515,14 +650,16 @@ async function loadDashboardFromDb() {
     });
     const topCustomers = customers.filter(c => Number(c.orderCount || 0) > 0).length;
 
-    const elSales = document.getElementById('dashTotalSales');
+    const elSalesBeforeTax = document.getElementById('dashTotalSalesBeforeTax');
+    const elSalesTaxed = document.getElementById('dashTotalSalesTaxed');
     const elSalesDelta = document.getElementById('dashTotalSalesDelta');
     const elOrders = document.getElementById('dashTotalOrders');
     const elTopCust = document.getElementById('dashTopCustomers');
     const elPromos = document.getElementById('dashActivePromos');
-    const sym = window.angelizCurrencySymbol || '₱';
-    if (elSales) elSales.textContent = `${sym}${totalSales.toLocaleString('en-PH', { maximumFractionDigits: 2 })}`;
-    if (elSalesDelta) elSalesDelta.textContent = 'Completed & received sales';
+    if (elSalesBeforeTax) elSalesBeforeTax.textContent = formatDashPeso(totalSales);
+    if (elSalesTaxed) elSalesTaxed.textContent = formatDashPeso(birTaxedSales);
+    if (elSalesDelta) elSalesDelta.textContent = 'Overall sales · 2% BIR tax';
+    renderQuarterlyTaxCard();
     if (elOrders) elOrders.textContent = orders.length.toLocaleString();
     if (elTopCust) elTopCust.textContent = String(topCustomers);
     if (elPromos) {

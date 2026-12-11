@@ -23,8 +23,17 @@
     <div class="grid grid-4">
       <div class="card">
         <div class="kpi-label">Overall Total Sales</div>
-        <div class="kpi-value" id="kpiOverall">₱0</div>
-        <div class="kpi-delta" id="kpiOverallDelta">Completed &amp; received sales</div>
+        <div class="kpi-tax-stack">
+          <div class="kpi-tax-line">
+            <span class="kpi-tax-key">Before Tax:</span>
+            <strong class="kpi-tax-val" id="kpiOverallBeforeTax">₱0.00</strong>
+          </div>
+          <div class="kpi-tax-line">
+            <span class="kpi-tax-key">BIR Taxed:</span>
+            <strong class="kpi-tax-val kpi-tax-net" id="kpiOverallTaxed">₱0.00</strong>
+          </div>
+        </div>
+        <div class="kpi-delta" id="kpiOverallDelta">Completed &amp; received sales · 2% BIR tax</div>
       </div>
       <div class="card">
         <div class="kpi-label">Custom Cakes</div>
@@ -71,6 +80,17 @@
         </div>
 
       </div>
+    </div>
+  </section>
+
+  <!-- QUARTERLY SALES & BIR TAXATION (2%) -->
+  <section class="section">
+    <div class="card quarterly-tax-card">
+      <div class="card-title">
+        <span>Quarterly Sales &amp; Taxation <span class="sub">2% BIR Tax</span></span>
+        <select id="salesQuarterlyTaxYear" class="quarterly-year-select" aria-label="Select year for quarterly sales and taxation"></select>
+      </div>
+      <div class="quarterly-tax-grid" id="salesQuarterlyTaxGrid"></div>
     </div>
   </section>
 

@@ -745,13 +745,43 @@ async function loadBranchReportsFromDb() {
         posTransactions: rawSales.posTransactions ?? 0,
         posSales: rawSales.posSales ?? 0
       };
+      const products = Array.isArray(rd.products) ? rd.products : [];
+      const waste = Array.isArray(rd.waste) ? rd.waste : [];
+      const rawTotals = rd.totals && typeof rd.totals === 'object' ? rd.totals : {};
+      const computedOnHand = products.reduce((sum, p) => sum + (Number(p.onHandOpening) || 0), 0);
+      const computedDelivered = products.reduce((sum, p) => sum + (Number(p.delivered) || 0), 0);
+      const computedSold = products.reduce((sum, p) => sum + (Number(p.sold) || 0), 0);
+      const computedWaste = waste.reduce((sum, w) => sum + (Number(w.quantity) || 0), 0)
+        || products.reduce((sum, p) => sum + (Number(p.waste) || 0), 0);
+      const computedExpired = waste.filter(w => w.isExpired || String(w.reason || '').toLowerCase() === 'expired')
+        .reduce((sum, w) => sum + (Number(w.quantity) || 0), 0);
+      const computedClosing = products.reduce((sum, p) => sum + (Number(p.closingOnHand) || 0), 0);
+      const mergedTotals = {
+        productsTracked: Number(rawTotals.productsTracked ?? products.length) || 0,
+        totalOnHand: Number(rawTotals.totalOnHand ?? computedOnHand) || 0,
+        totalDelivered: Number(rawTotals.totalDelivered ?? computedDelivered) || 0,
+        totalSold: Number(rawTotals.totalSold ?? computedSold) || 0,
+        totalWaste: Number(rawTotals.totalWaste ?? computedWaste) || 0,
+        totalExpired: Number(rawTotals.totalExpired ?? computedExpired) || 0,
+        totalClosing: Number(rawTotals.totalClosing ?? computedClosing) || 0
+      };
+      const dateIso = item.reportDate ? String(item.reportDate).slice(0, 10) : (rd.reportDate || '');
+      const dateDigits = dateIso.replace(/-/g, '');
+      const formattedReportCode = rd.reportCode || (dateDigits.length === 8
+        ? `INV-${dateDigits.slice(0, 4)}-${dateDigits.slice(4)}-${String(item.id).padStart(2, '0')}`
+        : `INV-${String(item.id).padStart(4, '0')}`);
       return {
         id: String(item.id),
+        reportCode: formattedReportCode,
+        reportType: rd.reportType || (products.length ? 'inventory' : 'legacy'),
         branchName: rd.branchName || item.branch?.name || `Branch #${item.branchId}`,
         branchManager: rd.branchManager || item.managerName || 'Branch Manager',
-        reportDate: item.reportDate ? String(item.reportDate).slice(0, 10) : (rd.reportDate || ''),
+        reportDate: dateIso,
         submittedAt: item.submittedAt || rd.submittedAt || '',
         status: rd.status || 'Submitted',
+        products,
+        waste,
+        totals: mergedTotals,
         successfulOrders: mergedOrders,
         sales: mergedSales,
         deliveryLog: Array.isArray(rd.deliveryLog) ? rd.deliveryLog : [],
@@ -767,7 +797,7 @@ async function loadBranchReportsFromDb() {
     renderBranchReports();
   } catch (err) {
     if (tbody) {
-      tbody.innerHTML = `<tr><td colspan="8" role="alert" style="color:#a61d24;">Error loading daily branch reports: ${String(err.message || 'Connection failed').replace(/[<>&]/g, '')}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="9" role="alert" style="color:#a61d24;">Error loading daily branch reports: ${String(err.message || 'Connection failed').replace(/[<>&]/g, '')}</td></tr>`;
     }
   }
 }
@@ -953,10 +983,62 @@ function reportOrderSummary(report) {
   return labels.length ? labels.map(([label, quantity]) => `${quantity} ${label}`).join(' / ') : 'No completed orders reported';
 }
 
+const sbrEsc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+}[c]));
+
+const sbrFmt = n => (Number(n) || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
+
+const sbrFmtDate = iso => {
+  if (!iso) return '—';
+  const d = new Date(`${String(iso).slice(0, 10)}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return String(iso);
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+};
+
+const sbrFmtDateTime = iso => {
+  if (!iso) return 'Not available';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso);
+  return d.toLocaleString('en-US', { month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+};
+
+function isReportAcknowledged(status) {
+  const s = String(status || '').toLowerCase();
+  return s === 'acknowledged' || s === 'reviewed';
+}
+
+function sbrStatusChip(status) {
+  if (isReportAcknowledged(status)) {
+    return `<span class="sbr-st sbr-st-acknowledged">
+      <svg class="sbr-ico" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>
+      Acknowledged
+    </span>`;
+  }
+  return `<span class="sbr-st sbr-st-submitted">
+    <svg class="sbr-ico" viewBox="0 0 24 24"><path d="M12 8v4l3 2"/><circle cx="12" cy="12" r="9"/></svg>
+    Submitted
+  </span>`;
+}
+
+function showBranchReportToast(message, type = 'success') {
+  const container = document.getElementById('branchReportToastContainer');
+  if (!container) return;
+  const toast = document.createElement('div');
+  toast.className = `sbr-toast sbr-toast-${type}`;
+  toast.textContent = message;
+  container.appendChild(toast);
+  requestAnimationFrame(() => toast.classList.add('show'));
+  setTimeout(() => {
+    toast.classList.remove('show');
+    setTimeout(() => toast.remove(), 320);
+  }, 3200);
+}
+
 function renderBranchReports() {
   const tbody = document.getElementById('branchReportRows');
   if (!tbody) return;
-  const allReports = readBranchReports().sort((a, b) => String(b.submittedAt).localeCompare(String(a.submittedAt)));
+  const allReports = readBranchReports().sort((a, b) => String(b.submittedAt || b.reportDate).localeCompare(String(a.submittedAt || a.reportDate)));
   const branchSelect = document.getElementById('branchReportBranchFilter');
   if (branchSelect) {
     const prev = branchSelect.value;
@@ -985,11 +1067,15 @@ function renderBranchReports() {
   const reports = selectedBranch
     ? allReports.filter(r => String(r.branchName || '') === selectedBranch)
     : allReports;
+
+  const countEl = document.getElementById('branchReportCount');
+  if (countEl) countEl.textContent = `${reports.length} report${reports.length === 1 ? '' : 's'}`;
+
   tbody.replaceChildren();
   if (!reports.length) {
     const row = document.createElement('tr');
     const cell = reportCell(selectedBranch ? `No daily reports submitted for ${selectedBranch}.` : 'No branch reports have been submitted yet.');
-    cell.colSpan = 8;
+    cell.colSpan = 9;
     cell.className = 'muted';
     row.appendChild(cell);
     tbody.appendChild(row);
@@ -998,35 +1084,51 @@ function renderBranchReports() {
 
   reports.forEach(report => {
     const row = document.createElement('tr');
-    const deliveryCount = Array.isArray(report.deliveryLog)
+    row.className = 'sbr-row';
+    row.dataset.reportId = report.id;
+    const isInventory = report.reportType === 'inventory' || (Array.isArray(report.products) && report.products.length > 0);
+    const t = report.totals || {};
+
+    const legacyDelivered = Array.isArray(report.deliveryLog)
       ? report.deliveryLog.reduce((sum, delivery) => {
           if (!delivery || typeof delivery !== 'object') return sum;
-          if (Array.isArray(delivery.items)) return sum + (delivery.items.length ? 1 : 0);
-          return sum + (delivery.productName || delivery.name || delivery.batchCode ? 1 : 0);
+          if (Array.isArray(delivery.items)) return sum + delivery.items.reduce((s, it) => s + (Number(it.qty) || 0), 0);
+          return sum + (Number(delivery.quantity ?? delivery.qty ?? 1) || 0);
         }, 0)
       : 0;
-    row.append(
-      reportCell(report.reportDate),
-      reportCell(report.branchName),
-      reportCell(reportMoney(report.sales?.totalSales)),
-      reportCell(`${Number(report.sales?.posTransactions) || 0} POS transactions`),
-      reportCell(`${deliveryCount} deliveries`),
-      reportCell(reportOrderSummary(report))
-    );
-    const statusCell = document.createElement('td');
-    const statusBadge = document.createElement('span');
-    statusBadge.className = `badge ${report.status === 'Reviewed' ? 'badge-teal' : 'badge-amber'}`;
-    statusBadge.textContent = report.status || 'Submitted';
-    statusCell.appendChild(statusBadge);
-    row.appendChild(statusCell);
-    const actionCell = document.createElement('td');
-    const view = document.createElement('button');
-    view.type = 'button';
-    view.className = 'btn btn-outline btn-sm';
-    view.textContent = 'View';
-    view.addEventListener('click', () => openReportView(report.id));
-    actionCell.appendChild(view);
-    row.appendChild(actionCell);
+    const legacySold = Object.values(report.successfulOrders || {}).reduce((s, v) => s + (Number(v) || 0), 0);
+
+    const productsCount = isInventory ? Number(t.productsTracked || 0) : (Array.isArray(report.deliveryLog) ? report.deliveryLog.length : 0);
+    const deliveredVal = isInventory ? Number(t.totalDelivered || 0) : legacyDelivered;
+    const soldVal = isInventory ? Number(t.totalSold || 0) : legacySold;
+    const wasteVal = isInventory ? Number(t.totalWaste || 0) : 0;
+    const expiredVal = isInventory ? Number(t.totalExpired || 0) : 0;
+
+    row.innerHTML = `
+      <td><span class="sbr-id">${sbrEsc(report.reportCode || report.id)}</span></td>
+      <td><span class="sbr-branch">${sbrEsc(report.branchName || '—')}</span></td>
+      <td>${sbrEsc(sbrFmtDate(report.reportDate))}</td>
+      <td><span class="sbr-num">${sbrFmt(productsCount)}</span></td>
+      <td><span class="sbr-num mint">${sbrFmt(deliveredVal)}</span></td>
+      <td><span class="sbr-num pink">${sbrFmt(soldVal)}</span></td>
+      <td><span class="sbr-num ${wasteVal === 0 ? 'zero' : 'amber'}">${sbrFmt(wasteVal)}${expiredVal ? ' · ' + sbrFmt(expiredVal) + ' exp' : ''}</span></td>
+      <td>${sbrStatusChip(report.status)}</td>
+      <td>
+        <button type="button" class="sbr-btn-view" data-view-report="${sbrEsc(report.id)}">
+          <svg class="sbr-ico" viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+          View
+        </button>
+      </td>
+    `;
+
+    row.addEventListener('click', e => {
+      if (e.target.closest('.sbr-btn-view')) return;
+      openReportView(report.id);
+    });
+    row.querySelector('.sbr-btn-view')?.addEventListener('click', e => {
+      e.stopPropagation();
+      openReportView(report.id);
+    });
     tbody.appendChild(row);
   });
 }
@@ -1055,85 +1157,320 @@ function appendReportBlock(container, title) {
   return block;
 }
 
+function buildSbrProductsTable(report) {
+  const products = Array.isArray(report.products) ? report.products : [];
+  const wrap = document.createElement('div');
+  wrap.className = 'sbr-detail-wrap';
+
+  if (!products.length) {
+    wrap.innerHTML = '<div class="sbr-empty">No products were included in this report.</div>';
+    return wrap;
+  }
+
+  const table = document.createElement('table');
+  table.className = 'sbr-data-table';
+  table.innerHTML = `
+    <thead>
+      <tr>
+        <th style="min-width:170px">Product Name</th>
+        <th>Unit</th>
+        <th class="col-onhand">On Hand<small>opening</small></th>
+        <th class="col-delivered">Delivered<small>received</small></th>
+        <th class="col-sold">Sold<small>today</small></th>
+        <th class="col-waste">Waste<small>logged</small></th>
+        <th class="col-closing">Closing<small>on hand</small></th>
+      </tr>
+    </thead>
+    <tbody></tbody>
+    <tfoot></tfoot>
+  `;
+
+  const tbody = table.querySelector('tbody');
+  products.forEach(p => {
+    const waste = Number(p.waste) || 0;
+    const closing = Number(p.closingOnHand) || 0;
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><span class="sbr-cell product">${sbrEsc(p.name)}</span></td>
+      <td><span class="sbr-cell">${sbrEsc(p.unit || 'pcs')}</span></td>
+      <td><span class="sbr-cell num">${sbrFmt(p.onHandOpening)}</span></td>
+      <td><span class="sbr-cell num mint">${sbrFmt(p.delivered)}</span></td>
+      <td><span class="sbr-cell num pink">${sbrFmt(p.sold)}</span></td>
+      <td><span class="sbr-cell num ${waste === 0 ? 'zero' : 'amber'}">${sbrFmt(waste)}</span></td>
+      <td><span class="sbr-cell num ${closing < 0 ? 'neg' : 'mint'}">${sbrFmt(closing)}</span></td>
+    `;
+    tbody.appendChild(tr);
+  });
+
+  const sum = k => products.reduce((s, p) => s + (Number(p[k]) || 0), 0);
+  table.querySelector('tfoot').innerHTML = `
+    <tr>
+      <td colspan="2"><span class="sbr-cell label">Totals</span></td>
+      <td><span class="sbr-cell num">${sbrFmt(sum('onHandOpening'))}</span></td>
+      <td><span class="sbr-cell num">${sbrFmt(sum('delivered'))}</span></td>
+      <td><span class="sbr-cell num">${sbrFmt(sum('sold'))}</span></td>
+      <td><span class="sbr-cell num">${sbrFmt(sum('waste'))}</span></td>
+      <td><span class="sbr-cell num">${sbrFmt(sum('closingOnHand'))}</span></td>
+    </tr>
+  `;
+
+  wrap.appendChild(table);
+  return wrap;
+}
+
+function buildSbrWasteTable(report) {
+  const waste = Array.isArray(report.waste) ? report.waste : [];
+  const wrap = document.createElement('div');
+  wrap.className = 'sbr-detail-wrap amber';
+
+  if (!waste.length) {
+    wrap.innerHTML = '<div class="sbr-empty"><strong>No waste or expired items were logged</strong> for this report.</div>';
+    return wrap;
+  }
+
+  const unitByName = {};
+  (report.products || []).forEach(p => { unitByName[p.name] = p.unit; });
+
+  const table = document.createElement('table');
+  table.className = 'sbr-data-table amber';
+  table.innerHTML = `
+    <thead>
+      <tr>
+        <th style="min-width:170px">Product</th>
+        <th>Quantity</th>
+        <th>Reason</th>
+      </tr>
+    </thead>
+    <tbody></tbody>
+  `;
+
+  const tbody = table.querySelector('tbody');
+  waste.forEach(w => {
+    const unit = unitByName[w.product] || '';
+    const qty = sbrFmt(w.quantity) + (unit ? ' ' + sbrEsc(unit) : '');
+    const isExp = Boolean(w.isExpired || String(w.reason || '').toLowerCase() === 'expired');
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><span class="sbr-cell product">${sbrEsc(w.product)}</span></td>
+      <td><span class="sbr-cell num amber">${qty}</span></td>
+      <td><span class="sbr-cell ${isExp ? 'neg' : 'amber'}">${sbrEsc(w.reasonLabel || w.reason || '—')}</span></td>
+    `;
+    tbody.appendChild(tr);
+  });
+
+  wrap.appendChild(table);
+  return wrap;
+}
+
+function buildSbrReasonChips(report) {
+  const waste = Array.isArray(report.waste) ? report.waste : [];
+  if (!waste.length) return null;
+
+  const byReason = {};
+  waste.forEach(w => {
+    const key = w.reasonLabel || w.reason || 'Other';
+    const isExp = Boolean(w.isExpired || String(w.reason || '').toLowerCase() === 'expired');
+    if (!byReason[key]) byReason[key] = { qty: 0, expired: isExp };
+    byReason[key].qty += Number(w.quantity) || 0;
+  });
+
+  const chips = document.createElement('div');
+  chips.className = 'sbr-reason-chips';
+  Object.entries(byReason).forEach(([label, info]) => {
+    const chip = document.createElement('span');
+    chip.className = 'sbr-reason-chip' + (info.expired ? ' expired' : '');
+    chip.innerHTML = `${sbrEsc(label)} <span class="count">${sbrFmt(info.qty)}</span>`;
+    chips.appendChild(chip);
+  });
+  return chips;
+}
+
+function renderReportModalFooter(report) {
+  const footMeta = document.getElementById('reportViewFootMeta');
+  if (footMeta) {
+    footMeta.innerHTML = `Submitted by <strong>${sbrEsc(report.branchManager || 'Branch Manager')}</strong> · ${sbrEsc(sbrFmtDateTime(report.submittedAt))}`;
+  }
+  const ackBtn = document.getElementById('markReportReviewedBtn');
+  if (!ackBtn) return;
+  if (isReportAcknowledged(report.status)) {
+    ackBtn.disabled = true;
+    ackBtn.classList.add('acknowledged');
+    ackBtn.innerHTML = '<svg class="sbr-ico" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg> Report Acknowledged';
+  } else {
+    ackBtn.disabled = false;
+    ackBtn.classList.remove('acknowledged');
+    ackBtn.innerHTML = '<svg class="sbr-ico" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg> Acknowledge Report';
+  }
+}
+
 function openReportView(reportId) {
   const report = readBranchReports().find(item => item.id === reportId);
   if (!report) return;
   currentReportId = report.id;
-  const date = report.reportDate;
-  document.getElementById('reportViewTitle').textContent = `Branch Report: ${report.branchName} (${date})`;
+
+  const meta = document.getElementById('reportViewMeta');
+  if (meta) {
+    meta.innerHTML = `
+      <span class="sbr-meta-item">
+        <svg class="sbr-ico" viewBox="0 0 24 24"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="3"/></svg>
+        ${sbrEsc(report.branchName || 'Branch')}
+      </span>
+      <span class="sbr-meta-item">
+        <svg class="sbr-ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/></svg>
+        ${sbrEsc(sbrFmtDate(report.reportDate))}
+      </span>
+      <span class="sbr-meta-item">
+        <svg class="sbr-ico" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+        Prepared by <strong>${sbrEsc(report.branchManager || 'Branch Manager')}</strong>
+      </span>
+      <span class="sbr-meta-item">
+        <svg class="sbr-ico" viewBox="0 0 24 24"><path d="M9 3h6"/><path d="M9 21h6"/><path d="M6 6h12v12H6z"/></svg>
+        ${sbrEsc(report.reportCode || report.id)}
+      </span>
+    `;
+  }
+
   const content = document.getElementById('reportViewContent');
   content.replaceChildren();
 
-  const metadata = document.createElement('div');
-  metadata.className = 'flex justify-between items-center';
-  metadata.style.cssText = 'margin-bottom:16px;padding-bottom:16px;border-bottom:1px solid var(--sakura-100);flex-wrap:wrap;gap:12px;';
-  [['Branch', report.branchName], ['Business date', date], ['Submitted by', report.branchManager || 'Branch Manager'], ['Status', report.status || 'Submitted']].forEach(([label, value]) => {
-    const item = document.createElement('div');
-    const key = document.createElement('div');
-    key.className = 'kpi-label';
-    key.textContent = label;
-    const text = document.createElement('div');
-    text.className = 'strong';
-    text.textContent = value;
-    item.append(key, text);
-    metadata.appendChild(item);
-  });
-  content.appendChild(metadata);
+  const isInventory = report.reportType === 'inventory' || (Array.isArray(report.products) && report.products.length > 0);
+  const t = report.totals || {};
 
-  const operations = appendReportBlock(content, 'Successful Orders');
-  const orders = report.successfulOrders || {};
-  [['Custom cakes', orders.customCakes], ['Grazing tables', orders.grazingTables], ['Pastry buffets', orders.pastryBuffets], ['Food bundles', orders.foodBundles], ['Party packages', orders.partyPackages]].forEach(([label, quantity]) => appendReportMetric(operations, label, String(Number(quantity) || 0)));
+  if (isInventory) {
+    const stats = document.createElement('div');
+    stats.className = 'sbr-summary-grid';
+    stats.innerHTML = `
+      <div class="sbr-stat-card"><span class="sc-label">Products</span><span class="sc-value">${sbrFmt(t.productsTracked)}</span></div>
+      <div class="sbr-stat-card mint"><span class="sc-label">Delivered</span><span class="sc-value">${sbrFmt(t.totalDelivered)}</span></div>
+      <div class="sbr-stat-card pink"><span class="sc-label">Sold</span><span class="sc-value">${sbrFmt(t.totalSold)}</span></div>
+      <div class="sbr-stat-card amber"><span class="sc-label">Waste</span><span class="sc-value">${sbrFmt(t.totalWaste)}</span></div>
+      <div class="sbr-stat-card amber"><span class="sc-label">Expired</span><span class="sc-value">${sbrFmt(t.totalExpired)}</span></div>
+      <div class="sbr-stat-card mint"><span class="sc-label">Closing</span><span class="sc-value">${sbrFmt(t.totalClosing)}</span></div>
+    `;
+    content.appendChild(stats);
 
-  const sales = report.sales || {};
-  const finance = appendReportBlock(content, 'Sales & Cash Reconciliation');
-  appendReportMetric(finance, 'Total sales reported', reportMoney(sales.totalSales));
-  appendReportMetric(finance, 'Actual cash counted', reportMoney(sales.actualCash));
-  appendReportMetric(finance, 'Cash variance (cash − sales)', reportMoney(sales.cashVariance));
-  appendReportMetric(finance, 'POS transactions', String(Number(sales.posTransactions) || 0));
-  appendReportMetric(finance, 'POS sales total', reportMoney(sales.posSales));
+    const invSection = document.createElement('div');
+    invSection.className = 'sbr-section accent-blue';
+    invSection.innerHTML = `
+      <div class="sbr-section-head">
+        <svg class="sbr-ico" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="M3.27 6.96 12 12.01l8.73-5.05"/><path d="M12 22.08V12"/></svg>
+        Product Inventory &amp; Movement
+        <span class="sbr-badge blue">${t.productsTracked} product${t.productsTracked === 1 ? '' : 's'}</span>
+      </div>
+      <div class="sbr-section-body"></div>
+    `;
+    invSection.querySelector('.sbr-section-body').appendChild(buildSbrProductsTable(report));
+    content.appendChild(invSection);
 
-  const deliveryBlock = appendReportBlock(content, 'Deliveries Received');
-  const deliveries = Array.isArray(report.deliveryLog) ? report.deliveryLog : [];
-  if (!deliveries.length) appendReportMetric(deliveryBlock, 'Delivery log', 'No deliveries recorded for this date.');
-  deliveries.forEach(delivery => {
-    if (!delivery || typeof delivery !== 'object') return;
-    if (Array.isArray(delivery.items)) {
-      const title = `${delivery.reference || 'Delivery'} · ${delivery.source || 'Supplier not specified'}`;
-      appendReportMetric(deliveryBlock, title, delivery.deliveryDate || date);
-      delivery.items.forEach(item => {
-        appendReportMetric(deliveryBlock, item.name || 'Item', `${Number(item.qty) || 0} pcs${item.expiry ? ` · expires ${item.expiry}` : ''}`);
-      });
-    } else {
+    const wasteSection = document.createElement('div');
+    wasteSection.className = 'sbr-section accent-amber';
+    wasteSection.innerHTML = `
+      <div class="sbr-section-head">
+        <svg class="sbr-ico" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
+        Waste &amp; Expired Report
+        <span class="sbr-badge amber">Waste: ${sbrFmt(t.totalWaste)} · Expired: ${sbrFmt(t.totalExpired)}</span>
+      </div>
+      <div class="sbr-section-body"></div>
+    `;
+    const wasteBody = wasteSection.querySelector('.sbr-section-body');
+    wasteBody.appendChild(buildSbrWasteTable(report));
+    const chips = buildSbrReasonChips(report);
+    if (chips) wasteBody.appendChild(chips);
+    content.appendChild(wasteSection);
+  } else {
+    const operations = appendReportBlock(content, 'Successful Orders');
+    const orders = report.successfulOrders || {};
+    [['Custom cakes', orders.customCakes], ['Grazing tables', orders.grazingTables], ['Pastry buffets', orders.pastryBuffets], ['Food bundles', orders.foodBundles], ['Party packages', orders.partyPackages]].forEach(([label, quantity]) => appendReportMetric(operations, label, String(Number(quantity) || 0)));
+
+    const sales = report.sales || {};
+    const finance = appendReportBlock(content, 'Sales & Cash Reconciliation');
+    appendReportMetric(finance, 'Total sales reported', reportMoney(sales.totalSales));
+    appendReportMetric(finance, 'Actual cash counted', reportMoney(sales.actualCash));
+    appendReportMetric(finance, 'Cash variance (cash − sales)', reportMoney(sales.cashVariance));
+    appendReportMetric(finance, 'POS transactions', String(Number(sales.posTransactions) || 0));
+    appendReportMetric(finance, 'POS sales total', reportMoney(sales.posSales));
+
+    const deliveryBlock = appendReportBlock(content, 'Deliveries Received');
+    const deliveries = Array.isArray(report.deliveryLog) ? report.deliveryLog : [];
+    if (!deliveries.length) appendReportMetric(deliveryBlock, 'Delivery log', 'No deliveries recorded for this date.');
+    deliveries.forEach(delivery => {
+      if (!delivery || typeof delivery !== 'object') return;
       const itemLabel = delivery.productName || delivery.name || 'Delivered Batch';
-      const batchPart = delivery.batchCode ? `Batch ${delivery.batchCode}` : '';
       const qtyPart = `${Number(delivery.quantity ?? delivery.qty ?? 0)} pcs`;
-      const expPart = delivery.expiresAt ? `exp ${String(delivery.expiresAt).slice(0, 10)}` : (delivery.expiry ? `exp ${delivery.expiry}` : '');
-      appendReportMetric(deliveryBlock, itemLabel, [qtyPart, batchPart, expPart].filter(Boolean).join(' · '));
-    }
-  });
+      appendReportMetric(deliveryBlock, itemLabel, qtyPart);
+    });
+  }
 
-  const notes = appendReportBlock(content, 'Notes & Remarks');
-  appendReportMetric(notes, 'Branch notes', report.notes || 'No notes provided.');
-  const submitted = report.submittedAt ? new Date(report.submittedAt) : null;
-  appendReportMetric(notes, 'Submitted at', submitted && !Number.isNaN(submitted.getTime()) ? submitted.toLocaleString('en-PH') : 'Not available');
-  const reviewButton = document.getElementById('markReportReviewedBtn');
-  reviewButton.textContent = report.status === 'Reviewed' ? 'Reviewed' : 'Mark as Reviewed';
-  reviewButton.disabled = report.status === 'Reviewed';
+  const notesSection = document.createElement('div');
+  notesSection.className = 'sbr-section accent-mint';
+  notesSection.innerHTML = `
+    <div class="sbr-section-head">
+      <svg class="sbr-ico" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
+      Notes &amp; Follow-ups
+    </div>
+    <div class="sbr-section-body"></div>
+  `;
+  const notesBox = document.createElement('div');
+  const notesText = String(report.notes || '').trim();
+  notesBox.className = 'sbr-notes-box' + (notesText ? '' : ' empty');
+  notesBox.textContent = notesText || 'No notes or follow-ups were added for this report.';
+  notesSection.querySelector('.sbr-section-body').appendChild(notesBox);
+  content.appendChild(notesSection);
+
+  const verifySection = document.createElement('div');
+  verifySection.className = 'sbr-section accent-mint';
+  verifySection.innerHTML = `
+    <div class="sbr-section-head">
+      <svg class="sbr-ico" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>
+      Manager Verification
+    </div>
+    <div class="sbr-section-body">
+      <div class="sbr-verify-box">
+        <div class="sbr-verify-icon">
+          <svg class="sbr-ico" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>
+        </div>
+        <div>
+          <div class="sbr-verify-title">Confirmed &amp; physically counted</div>
+          <p class="sbr-verify-text">
+            I confirm that the on-hand stock, delivered items, sold items, and waste/expired entries above
+            have been physically counted and verified for this branch.
+          </p>
+          <div class="sbr-verify-meta">${sbrEsc(report.branchManager || 'Branch Manager')} <span>· Admin · Branch Manager</span></div>
+        </div>
+      </div>
+    </div>
+  `;
+  content.appendChild(verifySection);
+
+  renderReportModalFooter(report);
   openModal('reportViewModal');
 }
 
 async function markCurrentReportReviewed() {
   const reports = readBranchReports();
   const report = reports.find(item => item.id === currentReportId);
-  if (!report) return;
-  const baseData = (report.rawReportData && typeof report.rawReportData === 'object') ? report.rawReportData : {};
-  const updated = { ...baseData, status: 'Reviewed', reviewedAt: new Date().toISOString() };
+  if (!report || isReportAcknowledged(report.status)) return;
+  const ackBtn = document.getElementById('markReportReviewedBtn');
+  if (ackBtn) ackBtn.disabled = true;
   try {
-    await window.ownerAdminApi.updateBranchReport(report.id, { reportData: updated });
+    if (window.ownerAdminApi?.mutateJson) {
+      await window.ownerAdminApi.mutateJson(
+        'PATCH',
+        `/api/v1/admin/branch-reports/${encodeURIComponent(report.id)}/acknowledge`,
+        {}
+      );
+    } else {
+      const baseData = (report.rawReportData && typeof report.rawReportData === 'object') ? report.rawReportData : {};
+      const updated = { ...baseData, status: 'Acknowledged', acknowledgedAt: new Date().toISOString() };
+      await window.ownerAdminApi.updateBranchReport(report.id, { reportData: updated });
+    }
     await loadBranchReportsFromDb();
-    openReportView(report.id);
+    const refreshed = readBranchReports().find(item => item.id === report.id) || { ...report, status: 'Acknowledged' };
+    renderReportModalFooter(refreshed);
+    showBranchReportToast(`Report acknowledged. ${refreshed.branchManager || 'Branch manager'} has been notified.`, 'success');
   } catch (error) {
-    console.error('Could not update report review status.', error);
-    alert(error.message || 'The review status could not be saved.');
+    console.error('Could not acknowledge branch report.', error);
+    if (ackBtn) ackBtn.disabled = false;
+    showBranchReportToast(error.message || 'The report status could not be saved.', 'error');
   }
 }
