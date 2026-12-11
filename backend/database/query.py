@@ -805,7 +805,7 @@ def _add_product_image_urls(
             key=lambda image: (image.get("sortOrder", 0), image.get("id", 0)),
         )
         for image in images:
-            image_url = f"/product-images/{image['id']}/image"
+            image_url = f"/api/v1/product-images/{image['id']}/image"
             if not any(
                 existing == image_url or existing.endswith(image_url)
                 for existing in image_urls
@@ -1224,7 +1224,7 @@ def public_catalog():
                 "id": row["id"],
                 "title": row.get("title"),
                 "altText": row.get("altText"),
-                "imageUrl": f"/portfolio-images/{row['id']}/image" if has_img else row.get("imageUrl"),
+                "imageUrl": f"/api/v1/portfolio-images/{row['id']}/image" if has_img else row.get("imageUrl"),
                 "sortOrder": row.get("sortOrder", 0),
                 "isActive": bool(row.get("isActive", True)),
             })
@@ -1376,7 +1376,7 @@ def upload_product_image(sku: str):
         image_count = len(product_images)
         primary_is_uploaded_image = any(
             str(product.imageUrl or "").endswith(
-                f"/product-images/{image['id']}/image"
+                f"/api/v1/product-images/{image['id']}/image"
             )
             for image in product_images
         )
@@ -1403,7 +1403,7 @@ def upload_product_image(sku: str):
     if status == "limit":
         return _json_error("A product may have no more than 5 images", 400)
     return jsonify({
-        "imageUrl": f"/product-images/{image.id}/image",
+        "imageUrl": f"/api/v1/product-images/{image.id}/image",
         "sortOrder": image.sortOrder,
     }), 201
 
@@ -1786,7 +1786,7 @@ def receivable_branch_products():
                     "lowStockThreshold": 5,
                 }]
             p_imgs = images_by_product_id.get(product.id, [])
-            img_urls = [f"/product-images/{img['id']}/image" for img in p_imgs]
+            img_urls = [f"/api/v1/product-images/{img['id']}/image" for img in p_imgs]
             if product.imageUrl and product.imageUrl not in img_urls:
                 img_urls.insert(0, product.imageUrl)
             result.append({
@@ -5453,7 +5453,7 @@ def collection(resource_name: str):
                 for item in serialized_items:
                     has_img = bool(item.pop("hasImageData", False) or item.get("imageData"))
                     item["imageUrl"] = (
-                        f"/portfolio-images/{item['id']}/image"
+                        f"/api/v1/portfolio-images/{item['id']}/image"
                         if has_img
                         else item.get("imageUrl")
                     )
@@ -5531,7 +5531,7 @@ def collection(resource_name: str):
             logger.exception("Could not save uploaded portfolio image")
             return _json_error("Could not save portfolio image", 500)
         item = _serialize(record)
-        item["imageUrl"] = f"/portfolio-images/{item['id']}/image"
+        item["imageUrl"] = f"/api/v1/portfolio-images/{item['id']}/image"
         item.pop("imageData", None)
         item.pop("contentType", None)
         return jsonify({"item": item}), 201
@@ -5701,7 +5701,7 @@ def record(resource_name: str, record_id: str):
                     _strip_customer_secrets(customer)
             if resource["model"] == "portfolioimage":
                 serialized["imageUrl"] = (
-                    f"/portfolio-images/{serialized['id']}/image"
+                    f"/api/v1/portfolio-images/{serialized['id']}/image"
                     if serialized.get("imageData")
                     else serialized.get("imageUrl")
                 )
