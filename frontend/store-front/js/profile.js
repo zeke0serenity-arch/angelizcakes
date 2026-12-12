@@ -618,31 +618,13 @@ window.initializeProfileFragment = async function initializeProfileFragment(root
   form.addEventListener("input", updateFormControls);
   form.addEventListener("change", updateFormControls);
 
-  let sensitiveRevealed = false;
   const profileEmailEl = root.querySelector("[data-profile-email]");
-  let maskToggleBtn = null;
-  if (profileEmailEl && !root.querySelector("[data-mask-toggle]")) {
-    maskToggleBtn = document.createElement("button");
-    maskToggleBtn.type = "button";
-    maskToggleBtn.dataset.maskToggle = "1";
-    maskToggleBtn.style.cssText = "margin-left:8px;padding:2px 8px;border-radius:999px;border:1px solid #f5d5de;background:#fff8fa;color:#9a4560;font-size:0.72rem;font-weight:700;cursor:pointer;";
-    maskToggleBtn.textContent = "Show details";
-    maskToggleBtn.addEventListener("click", () => {
-      sensitiveRevealed = !sensitiveRevealed;
-      maskToggleBtn.textContent = sensitiveRevealed ? "Hide details" : "Show details";
-      updateCustomerSummary();
-    });
-    profileEmailEl.insertAdjacentElement("afterend", maskToggleBtn);
-  }
 
   function updateCustomerSummary() {
     const fullName = fields.fullName.value.trim() || "Customer";
     root.querySelector("[data-profile-name]").textContent = fullName;
-    const rawEmail = fields.email.value || "";
     if (profileEmailEl) {
-      profileEmailEl.textContent = sensitiveRevealed
-        ? rawEmail
-        : (window.angelizMaskSensitive ? window.angelizMaskSensitive(rawEmail, "email") : rawEmail);
+      profileEmailEl.textContent = fields.email.value || "";
     }
     root.querySelector("[data-profile-avatar]").textContent = fullName
       .split(/\s+/)

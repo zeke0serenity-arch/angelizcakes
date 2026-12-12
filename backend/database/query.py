@@ -8734,27 +8734,22 @@ def generate_public_custom_cake_preview():
     except (TypeError, ValueError):
         variation_idx = 1
 
-    angle_hint = (
-        "three-quarter eye-level bakery display angle"
-        if variation_idx == 1
-        else "slightly elevated studio angle showing top and side details"
-    )
+    angle_hint = "front-3/4 view" if variation_idx == 1 else "elevated 3/4 view"
     parts = [
-        "Professional studio bakery product photograph of a handcrafted custom celebration cake",
-        f"structure: {structure}" if structure else "",
-        f"shape: {shape}" if shape else "",
-        f"size: {size}" if size else "",
-        f"occasion: {occasion}" if occasion else "",
-        f"theme and colors: {theme}" if theme else "",
-        f"cake flavor: {flavor}" if flavor else "",
-        f"base frosting: {frosting}" if frosting else "",
-        f"outer finish: {outer_finish}" if outer_finish else "",
-        f"decorations and add-ons: {add_ons}" if add_ons else "",
-        f"piped inscription reading '{dedication}'" if dedication else "",
-        f"extra design details: {notes}" if notes else "",
-        f"{angle_hint}, soft natural pastel lighting, clean white ceramic cake stand, realistic artisan buttercream texture, appetizing, no watermark, no logo",
+        "Studio bakery photo of custom cake",
+        f"{structure} {shape}".strip(),
+        size,
+        occasion,
+        theme,
+        f"{flavor} flavor" if flavor else "",
+        f"{frosting} frosting" if frosting else "",
+        outer_finish,
+        add_ons,
+        f'text "{dedication}"' if dedication else "",
+        notes,
+        f"{angle_hint}, soft natural light, white cake stand, realistic icing, no watermark",
     ]
-    prompt = ", ".join(p for p in parts if p)[:900]
+    prompt = ", ".join(p for p in parts if p)[:320]
 
     import urllib.error as _urlerr
     import urllib.parse as _urlparse

@@ -1622,6 +1622,7 @@
 .customization-wizard-details-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
   gap: 12px;
 }
 
@@ -1631,8 +1632,15 @@
 
 .customization-wizard-detail {
   display: grid;
+  align-content: start;
   gap: 5px;
   min-width: 0;
+}
+
+.customization-wizard-detail input[type="date"],
+.customization-wizard-detail input[type="time"] {
+  height: 44px;
+  box-sizing: border-box;
 }
 
 .customization-wizard-detail > span,

@@ -1111,14 +1111,18 @@
     document.addEventListener(view.event, async event => {
       if (viewRequest) return;
       const token = ++navToken;
-      if (name === "profile" && activeView !== name) {
+      if ((name === "profile" || name === "customization-wizard") && activeView !== name) {
         viewRequest = Promise.resolve();
         const authUser = await fetchCustomerSession();
         if (token !== navToken) return;
         window.angelizAuthenticatedCustomer = authUser;
         if (!authUser && !event.detail?.allowPreview) {
           viewRequest = null;
-          openCustomerAuthPage("login", { statusMessage: lastSessionError || "" });
+          openCustomerAuthPage("login", {
+            statusMessage: name === "customization-wizard"
+              ? "Please sign in to create a custom cake."
+              : (lastSessionError || "")
+          });
           return;
         }
         viewRequest = null;
