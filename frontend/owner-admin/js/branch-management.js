@@ -80,16 +80,324 @@ function isDateInCurrentWeek(rawDate) {
   return dayOnly >= weekStart && dayOnly <= weekEnd;
 }
 
+const _bmZeroArr = len => Array.from({ length: len }, () => 0);
+const bmSalesData = {
+  weekly: { labels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], byBranch: {} },
+  monthly: { labels: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], byBranch: {} },
+  yearly: { labels: Array.from({ length: 10 }, (_, idx) => String(new Date().getFullYear() - 9 + idx)), byBranch: {} }
+};
+const bmChannelColors = { website: '#0e9e8b', pos: '#D47A97' };
+const bmChannelLabels = { website: 'Website', pos: 'POS' };
+let bmSalesBranches = [];
+let bmAllReceivedSales = [];
+let bmCurrentPeriod = 'weekly';
+let bmActiveBranchId = null;
+
+function bmEsc(val) {
+  return String(val ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+}
+function bmFmtShort(n) {
+  const sym = window.angelizCurrencySymbol || '₱';
+  const v = Number(n) || 0;
+  if (v >= 1000000) return sym + (v / 1000000).toFixed(1) + 'M';
+  if (v >= 1000) return sym + (v / 1000).toFixed(v >= 10000 ? 0 : 1) + 'k';
+  return sym + Math.round(v);
+}
+function bmFmtFull(n) {
+  const sym = window.angelizCurrencySymbol || '₱';
+  return sym + Number(n || 0).toLocaleString('en-PH');
+}
+function bmSum(arr) { return arr.reduce((a, b) => a + b, 0); }
+
+function getBranchListForSales() {
+  if (bmSalesBranches.length) return bmSalesBranches;
+  return [...document.querySelectorAll('#branchList .branch-card')].map(card => ({
+    id: String(card.dataset.branchId || ''),
+    name: card.querySelector('.branch-name')?.textContent?.trim() || `Branch #${card.dataset.branchId}`
+  })).filter(b => b.id);
+}
+
+function renderBranchSalesChart(periodKey = bmCurrentPeriod) {
+  const d = bmSalesData[periodKey] || bmSalesData.weekly;
+  const n = d.labels.length;
+  const emptySeries = () => ({ website: _bmZeroArr(n), pos: _bmZeroArr(n) });
+  const branchListRef = getBranchListForSales();
+
+  const branchSummaries = branchListRef.map(br => {
+    const series = d.byBranch[br.id] || emptySeries();
+    const website = bmSum(series.website);
+    const pos = bmSum(series.pos);
+    return { id: br.id, name: br.name, series, website, pos, total: website + pos };
+  });
+
+  if (bmActiveBranchId && !branchSummaries.some(b => b.id === bmActiveBranchId)) {
+    bmActiveBranchId = null;
+  }
+
+  const grand = branchSummaries.reduce((acc, item) => acc + item.total, 0);
+  const summaryContainer = document.getElementById('bmSalesSummary');
+  if (summaryContainer) {
+    if (!branchSummaries.length) {
+      summaryContainer.innerHTML = '<div class="muted" style="padding:14px 4px;">No branches created yet.</div>';
+    } else {
+      summaryContainer.innerHTML = branchSummaries.map(item => `
+        <div class="summary-tile ${bmActiveBranchId === item.id ? 'active-filter' : ''}" onclick="toggleBranchSalesFilter('${bmEsc(item.id)}')" role="button" tabindex="0" aria-pressed="${bmActiveBranchId === item.id}">
+          <div class="summary-header">
+            <div class="summary-left">
+              <div class="summary-branch">${bmEsc(item.name)}</div>
+              <div class="summary-value">${bmFmtShort(item.total)}</div>
+              <div class="summary-share">${grand > 0 ? ((item.total / grand) * 100).toFixed(1) : '0.0'}% of total</div>
+            </div>
+            <div class="summary-channels">
+              <span><span class="summary-dot" style="background:${bmChannelColors.website};"></span><span class="summary-channel-name">Website</span><strong>${bmFmtShort(item.website)}</strong></span>
+              <span><span class="summary-dot" style="background:${bmChannelColors.pos};"></span><span class="summary-channel-name">POS</span><strong>${bmFmtShort(item.pos)}</strong></span>
+            </div>
+          </div>
+        </div>`).join('');
+    }
+  }
+
+  const svg = document.getElementById('bmSalesLineChart');
+  if (!svg) return;
+  const W = 900, H = 280, padL = 64, padR = 24, padT = 24, padB = 44;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+
+  const selectedBranch = bmActiveBranchId ? branchSummaries.find(b => b.id === bmActiveBranchId) : null;
+  const source = selectedBranch
+    ? selectedBranch.series
+    : branchSummaries.reduce((acc, item) => ({
+        website: acc.website.map((v, i) => v + (item.series.website[i] || 0)),
+        pos: acc.pos.map((v, i) => v + (item.series.pos[i] || 0))
+      }), emptySeries());
+
+  const channelKeys = ['website', 'pos'];
+  const allValues = channelKeys.flatMap(k => source[k]);
+  const rawMax = Math.max(...allValues, 1);
+  const rawStep = rawMax / 4;
+  const magnitude = Math.pow(10, Math.floor(Math.log10(rawStep)));
+  const normalized = rawStep / magnitude;
+  const niceNormalized = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10;
+  const step = niceNormalized * magnitude;
+  const yMax = Math.ceil(rawMax / step) * step;
+  const xStep = plotW / Math.max(n - 1, 1);
+  const xFor = i => padL + i * xStep;
+  const yFor = v => padT + plotH - (v / yMax) * plotH;
+  const parts = [];
+
+  for (let g = 0; g <= 4; g++) {
+    const value = (yMax / 4) * g;
+    const y = yFor(value);
+    parts.push(`<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#FCE4EA" stroke-width="1"/>`);
+    parts.push(`<text x="${padL - 10}" y="${y + 4}" text-anchor="end" font-size="11" fill="#8B6B78" font-family="Inter,sans-serif">${bmFmtShort(value)}</text>`);
+  }
+  d.labels.forEach((label, i) => {
+    parts.push(`<text x="${xFor(i)}" y="${H - 14}" text-anchor="middle" font-size="11" fill="#8B6B78" font-family="Inter,sans-serif">${label}</text>`);
+  });
+
+  parts.push('<defs>');
+  channelKeys.forEach(k => {
+    parts.push(`<linearGradient id="bmSalesFill-${k}" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="${bmChannelColors[k]}" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="${bmChannelColors[k]}" stop-opacity="0"/>
+    </linearGradient>`);
+  });
+  parts.push('</defs>');
+
+  const branchLabel = selectedBranch
+    ? selectedBranch.name
+    : (branchSummaries.length === 1 ? branchSummaries[0].name : 'All Branches');
+
+  channelKeys.forEach(k => {
+    const values = source[k];
+    const points = values.map((v, i) => `${xFor(i)},${yFor(v)}`).join(' ');
+    const baselineY = yFor(0);
+    const areaPoints = `${padL},${baselineY} ${points} ${xFor(n - 1)},${baselineY}`;
+    parts.push(`<polygon points="${areaPoints}" fill="url(#bmSalesFill-${k})"/>`);
+    parts.push(`<polyline points="${points}" fill="none" stroke="${bmChannelColors[k]}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>`);
+    values.forEach((v, i) => {
+      const x = xFor(i);
+      const y = yFor(v);
+      const lbl = bmEsc(`${bmChannelLabels[k]} — ${branchLabel}`);
+      parts.push(`<circle class="chart-point" tabindex="0" role="button" aria-label="${lbl}: ${bmFmtShort(v)}" data-label="${lbl}" data-value="${bmFmtShort(v)}" data-x="${x}" data-y="${y}" cx="${x}" cy="${y}" r="6" fill="#FFFFFF" stroke="${bmChannelColors[k]}" stroke-width="3"/>`);
+    });
+  });
+
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.innerHTML = parts.join('');
+  bindBranchSalesTooltips(svg, W, H);
+}
+
+function bindBranchSalesTooltips(svg, viewWidth, viewHeight) {
+  const tooltip = document.getElementById('bmSalesChartTooltip');
+  const chartBox = tooltip ? tooltip.parentElement : null;
+  if (!tooltip || !chartBox) return;
+
+  const showTooltip = point => {
+    const box = chartBox.getBoundingClientRect();
+    const svgRect = svg.getBoundingClientRect();
+    const pointX = Number(point.dataset.x) / viewWidth * svgRect.width;
+    const pointY = Number(point.dataset.y) / viewHeight * svgRect.height;
+    tooltip.replaceChildren();
+    const strongLabel = document.createElement('strong');
+    strongLabel.textContent = String(point.dataset.label || '');
+    tooltip.append(strongLabel, document.createTextNode(String(point.dataset.value || '')));
+    tooltip.hidden = false;
+    const tooltipWidth = tooltip.offsetWidth;
+    const left = Math.min(box.width - tooltipWidth - 8, Math.max(8, pointX - tooltipWidth / 2));
+    const top = Math.max(8, pointY - tooltip.offsetHeight - 14);
+    tooltip.style.left = `${left}px`;
+    tooltip.style.top = `${top}px`;
+  };
+  const hideTooltip = () => { tooltip.hidden = true; };
+
+  svg.querySelectorAll('.chart-point').forEach(point => {
+    point.addEventListener('mouseenter', () => showTooltip(point));
+    point.addEventListener('mouseleave', hideTooltip);
+    point.addEventListener('focus', () => showTooltip(point));
+    point.addEventListener('blur', hideTooltip);
+  });
+}
+
+function updateBranchComparisonCard(cur, prev, curElId, prevElId, badgeElId, deltaElId, curBarId, prevBarId) {
+  const maxV = Math.max(cur, prev, 1);
+  const diff = cur - prev;
+  const pct = prev > 0 ? ((diff / prev) * 100) : (cur > 0 ? 100 : 0);
+  const sign = diff > 0 ? '+' : diff < 0 ? '-' : '';
+  const elCur = document.getElementById(curElId);
+  const elPrev = document.getElementById(prevElId);
+  const elBadge = document.getElementById(badgeElId);
+  const elDelta = document.getElementById(deltaElId);
+  const elCurBar = document.getElementById(curBarId);
+  const elPrevBar = document.getElementById(prevBarId);
+  if (elCur) elCur.textContent = bmFmtFull(cur);
+  if (elPrev) elPrev.textContent = bmFmtFull(prev);
+  if (elBadge) {
+    elBadge.textContent = `${diff > 0 ? '+' : ''}${pct.toFixed(1).replace(/\.0$/, '')}%`;
+    elBadge.className = `badge ${diff < 0 ? 'badge-pink' : 'badge-teal'}`;
+  }
+  if (elDelta) elDelta.textContent = `${sign}${bmFmtFull(Math.abs(diff))} (${diff > 0 ? '+' : ''}${pct.toFixed(1).replace(/\.0$/, '')}%)`;
+  if (elCurBar) elCurBar.style.width = `${cur > 0 ? Math.round((cur / maxV) * 100) : 0}%`;
+  if (elPrevBar) elPrevBar.style.width = `${prev > 0 ? Math.round((prev / maxV) * 100) : 0}%`;
+}
+
+function renderBranchSalesComparison() {
+  const scopeBadge = document.getElementById('bmCompScopeBadge');
+  const branchListRef = getBranchListForSales();
+  const activeBranchObj = bmActiveBranchId ? branchListRef.find(b => b.id === bmActiveBranchId) : null;
+  if (scopeBadge) {
+    scopeBadge.textContent = activeBranchObj ? activeBranchObj.name : 'All Branches';
+  }
+
+  const scopedSales = bmActiveBranchId
+    ? bmAllReceivedSales.filter(s => String(s.branchId || '') === String(bmActiveBranchId))
+    : bmAllReceivedSales;
+
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const yestStart = startOfToday - 86400000;
+  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+  const lastMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1).getTime();
+  const startOfYear = new Date(now.getFullYear(), 0, 1).getTime();
+  const lastYearStart = new Date(now.getFullYear() - 1, 0, 1).getTime();
+  const sumBetween = (a, b) => scopedSales.filter(s => s.ts >= a && s.ts < b).reduce((acc, s) => acc + s.amt, 0);
+
+  updateBranchComparisonCard(
+    sumBetween(startOfToday, Infinity),
+    sumBetween(yestStart, startOfToday),
+    'bmCompTodayVal', 'bmCompYesterdayVal', 'bmCompDayBadge', 'bmCompDayDelta', 'bmCompTodayBar', 'bmCompYesterdayBar'
+  );
+  updateBranchComparisonCard(
+    sumBetween(startOfMonth, Infinity),
+    sumBetween(lastMonthStart, startOfMonth),
+    'bmCompThisMonthVal', 'bmCompLastMonthVal', 'bmCompMonthBadge', 'bmCompMonthDelta', 'bmCompThisMonthBar', 'bmCompLastMonthBar'
+  );
+  updateBranchComparisonCard(
+    sumBetween(startOfYear, Infinity),
+    sumBetween(lastYearStart, startOfYear),
+    'bmCompThisYearVal', 'bmCompLastYearVal', 'bmCompYearBadge', 'bmCompYearDelta', 'bmCompThisYearBar', 'bmCompLastYearBar'
+  );
+}
+
+function toggleBranchSalesFilter(branchId) {
+  const idStr = String(branchId);
+  bmActiveBranchId = (bmActiveBranchId === idStr) ? null : idStr;
+  renderBranchSalesChart(bmCurrentPeriod);
+  renderBranchSalesComparison();
+}
+
+function switchBranchSales(periodKey, btn) {
+  bmCurrentPeriod = periodKey;
+  document.querySelectorAll('#bmSalesTabs .chart-tab').forEach(t => t.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  renderBranchSalesChart(periodKey);
+}
+
 async function loadWeeklyCombinedSales() {
   const combinedEl = document.getElementById('combinedSalesKpi');
-  if (!combinedEl) return;
   try {
-    const payload = window.ownerAdminApi?.getOrdersAndBookings
-      ? await window.ownerAdminApi.getOrdersAndBookings()
-      : await fetch('/api/v1/admin/orders-and-bookings', { credentials: 'include' }).then(r => r.ok ? r.json() : {});
+    const [payload, branchesRes] = await Promise.all([
+      window.ownerAdminApi?.getOrdersAndBookings
+        ? window.ownerAdminApi.getOrdersAndBookings()
+        : fetch('/api/v1/admin/orders-and-bookings', { credentials: 'include' }).then(r => r.ok ? r.json() : {}),
+      window.ownerAdminApi?.getBranches
+        ? window.ownerAdminApi.getBranches().catch(() => ({ items: [] }))
+        : Promise.resolve({ items: [] })
+    ]);
     const orders = Array.isArray(payload?.orders) ? payload.orders : [];
     const bookings = Array.isArray(payload?.bookings) ? payload.bookings : [];
+    const branchItems = Array.isArray(branchesRes?.items) ? branchesRes.items : [];
+    if (branchItems.length) {
+      bmSalesBranches = branchItems.map(b => ({ id: String(b.id), name: b.name || `Branch #${b.id}` }));
+    }
+
+    const branchIds = new Set(getBranchListForSales().map(b => b.id));
+    ['weekly', 'monthly', 'yearly'].forEach(pKey => {
+      const len = bmSalesData[pKey].labels.length;
+      bmSalesData[pKey].byBranch = {};
+      branchIds.forEach(bid => {
+        bmSalesData[pKey].byBranch[bid] = { website: _bmZeroArr(len), pos: _bmZeroArr(len) };
+      });
+    });
+
+    const now = new Date();
+    const curYear = now.getFullYear();
+    const startOfToday = new Date(curYear, now.getMonth(), now.getDate());
+    const dow = (startOfToday.getDay() + 6) % 7;
+    const weekStart = new Date(startOfToday);
+    weekStart.setDate(weekStart.getDate() - dow);
+    const weekStartMs = weekStart.getTime();
+    const weekEndMs = weekStartMs + 7 * 86400000;
+
     let weeklyTotal = 0;
+    const receivedSales = [];
+
+    const addBucketSale = (rawDate, amt, branchId, channel) => {
+      const dt = new Date(rawDate || 0);
+      if (Number.isNaN(dt.getTime())) return;
+      const ts = dt.getTime();
+      const bid = branchId != null ? String(branchId) : (bmSalesBranches[0]?.id || '');
+      receivedSales.push({ ts, amt, branchId: bid });
+
+      if (bid && !bmSalesData.weekly.byBranch[bid]) {
+        bmSalesData.weekly.byBranch[bid] = { website: _bmZeroArr(7), pos: _bmZeroArr(7) };
+        bmSalesData.monthly.byBranch[bid] = { website: _bmZeroArr(12), pos: _bmZeroArr(12) };
+        bmSalesData.yearly.byBranch[bid] = { website: _bmZeroArr(10), pos: _bmZeroArr(10) };
+      }
+      if (!bid) return;
+      const ch = channel === 'pos' ? 'pos' : 'website';
+      if (ts >= weekStartMs && ts < weekEndMs) {
+        const dayIdx = (dt.getDay() + 6) % 7;
+        bmSalesData.weekly.byBranch[bid][ch][dayIdx] += amt;
+      }
+      if (dt.getFullYear() === curYear) {
+        bmSalesData.monthly.byBranch[bid][ch][dt.getMonth()] += amt;
+      }
+      const yearIdx = bmSalesData.yearly.labels.indexOf(String(dt.getFullYear()));
+      if (yearIdx >= 0) {
+        bmSalesData.yearly.byBranch[bid][ch][yearIdx] += amt;
+      }
+    };
 
     orders.forEach(o => {
       const st = String(o.status || '').toLowerCase();
@@ -98,8 +406,11 @@ async function loadWeeklyCombinedSales() {
       if (st === 'cancelled' || prodSt === 'cancelled' || paySt === 'refunded' || paySt === 'failed') return;
       const isSale = st === 'completed' || prodSt === 'completed' || paySt === 'paid' || paySt === 'completed';
       if (!isSale) return;
+      const amt = Number(o.totalAmount ?? o.total ?? 0) || 0;
+      const ch = String(o.channel || '').toLowerCase() === 'pos' ? 'pos' : 'website';
+      addBucketSale(o.createdAt || o.orderDate, amt, o.branchId, ch);
       if (isDateInCurrentWeek(o.createdAt || o.orderDate)) {
-        weeklyTotal += Number(o.totalAmount ?? o.total ?? 0) || 0;
+        weeklyTotal += amt;
       }
     });
 
@@ -110,14 +421,22 @@ async function loadWeeklyCombinedSales() {
       if (st === 'cancelled' || bSt === 'cancelled' || paySt === 'refunded' || paySt === 'failed') return;
       const isSale = st === 'completed' || bSt === 'completed' || paySt === 'paid' || paySt === 'completed';
       if (!isSale) return;
+      const amt = Number(b.confirmedPrice ?? b.total ?? 0) || 0;
+      addBucketSale(b.createdAt || b.eventDate, amt, b.branchId, 'website');
       if (isDateInCurrentWeek(b.createdAt || b.eventDate)) {
-        weeklyTotal += Number(b.confirmedPrice ?? b.total ?? 0) || 0;
+        weeklyTotal += amt;
       }
     });
 
-    combinedEl.textContent = `₱${weeklyTotal.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    bmAllReceivedSales = receivedSales;
+    if (combinedEl) {
+      combinedEl.textContent = `₱${weeklyTotal.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    }
+    renderBranchSalesChart(bmCurrentPeriod);
+    renderBranchSalesComparison();
   } catch (_err) {
-    // Keep existing value if request fails transiently
+    renderBranchSalesChart(bmCurrentPeriod);
+    renderBranchSalesComparison();
   }
 }
 

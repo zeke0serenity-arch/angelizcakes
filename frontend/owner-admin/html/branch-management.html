@@ -47,6 +47,100 @@
     </div>
   </section>
 
+  <!-- TOTAL SALES BY BRANCH & CHANNEL -->
+  <section class="section">
+    <div class="card">
+      <div class="card-title">
+        <span>Total Sales by Branch &amp; Channel</span>
+        <div class="chart-tabs" id="bmSalesTabs">
+          <button class="chart-tab active" type="button" onclick="switchBranchSales('weekly',this)">Weekly</button>
+          <button class="chart-tab" type="button" onclick="switchBranchSales('monthly',this)">Monthly</button>
+          <button class="chart-tab" type="button" onclick="switchBranchSales('yearly',this)">Yearly</button>
+        </div>
+      </div>
+
+      <div class="chart-summary" id="bmSalesSummary"></div>
+
+      <div class="dashboard-chart-box">
+        <svg id="bmSalesLineChart" viewBox="0 0 900 280" preserveAspectRatio="none" role="img" aria-label="Sales by branch and channel line chart"></svg>
+        <div class="chart-tooltip" id="bmSalesChartTooltip" role="tooltip" hidden></div>
+      </div>
+
+      <div class="chart-legend">
+        <div class="legend-item"><span class="legend-line" style="background:#0e9e8b;"></span>Website</div>
+        <div class="legend-item"><span class="legend-line" style="background:#D47A97;"></span>POS / Walk-in</div>
+        <div class="legend-item" style="margin-left:auto;color:#9A4560;">
+          <span style="font-size:11px;">Click a branch to filter chart &amp; sales comparison</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SALES COMPARISON (SCOPED BY SELECTED BRANCH) -->
+  <section class="section">
+    <div class="card">
+      <div class="card-title">
+        <span>Sales Comparison</span>
+        <span class="badge badge-teal" id="bmCompScopeBadge">All Branches</span>
+      </div>
+      <div class="comparison-grid">
+        <div class="comparison-item">
+          <div class="comparison-label">
+            <span>Today vs Yesterday</span>
+            <span class="badge badge-teal" id="bmCompDayBadge">0%</span>
+          </div>
+          <div class="comparison-row">
+            <span class="muted"><i class="comparison-key comparison-key-current"></i>Today</span>
+            <span class="comparison-value" id="bmCompTodayVal">₱0</span>
+          </div>
+          <div class="comparison-row">
+            <span class="muted"><i class="comparison-key comparison-key-previous"></i>Yesterday</span>
+            <span class="comparison-value" id="bmCompYesterdayVal">₱0</span>
+          </div>
+          <div class="progress" style="margin-top:6px;"><span id="bmCompTodayBar" style="width:0%"></span></div>
+          <div class="progress" style="margin-top:4px;"><span id="bmCompYesterdayBar" style="width:0%;background:linear-gradient(90deg,#D47A97,#E8A0B5);"></span></div>
+          <div class="comparison-delta" id="bmCompDayDelta">₱0 (0%)</div>
+        </div>
+
+        <div class="comparison-item">
+          <div class="comparison-label">
+            <span>This Month vs Last Month</span>
+            <span class="badge badge-teal" id="bmCompMonthBadge">0%</span>
+          </div>
+          <div class="comparison-row">
+            <span class="muted"><i class="comparison-key comparison-key-current"></i>This Month</span>
+            <span class="comparison-value" id="bmCompThisMonthVal">₱0</span>
+          </div>
+          <div class="comparison-row">
+            <span class="muted"><i class="comparison-key comparison-key-previous"></i>Last Month</span>
+            <span class="comparison-value" id="bmCompLastMonthVal">₱0</span>
+          </div>
+          <div class="progress" style="margin-top:6px;"><span id="bmCompThisMonthBar" style="width:0%"></span></div>
+          <div class="progress" style="margin-top:4px;"><span id="bmCompLastMonthBar" style="width:0%;background:linear-gradient(90deg,#D47A97,#E8A0B5);"></span></div>
+          <div class="comparison-delta" id="bmCompMonthDelta">₱0 (0%)</div>
+        </div>
+
+        <div class="comparison-item">
+          <div class="comparison-label">
+            <span>This Year vs Last Year</span>
+            <span class="badge badge-teal" id="bmCompYearBadge">0%</span>
+          </div>
+          <div class="comparison-row">
+            <span class="muted"><i class="comparison-key comparison-key-current"></i>This Year (YTD)</span>
+            <span class="comparison-value" id="bmCompThisYearVal">₱0</span>
+          </div>
+          <div class="comparison-row">
+            <span class="muted"><i class="comparison-key comparison-key-previous"></i>Last Year (YTD)</span>
+            <span class="comparison-value" id="bmCompLastYearVal">₱0</span>
+          </div>
+          <div class="progress" style="margin-top:6px;"><span id="bmCompThisYearBar" style="width:0%"></span></div>
+          <div class="progress" style="margin-top:4px;"><span id="bmCompLastYearBar" style="width:0%;background:linear-gradient(90deg,#D47A97,#E8A0B5);"></span></div>
+          <div class="comparison-delta" id="bmCompYearDelta">₱0 (0%)</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <!-- REPORTS SECTION -->
   <section class="section">
     <div class="sbr-card">

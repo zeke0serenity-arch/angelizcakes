@@ -261,7 +261,7 @@
     }
   }
 
-  window.refreshBranchInventory = loadInventoryFromDb;
+  window.refreshBranchInventory = () => Promise.all([loadInventoryFromDb(), loadBranchStockRequests()]);
 
   /* ============================================================
      overlays
