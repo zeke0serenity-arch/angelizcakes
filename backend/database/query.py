@@ -8704,11 +8704,115 @@ def bulk_replace_customization_options():
 @api.post("/public/custom-cake-preview")
 @_authenticated({"customer"})
 def generate_public_custom_cake_preview():
-    # AI cake preview provider intentionally disabled while switching providers.
+    """Generate a custom cake preview image using Pollinations.ai."""
+    csrf_error = _require_csrf()
+    if csrf_error:
+        return csrf_error
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return _json_error("A JSON object is required", 400)
+
+    def _clean(val: Any, max_len: int = 120) -> str:
+        if isinstance(val, list):
+            val = ", ".join(str(x or "").strip() for x in val if str(x or "").strip())
+        return re.sub(r"\s+", " ", str(val or "").strip())[:max_len]
+
+    occasion = _clean(data.get("occasion"), 80)
+    theme = _clean(data.get("theme"), 100)
+    structure = _clean(data.get("structure") or data.get("structureType"), 60)
+    shape = _clean(data.get("shape") or data.get("cakeShape"), 60)
+    size = _clean(data.get("size") or data.get("sizeSummary"), 100)
+    flavor = _clean(data.get("flavor"), 100)
+    frosting = _clean(data.get("frosting") or data.get("baseFrosting"), 100)
+    outer_finish = _clean(data.get("outerFinish"), 100)
+    add_ons = _clean(data.get("addOns"), 160)
+    dedication = _clean(data.get("dedication"), 80)
+    notes = _clean(data.get("notes"), 160)
+    try:
+        variation_idx = max(1, min(4, int(data.get("variationIndex") or 1)))
+    except (TypeError, ValueError):
+        variation_idx = 1
+
+    angle_hint = (
+        "three-quarter eye-level bakery display angle"
+        if variation_idx == 1
+        else "slightly elevated studio angle showing top and side details"
+    )
+    parts = [
+        "Professional studio bakery product photograph of a handcrafted custom celebration cake",
+        f"structure: {structure}" if structure else "",
+        f"shape: {shape}" if shape else "",
+        f"size: {size}" if size else "",
+        f"occasion: {occasion}" if occasion else "",
+        f"theme and colors: {theme}" if theme else "",
+        f"cake flavor: {flavor}" if flavor else "",
+        f"base frosting: {frosting}" if frosting else "",
+        f"outer finish: {outer_finish}" if outer_finish else "",
+        f"decorations and add-ons: {add_ons}" if add_ons else "",
+        f"piped inscription reading '{dedication}'" if dedication else "",
+        f"extra design details: {notes}" if notes else "",
+        f"{angle_hint}, soft natural pastel lighting, clean white ceramic cake stand, realistic artisan buttercream texture, appetizing, no watermark, no logo",
+    ]
+    prompt = ", ".join(p for p in parts if p)[:900]
+
+    import urllib.error as _urlerr
+    import urllib.parse as _urlparse
+    import urllib.request as _urlreq
+
+    base_url = (os.environ.get("POLLINATIONS_BASE_URL") or "https://gen.pollinations.ai").strip().rstrip("/")
+    model = (os.environ.get("POLLINATIONS_IMAGE_MODEL") or "flux").strip() or "flux"
+    api_key = (os.environ.get("POLLINATIONS_API_KEY") or "").strip()
+    seed = secrets.randbelow(8999999) + 100000 + (variation_idx * 17)
+
+    query_params: dict[str, str] = {
+        "model": model,
+        "width": "768",
+        "height": "768",
+        "seed": str(seed),
+        "nologo": "true",
+    }
+    encoded_prompt = _urlparse.quote(prompt, safe="")
+    url = f"{base_url}/image/{encoded_prompt}?{_urlparse.urlencode(query_params)}"
+    headers = {
+        "User-Agent": "AngelizCakes/1.0",
+        "Accept": "image/*",
+    }
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+
+    req = _urlreq.Request(url, headers=headers, method="GET")
+    try:
+        with _urlreq.urlopen(req, timeout=25) as resp:
+            raw_bytes = resp.read(5 * 1024 * 1024)
+            ctype = str(resp.headers.get("Content-Type") or "image/jpeg").split(";")[0].strip().lower()
+    except _urlerr.HTTPError as http_err:
+        logger.warning("Pollinations preview HTTP %s", http_err.code)
+        return _json_error("AI cake preview service returned an error. Please try again.", 502)
+    except Exception as exc:
+        logger.warning("Pollinations preview request failed: %s", exc)
+        return _json_error("AI cake preview timed out or is temporarily unavailable.", 504)
+
+    if not raw_bytes:
+        return _json_error("AI cake preview returned an empty image.", 502)
+
+    if raw_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
+        mime = "image/png"
+    elif raw_bytes.startswith(b"\xff\xd8\xff"):
+        mime = "image/jpeg"
+    elif raw_bytes.startswith(b"RIFF") and raw_bytes[8:12] == b"WEBP":
+        mime = "image/webp"
+    elif ctype in {"image/png", "image/jpeg", "image/webp"}:
+        mime = ctype
+    else:
+        return _json_error("AI cake preview returned an unsupported image format.", 502)
+
+    b64 = base64.b64encode(raw_bytes).decode("ascii")
     return jsonify({
-        "error": "AI cake preview is currently disabled. You can still submit your custom cake request.",
-        "code": "AI_PREVIEW_DISABLED",
-    }), 501
+        "imageDataUrl": f"data:{mime};base64,{b64}",
+        "provider": "pollinations",
+        "model": model,
+    }), 200
 
 
 @api.post("/public/custom-cake-requests")

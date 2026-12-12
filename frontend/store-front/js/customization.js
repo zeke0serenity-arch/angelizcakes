@@ -2011,23 +2011,89 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
     }
   }
 
-  async function fetchSingleAiPreview() {
-    return null;
+  async function fetchSingleAiPreview(variationIndex = 1, csrfToken = "") {
+    const addOnsCombined = [
+      ...state.addOns,
+      ...(state.addOnsCustom.trim() ? [state.addOnsCustom.trim()] : [])
+    ];
+    const body = {
+      occasion: state.occasionCustom.trim() || state.occasion || "",
+      theme: state.themeCustom.trim() || state.theme || "",
+      structure: state.structure || "",
+      shape: getActiveShapeLabel() || "",
+      size: getSizeSummaryText() || "",
+      flavor: getFlavorSummaryText() || "",
+      frosting: getFrostingSummaryText() || "",
+      outerFinish: state.outerFinishCustom.trim() || state.outerFinish || "",
+      addOns: addOnsCombined,
+      dedication: state.details?.dedication || "",
+      notes: [state.optionalShapeDims?.note, state.details?.notes].filter(Boolean).join(". "),
+      variationIndex
+    };
+    const res = await fetch("/api/v1/public/custom-cake-preview", {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRF-Token": csrfToken || ""
+      },
+      body: JSON.stringify(body)
+    });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok || !payload.imageDataUrl) {
+      throw new Error(payload.error || "Could not generate AI preview.");
+    }
+    return String(payload.imageDataUrl);
   }
 
   async function loadAiCakePreviews(gridEl, loaderEl, noteEl, useRefWrap) {
-    // AI preview generation is currently disabled (UI preserved for upcoming provider swap).
     aiPreviewImages = [];
     aiSelectedIndex = 0;
     window.__angelizGeneratedCakePreview = "";
-    if (loaderEl) loaderEl.hidden = true;
+    if (loaderEl) {
+      loaderEl.textContent = "Generating 2 AI preview options…";
+      loaderEl.hidden = false;
+    }
     if (gridEl) {
       gridEl.replaceChildren();
       gridEl.hidden = true;
     }
     if (useRefWrap) useRefWrap.hidden = true;
-    if (noteEl) {
-      noteEl.textContent = "AI cake preview is currently disabled. You can still review your selections and book your order.";
+    if (noteEl) noteEl.textContent = "";
+
+    const reqSig = aiPreviewSignature;
+    try {
+      const csrfRes = await fetch("/api/v1/auth/csrf", { credentials: "include" });
+      const csrfData = await csrfRes.json().catch(() => ({}));
+      const csrfToken = csrfData.csrfToken || "";
+
+      const results = await Promise.allSettled([
+        fetchSingleAiPreview(1, csrfToken),
+        fetchSingleAiPreview(2, csrfToken)
+      ]);
+      if (aiPreviewSignature !== reqSig) return;
+
+      const generated = results
+        .filter(r => r.status === "fulfilled" && typeof r.value === "string" && r.value.startsWith("data:image/"))
+        .map(r => r.value);
+
+      if (loaderEl) loaderEl.hidden = true;
+      if (generated.length) {
+        aiPreviewImages = generated;
+        aiSelectedIndex = 0;
+        renderAiPreviewChoices(gridEl, noteEl, useRefWrap);
+      } else {
+        const firstErr = results.find(r => r.status === "rejected")?.reason?.message;
+        if (noteEl) {
+          noteEl.textContent = firstErr || "AI cake preview is temporarily unavailable. You can still submit your custom cake order.";
+        }
+      }
+    } catch (err) {
+      if (aiPreviewSignature !== reqSig) return;
+      if (loaderEl) loaderEl.hidden = true;
+      if (noteEl) {
+        noteEl.textContent = err?.message || "AI cake preview is temporarily unavailable. You can still submit your custom cake order.";
+      }
     }
   }
 
