@@ -739,6 +739,7 @@
           customerPhone: b.phone || "",
           title: b.packageTitle || b.eventType || "Event Package",
           packageId: b.packageId || "",
+          image: b.packageImage ? safeImage(b.packageImage, "brand-logo.jpg") : "",
           priceStatus: b.priceStatus || (confirmed != null ? "confirmed" : ""),
           confirmedPrice: confirmed != null ? formatPhp(confirmed) : "",
           total: confirmed != null ? formatPhp(confirmed) : (b.total != null ? formatPhp(b.total) : "Price to be confirmed"),

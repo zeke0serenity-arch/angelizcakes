@@ -49,16 +49,18 @@ function renderProfileReviews(panel, reviews) {
     const imageUrl = referenceImage?.dataUrl
       || resolveProfileAssetUrl(review.productImage)
       || resolveProfileAssetUrl(product?.image)
-      || resolveProfileAssetUrl(packageOffering?.image);
+      || resolveProfileAssetUrl(packageOffering?.image)
+      || "../assets/brand-logo.jpg";
     const productImage = document.createElement("img");
     productImage.className = "profile-review-product-image";
     productImage.alt = "";
     productImage.loading = "lazy";
-    if (imageUrl) productImage.src = imageUrl;
-    else {
-      productImage.classList.add("is-placeholder");
-      productImage.setAttribute("aria-hidden", "true");
-    }
+    productImage.src = imageUrl;
+    productImage.addEventListener("error", () => {
+      if (!productImage.src.endsWith("brand-logo.jpg")) {
+        productImage.src = "../assets/brand-logo.jpg";
+      }
+    }, { once: true });
     const title = document.createElement("strong");
     title.textContent = product?.name || packageOffering?.title || review.productName || review.orderTitle || "Your order";
     identity.append(productImage, title);
@@ -114,7 +116,8 @@ function renderProfileOrders(panel, orders, actions = {}) {
       if (!src) return "";
       return /^(https?:|data:|blob:|\/)/i.test(src) ? src : `../assets/${src}`;
     };
-    const itemImage = resolveImg(linkedProduct?.image)
+    const itemImage = resolveImg(order.image)
+      || resolveImg(linkedProduct?.image)
       || resolveImg(linkedPackage?.image)
       || referenceImages.find(image => image.dataUrl?.startsWith("data:image/"))?.dataUrl
       || referenceImages.find(image => image.assetUrl)?.assetUrl
@@ -127,7 +130,10 @@ function renderProfileOrders(panel, orders, actions = {}) {
     title.textContent = itemName;
     const reference = document.createElement("span");
     reference.className = "profile-order-reference";
-    reference.textContent = order.referenceNumber || "Reference pending";
+    const refText = order.referenceNumber && order.referenceNumber !== order.orderNumber
+      ? order.referenceNumber
+      : (order.deliveryDate ? `Scheduled: ${order.deliveryDate}` : (order.createdAt ? new Date(order.createdAt).toLocaleDateString() : ""));
+    reference.textContent = refText;
     const total = document.createElement("span");
     total.className = "profile-order-total";
     total.textContent = order.total || purchase.total || order.orderTotal || purchase.orderTotal || "Price to be confirmed";
@@ -352,38 +358,7 @@ function renderProfileOrders(panel, orders, actions = {}) {
     feedbackDialog.className = "profile-order-dialog profile-order-feedback-dialog";
     const feedbackForm = document.createElement("form");
     feedbackForm.className = "profile-order-feedback";
-    feedbackForm.innerHTML = `<div class="profile-order-dialog-header"><h3>How was your order?</h3><button type="button" data-close-feedback>Cancel</button></div><div class="profile-star-field"><span class="profile-star-label">Rating</span><input type="hidden" name="rating" value=""><div class="profile-star-picker" role="radiogroup" aria-label="Rating">${[1, 2, 3, 4, 5].map(v => `<button type="button" class="profile-star-btn" data-star-value="${v}" role="radio" aria-checked="false" aria-label="${v} star${v === 1 ? "" : "s"}">★</button>`).join("")}</div></div><label>Your feedback <textarea name="comment" required maxlength="1000"></textarea></label><button type="submit">Submit feedback</button><p role="status" aria-live="polite"></p>`;
-    const ratingHiddenInput = feedbackForm.querySelector('input[name="rating"]');
-    const starPicker = feedbackForm.querySelector(".profile-star-picker");
-    const starButtons = Array.from(feedbackForm.querySelectorAll(".profile-star-btn"));
-    let selectedStarRating = 0;
-    const paintStars = previewVal => {
-      const activeCount = previewVal || selectedStarRating;
-      starButtons.forEach(btn => {
-        const val = Number(btn.dataset.starValue || 0);
-        const filled = val <= activeCount;
-        btn.classList.toggle("is-active", filled);
-        btn.setAttribute("aria-checked", val === selectedStarRating ? "true" : "false");
-      });
-    };
-    const setStarRating = val => {
-      selectedStarRating = Math.max(0, Math.min(5, Number(val) || 0));
-      if (ratingHiddenInput) ratingHiddenInput.value = selectedStarRating ? String(selectedStarRating) : "";
-      paintStars(0);
-    };
-    starButtons.forEach(btn => {
-      const val = Number(btn.dataset.starValue || 0);
-      btn.addEventListener("mouseenter", () => paintStars(val));
-      btn.addEventListener("focus", () => paintStars(val));
-      btn.addEventListener("click", () => {
-        setStarRating(val);
-        const stEl = feedbackForm.querySelector('[role="status"]');
-        if (stEl && /select a star/i.test(stEl.textContent || "")) stEl.textContent = "";
-      });
-    });
-    starPicker?.addEventListener("mouseleave", () => paintStars(0));
-    starPicker?.addEventListener("focusout", () => paintStars(0));
-    feedbackForm.addEventListener("reset", () => setStarRating(0));
+    feedbackForm.innerHTML = `<div class="profile-order-dialog-header"><h3>How was your order?</h3><button type="button" data-close-feedback>Cancel</button></div><label>Rating <select name="rating" class="profile-rating-select" required><option value="">Select a rating</option><option value="5">★★★★★</option><option value="4">★★★★☆</option><option value="3">★★★☆☆</option><option value="2">★★☆☆☆</option><option value="1">★☆☆☆☆</option></select></label><label>Your feedback <textarea name="comment" required maxlength="1000"></textarea></label><button type="submit">Submit feedback</button><p role="status" aria-live="polite"></p>`;
     feedbackForm.querySelector("[data-close-feedback]").addEventListener("click", () => feedbackDialog.close());
     feedbackDialog.addEventListener("click", e => { if (e.target === feedbackDialog) feedbackDialog.close(); });
     let receivedConfirmed = false;
@@ -395,17 +370,12 @@ function renderProfileOrders(panel, orders, actions = {}) {
     feedbackDialog.append(feedbackForm);
     feedbackForm.addEventListener("submit", event => {
       event.preventDefault();
-      const message = feedbackForm.querySelector('[role="status"]');
-      if (!selectedStarRating) {
-        if (message) message.textContent = "Please select a star rating.";
-        starButtons[0]?.focus();
-        return;
-      }
       if (!feedbackForm.reportValidity() || !actions.onReview) return;
       const formData = new FormData(feedbackForm);
+      const message = feedbackForm.querySelector('[role="status"]');
       const submit = feedbackForm.querySelector('button[type="submit"]');
       submit.disabled = true;
-      actions.onReview(order, { rating: selectedStarRating, comment: String(formData.get("comment") || "").trim() })
+      actions.onReview(order, { rating: Number(formData.get("rating")), comment: String(formData.get("comment") || "").trim() })
         .then(async result => {
           receivedConfirmed = false;
           order.hasFeedback = true;

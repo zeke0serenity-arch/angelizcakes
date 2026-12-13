@@ -1115,8 +1115,14 @@ def healthcheck():
     return jsonify({"status": "ok", "database": "ok"})
 
 
-def _public_review_data(reviews: list[Any]) -> list[dict[str, Any]]:
+def _public_review_data(
+    reviews: list[Any],
+    bookings_by_id: dict[str, Any] | None = None,
+    packages_by_id: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
     result = []
+    bookings_map = bookings_by_id or {}
+    packages_map = packages_by_id or {}
     for review in reviews:
         if review.rating is None or not (review.message or "").strip():
             continue
@@ -1132,9 +1138,27 @@ def _public_review_data(reviews: list[Any]) -> list[dict[str, Any]]:
                     if product_name is None:
                         product_name = prod.name
                         product_image = prod.imageUrl
+                else:
+                    ccr = getattr(it, "customCakeRequest", None)
+                    if ccr and product_name is None:
+                        occ = str(getattr(ccr, "occasion", "") or "").strip()
+                        product_name = f"Custom Cake ({occ})" if occ else "Custom Cake"
+                        ref_imgs = getattr(ccr, "referenceImages", None) or []
+                        if ref_imgs:
+                            first_img = ref_imgs[0]
+                            if getattr(first_img, "id", None):
+                                product_image = f"/api/v1/customer/custom-cake-reference-images/{first_img.id}/image"
+        booking_id = getattr(review, "bookingId", None)
+        if product_name is None and booking_id and str(booking_id) in bookings_map:
+            bk = bookings_map[str(booking_id)]
+            product_name = str(getattr(bk, "packageTitle", None) or getattr(bk, "eventType", None) or "Event Package").strip()
+            pkg_id = str(getattr(bk, "packageId", None) or "").strip()
+            if pkg_id and pkg_id in packages_map:
+                product_image = getattr(packages_map[pkg_id], "imageUrl", None) or ""
         result.append({
             "id": review.id,
             "orderId": review.orderId,
+            "bookingId": booking_id,
             "productIds": product_ids,
             "productId": product_ids[0] if product_ids else "",
             "productName": product_name or "",
@@ -1244,15 +1268,45 @@ def customer_reviews():
     identity = _current_identity()
 
     async def load_customer_reviews(client: Prisma):
-        return await client.customerfeedback.find_many(
+        reviews = await client.customerfeedback.find_many(
             where={"customerId": identity["id"], "rating": {"not": None}},
-            include={"order": {"include": {"items": {"include": {"product": True}}}}},
+            include={
+                "order": {
+                    "include": {
+                        "items": {
+                            "include": {
+                                "product": True,
+                                "customCakeRequest": {"include": {"referenceImages": True}},
+                            }
+                        }
+                    }
+                }
+            },
             order={"submittedAt": "desc"},
         )
+        booking_ids = list({
+            str(r.bookingId).strip()
+            for r in reviews
+            if getattr(r, "bookingId", None) and str(r.bookingId).strip()
+        })
+        bookings_by_id: dict[str, Any] = {}
+        packages_by_id: dict[str, Any] = {}
+        if booking_ids:
+            bks = await client.cateringbooking.find_many(where={"id": {"in": booking_ids}})
+            bookings_by_id = {str(b.id): b for b in bks}
+            pkg_ids = list({
+                str(b.packageId).strip()
+                for b in bks
+                if getattr(b, "packageId", None) and str(b.packageId).strip()
+            })
+            if pkg_ids:
+                pkgs = await client.cateringpackage.find_many(where={"id": {"in": pkg_ids}})
+                packages_by_id = {str(p.id): p for p in pkgs}
+        return reviews, bookings_by_id, packages_by_id
 
     try:
-        reviews = _db(load_customer_reviews)
-        return jsonify({"reviews": _serialize(_public_review_data(reviews))})
+        reviews, bookings_by_id, packages_by_id = _db(load_customer_reviews)
+        return jsonify({"reviews": _serialize(_public_review_data(reviews, bookings_by_id, packages_by_id))})
     except Exception:
         logger.exception("Could not load customer's own reviews")
         return _json_error("Could not load your reviews", 500)
@@ -8099,10 +8153,19 @@ def customer_orders():
                 },
             ),
         )
-        return orders, bookings, booking_feedbacks
+        pkg_ids = list({
+            str(b.packageId).strip()
+            for b in bookings
+            if getattr(b, "packageId", None) and str(b.packageId).strip()
+        })
+        pkg_images: dict[str, str] = {}
+        if pkg_ids:
+            pkgs = await client.cateringpackage.find_many(where={"id": {"in": pkg_ids}})
+            pkg_images = {str(p.id): str(p.imageUrl or "") for p in pkgs if getattr(p, "imageUrl", None)}
+        return orders, bookings, booking_feedbacks, pkg_images
 
     try:
-        orders, bookings, booking_feedbacks = _db(find_orders)
+        orders, bookings, booking_feedbacks, pkg_images = _db(find_orders)
         items = _serialize(orders)
         for order in items:
             customer = order.get("customer")
@@ -8122,6 +8185,9 @@ def customer_orders():
         serialized_bookings = _serialize(bookings)
         for bk in serialized_bookings:
             bk["customerFeedback"] = fb_by_booking.get(str(bk.get("id")), [])
+            pid = str(bk.get("packageId") or "").strip()
+            if pid and pid in pkg_images:
+                bk["packageImage"] = pkg_images[pid]
         return jsonify({"items": items, "bookings": serialized_bookings})
     except Exception:
         logger.exception("Could not load customer orders")
