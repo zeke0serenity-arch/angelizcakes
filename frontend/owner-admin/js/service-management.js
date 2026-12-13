@@ -211,7 +211,7 @@ async function saveStepOptions() {
   isSavingStepOptions = true;
   try {
     if (window.ownerAdminApi?.getCustomizationOptions) {
-      const existingRes = await window.ownerAdminApi.getCustomizationOptions();
+      const existingRes = await window.ownerAdminApi.getCustomizationOptions({ noCache: true });
       const allExisting = existingRes.items || [];
       const matchFields = isShapeSizes
         ? new Set(['size_round', 'size_heart', 'size_quadrilateral', 'layers', 'tiers'])
@@ -239,7 +239,6 @@ async function saveStepOptions() {
         }
         const uniqueVal = isShapeSizes ? `${opt.structure}: ${opt.label}` : opt.label;
         return {
-          id: `opt-${step.id}-${i + 1}-${Date.now().toString(36)}`,
           step: Number(step.id),
           field: fieldName,
           value: uniqueVal,
@@ -252,7 +251,7 @@ async function saveStepOptions() {
         };
       });
       await window.ownerAdminApi.replaceCustomizationOptionsBulk({
-        step: String(step.id),
+        step: Number(step.id),
         deleteIds,
         options: nextPayloads
       });

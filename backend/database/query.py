@@ -415,6 +415,104 @@ JSON_FIELDS: dict[str, set[str]] = {
     "customcakerequest": {"tierDimensions", "stepNotes"},
 }
 
+# Maps model_name -> {field_name: is_optional} for Prisma Int / Int? columns
+INT_FIELDS: dict[str, dict[str, bool]] = {
+    "customer": {"orderCount": False},
+    "branchinventory": {"branchId": False, "productId": False, "quantity": False, "lowStockThreshold": False},
+    "product": {"categoryId": True},
+    "portfolioimage": {"sortOrder": False},
+    "productcategory": {"branchId": True, "sortOrder": False},
+    "inventorylot": {"branchId": False, "productId": True, "quantity": False, "minStock": False},
+    "promotion": {"maxUses": True, "usedCount": False, "maxUsesPerCustomer": True},
+    "order": {"customerId": False, "branchId": False, "rating": True},
+    "orderitem": {"orderId": False, "productId": True, "customCakeRequestId": True, "quantity": False},
+    "customizationoption": {"step": False, "count": True, "sortOrder": False},
+    "customcakerequest": {"customerId": True, "branchId": True, "layersCount": True, "tiersCount": True},
+    "customcakereferenceimage": {"requestId": False},
+    "inquiry": {"customerId": True, "branchId": True},
+    "cateringbooking": {"customerId": True, "branchId": True, "guestCount": True},
+    "cateringpackage": {"sortOrder": False},
+    "staffmember": {"branchId": True},
+    "staffshift": {"branchId": True},
+    "branchsettings": {"branchId": False},
+    "branchtimeslot": {"branchId": False, "settingsId": True, "capacity": False, "utilization": False},
+    "conversation": {"customerId": True, "branchId": True, "unreadCount": False},
+    "customerfeedback": {"customerId": True, "orderId": True, "branchId": True, "rating": True},
+    "supportticket": {"customerId": True, "branchId": True},
+    "notification": {"branchId": True},
+    "branchdailyreport": {"branchId": False},
+    "auditlog": {"branchId": True},
+}
+
+INT_LIST_FIELDS: dict[str, set[str]] = {
+    "promotion": {"applicableProducts", "applicableBranches"},
+    "customer": {"favoriteProducts"},
+}
+
+# Maps model_name -> {field_name: is_optional} for Prisma Decimal / Decimal? columns
+DECIMAL_FIELDS: dict[str, dict[str, bool]] = {
+    "customer": {"totalSpent": False},
+    "branchinventory": {"price": False},
+    "product": {"basePrice": False, "cost": True},
+    "inventorylot": {"unitPrice": False},
+    "promotion": {"discountValue": False, "minOrderValue": True},
+    "order": {"subtotal": False, "discountAmount": False, "taxAmount": False, "totalAmount": False},
+    "orderitem": {"pricePerUnit": False, "subtotal": False},
+    "customizationoption": {"price": True, "fee": True},
+    "customcakerequest": {"sizePrice": False, "selectionBasePrice": False, "fulfillmentFee": False, "quotedTotal": True},
+    "inquiry": {"estimatedBudget": True},
+    "cateringbooking": {"total": False, "confirmedPrice": True, "deposit": False},
+    "cateringpackage": {"price": True},
+    "staffshift": {"hours": True},
+}
+
+BOOL_FIELDS: dict[str, set[str]] = {
+    "branch": {"isActive"},
+    "product": {"isActive", "showPOS", "showOnline", "allowCustomization"},
+    "portfolioimage": {"isActive"},
+    "productcategory": {"isActive"},
+    "promotion": {"isActive"},
+    "order": {"isPickup", "isForSomeoneElse"},
+    "customizationoption": {"isActive"},
+    "customcakerequest": {"isForSomeoneElse"},
+    "cateringbooking": {"isForSomeoneElse"},
+    "cateringpackage": {"bookingOnly", "allowQuantityChanges", "isActive"},
+    "staffshift": {"isLate", "overtimeApproved"},
+    "branchsettings": {"branchOpen", "sameDayOrders"},
+    "branchtimeslot": {"isActive"},
+    "conversation": {"isOnline", "isVip"},
+    "notification": {"isRead"},
+}
+
+CATALOG_CACHE_MODELS = {
+    "product",
+    "productcategory",
+    "cateringpackage",
+    "promotion",
+    "portfolioimage",
+    "customizationoption",
+    "branch",
+    "branchsettings",
+    "branchinventory",
+}
+
+CUID_DEFAULT_MODELS = {
+    "customizationoption",
+    "inventorylot",
+    "branchtimeslot",
+    "customerfeedback",
+}
+
+AUTO_STRING_ID_PREFIXES = {
+    "notification": "notif",
+    "inquiry": "inq",
+    "staffshift": "shift",
+    "cateringpackage": "pkg",
+    "staffmember": "staff",
+    "conversation": "conv",
+    "supportticket": "tkt",
+}
+
 BRANCH_WHERE: dict[str, Callable[[int], dict[str, Any]]] = {
     "branch": lambda branch_id: {"id": branch_id},
     "branchinventory": lambda branch_id: {"branchId": branch_id},
@@ -512,6 +610,82 @@ def _prepare_model_data(
                     )
         except ValueError as error:
             raise ValueError(f"{field} must be a valid ISO date") from error
+    for field, is_optional in INT_FIELDS.get(model_name, {}).items():
+        if field not in prepared:
+            continue
+        value = prepared[field]
+        if value is None or (isinstance(value, str) and not value.strip()):
+            if is_optional:
+                prepared[field] = None
+                continue
+            raise ValueError(f"{field} must be a whole number")
+        if isinstance(value, bool):
+            raise ValueError(f"{field} must be a whole number")
+        if isinstance(value, int):
+            prepared[field] = value
+        elif isinstance(value, float):
+            if not math.isfinite(value) or not value.is_integer():
+                raise ValueError(f"{field} must be a whole number")
+            prepared[field] = int(value)
+        elif isinstance(value, str):
+            try:
+                prepared[field] = int(value.strip())
+            except ValueError as error:
+                raise ValueError(f"{field} must be a whole number") from error
+        else:
+            raise ValueError(f"{field} must be a whole number")
+
+    for field in INT_LIST_FIELDS.get(model_name, set()):
+        if field not in prepared or prepared[field] is None:
+            continue
+        value = prepared[field]
+        if not isinstance(value, list):
+            raise ValueError(f"{field} must be a list of whole numbers")
+        coerced_list: list[int] = []
+        for entry in value:
+            if isinstance(entry, bool):
+                raise ValueError(f"{field} must contain only whole numbers")
+            try:
+                coerced_list.append(int(str(entry).strip()))
+            except (TypeError, ValueError) as error:
+                raise ValueError(f"{field} must contain only whole numbers") from error
+        prepared[field] = coerced_list
+
+    for field, is_optional in DECIMAL_FIELDS.get(model_name, {}).items():
+        if field not in prepared:
+            continue
+        value = prepared[field]
+        if value is None or (isinstance(value, str) and not value.strip()):
+            if is_optional:
+                prepared[field] = None
+                continue
+            raise ValueError(f"{field} must be a valid amount")
+        if isinstance(value, bool):
+            raise ValueError(f"{field} must be a valid amount")
+        try:
+            dec_val = Decimal(str(value).strip())
+        except (InvalidOperation, TypeError, ValueError) as error:
+            raise ValueError(f"{field} must be a valid amount") from error
+        if not dec_val.is_finite() or dec_val < Decimal("0"):
+            raise ValueError(f"{field} must be a non-negative amount")
+        prepared[field] = dec_val.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+    for field in BOOL_FIELDS.get(model_name, set()):
+        if field not in prepared or prepared[field] is None:
+            continue
+        value = prepared[field]
+        if isinstance(value, bool):
+            continue
+        if isinstance(value, str):
+            lowered = value.strip().lower()
+            if lowered in {"true", "1", "yes"}:
+                prepared[field] = True
+                continue
+            if lowered in {"false", "0", "no"}:
+                prepared[field] = False
+                continue
+        raise ValueError(f"{field} must be a boolean")
+
     for foreign_key, (relation, id_field, optional) in RELATION_FIELDS.get(model_name, {}).items():
         if foreign_key not in prepared:
             continue
@@ -1402,6 +1576,7 @@ def upload_product_image(sku: str):
         return _json_error("This product is not exclusive to your assigned branch", 403)
     if status == "limit":
         return _json_error("A product may have no more than 5 images", 400)
+    _CATALOG_CACHE.clear()
     return jsonify({
         "imageUrl": f"/api/v1/product-images/{image.id}/image",
         "sortOrder": image.sortOrder,
@@ -1768,6 +1943,7 @@ def receive_branch_inventory():
     except Exception:
         logger.exception("Could not receive product inventory at branch %s", branch_id)
         return _json_error("Could not save product delivery", 500)
+    _CATALOG_CACHE.clear()
     return jsonify({"item": _serialize(lot), "product": _serialize(product)}), 201
 
 
@@ -5326,6 +5502,7 @@ def update_managed_branch(branch_id: int):
     serialized_branch["canControlProductionStatus"] = bool(current_flag)
     serialized_branch["latitude"] = branch_lat
     serialized_branch["longitude"] = branch_lng
+    _CATALOG_CACHE.clear()
     return jsonify({"item": serialized_branch})
 
 
@@ -5582,18 +5759,17 @@ def collection(resource_name: str):
         item["imageUrl"] = f"/api/v1/portfolio-images/{item['id']}/image"
         item.pop("imageData", None)
         item.pop("contentType", None)
+        _CATALOG_CACHE.clear()
         return jsonify({"item": item}), 201
 
     data, error = _validated_data(resource, include_id=resource["id_type"] is str)
     if error:
         return error
     if resource["id_type"] is str and not data.get("id"):
-        if resource["model"] == "notification":
-            data["id"] = f"notif-{secrets.token_hex(6)}"
-        elif resource["model"] == "inquiry":
-            data["id"] = f"inq-{secrets.token_hex(6)}"
-        elif resource["model"] == "staffshift":
-            data["id"] = f"shift-{secrets.token_hex(6)}"
+        if resource["model"] in CUID_DEFAULT_MODELS:
+            data.pop("id", None)
+        elif resource["model"] in AUTO_STRING_ID_PREFIXES:
+            data["id"] = f"{AUTO_STRING_ID_PREFIXES[resource['model']]}-{secrets.token_hex(6)}"
         else:
             return _json_error("id is required for this resource", 400)
     if identity["role"] == "admin" and "branchId" in resource["fields"]:
@@ -5669,9 +5845,13 @@ def collection(resource_name: str):
         record = _db(create)
     except PermissionError as perm_err:
         return _json_error(str(perm_err), 403)
+    except ValueError as val_err:
+        return _json_error(str(val_err), 400)
     except Exception:
         logger.exception("Could not create resource %s", resource_name)
         return _json_error("Could not create record; verify its fields and references", 400)
+    if resource["model"] in CATALOG_CACHE_MODELS:
+        _CATALOG_CACHE.clear()
     serialized = _serialize(record)
     if resource["model"] == "branch":
         raw_body = request.get_json(silent=True) or {}
@@ -6076,6 +6256,8 @@ def record(resource_name: str, record_id: str):
         result = _db(operation)
     except PermissionError as perm_err:
         return _json_error(str(perm_err), 403)
+    except ValueError as val_err:
+        return _json_error(str(val_err), 400)
     except Exception:
         logger.exception("Could not access resource %s record %s", resource_name, record_id)
         return _json_error("Could not access record; verify its fields and references", 400)
@@ -6083,6 +6265,8 @@ def record(resource_name: str, record_id: str):
         return _json_error("Record not found", 404)
     if isinstance(result, tuple):
         return result
+    if request.method in {"PATCH", "DELETE"} and resource["model"] in CATALOG_CACHE_MODELS:
+        _CATALOG_CACHE.clear()
     return jsonify(result)
 
 
@@ -8659,25 +8843,66 @@ def bulk_replace_customization_options():
         return _json_error("options must be a list", 400)
     delete_ids_raw = data.get("deleteIds")
     delete_ids = [str(x).strip() for x in delete_ids_raw if str(x).strip()] if isinstance(delete_ids_raw, list) else []
-    step_filter = str(data.get("step") or "").strip() or None
+    raw_step = data.get("step")
+    step_filter: int | None = None
+    if raw_step is not None and str(raw_step).strip() != "":
+        try:
+            step_filter = int(str(raw_step).strip())
+        except (TypeError, ValueError):
+            return _json_error("step must be a valid integer", 400)
 
     prepared_rows: list[dict[str, Any]] = []
+    seen_keys: set[tuple[int, str, str]] = set()
     for idx, entry in enumerate(raw_options):
         if not isinstance(entry, dict):
             return _json_error(f"Option at index {idx} must be an object", 400)
         filtered = {k: v for k, v in entry.items() if k in resource["fields"]}
-        if not filtered.get("step") or not filtered.get("field") or not filtered.get("value"):
+        raw_entry_step = filtered.get("step")
+        raw_field = str(filtered.get("field") or "").strip()
+        raw_value = str(filtered.get("value") or "").strip()
+        if raw_entry_step is None or str(raw_entry_step).strip() == "" or not raw_field or not raw_value:
             return _json_error(f"Option at index {idx} requires step, field, and value", 400)
+        try:
+            entry_step = int(str(raw_entry_step).strip())
+        except (TypeError, ValueError):
+            return _json_error(f"Option at index {idx} has an invalid step", 400)
+        filtered["step"] = entry_step
+        filtered["field"] = raw_field
+        filtered["value"] = raw_value
+        if filtered.get("displayName") is not None:
+            filtered["displayName"] = str(filtered["displayName"]).strip() or None
+        if filtered.get("description") is not None:
+            filtered["description"] = str(filtered["description"]).strip() or None
+        for money_field in ("price", "fee"):
+            if filtered.get(money_field) is not None:
+                try:
+                    amount = Decimal(str(filtered[money_field]))
+                except (InvalidOperation, TypeError, ValueError):
+                    return _json_error(f"Option at index {idx} has an invalid {money_field}", 400)
+                if not amount.is_finite() or not Decimal("0") <= amount <= Decimal("1000000"):
+                    return _json_error(f"Option at index {idx} {money_field} must be between 0 and 1,000,000", 400)
+                filtered[money_field] = amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        for int_field in ("count", "sortOrder"):
+            if filtered.get(int_field) is not None:
+                try:
+                    filtered[int_field] = int(filtered[int_field])
+                except (TypeError, ValueError):
+                    return _json_error(f"Option at index {idx} has an invalid {int_field}", 400)
+        unique_key = (entry_step, raw_field, raw_value)
+        if unique_key in seen_keys:
+            return _json_error(f"Duplicate customization option: {filtered.get('displayName') or raw_value}", 400)
+        seen_keys.add(unique_key)
         prepared_rows.append(_prepare_model_data("customizationoption", filtered, creating=True))
 
     identity = _current_identity()
 
     async def apply_bulk(client: Prisma):
         async with client.tx(max_wait=10_000, timeout=30_000) as transaction:
+            deleted_count = 0
             if delete_ids:
-                await transaction.customizationoption.delete_many(where={"id": {"in": delete_ids}})
-            elif step_filter:
-                await transaction.customizationoption.delete_many(where={"step": step_filter})
+                deleted_count += await transaction.customizationoption.delete_many(where={"id": {"in": delete_ids}})
+            if step_filter is not None:
+                deleted_count += await transaction.customizationoption.delete_many(where={"step": step_filter})
             created = []
             for row in prepared_rows:
                 created.append(await transaction.customizationoption.create(data=row))
@@ -8686,9 +8911,9 @@ def bulk_replace_customization_options():
                 identity,
                 "customization_options_bulk_updated",
                 "CustomizationOption",
-                step_filter or "bulk",
+                str(step_filter) if step_filter is not None else "bulk",
                 None,
-                {"deletedCount": len(delete_ids), "createdCount": len(created), "step": step_filter},
+                {"deletedCount": deleted_count, "createdCount": len(created), "step": step_filter},
             )
             return created
 

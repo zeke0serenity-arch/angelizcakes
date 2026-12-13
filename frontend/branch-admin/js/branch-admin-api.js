@@ -96,7 +96,7 @@
     } catch (err) {
       if (err.status === 403 && /csrf/i.test(String(err.message || ""))) {
         const fresh = await getCsrfToken(true);
-        return requestJson(url, {
+        return await requestJson(url, {
           method,
           headers: {
             "Content-Type": "application/json",
@@ -107,6 +107,8 @@
         });
       }
       throw err;
+    } finally {
+      invalidateGetCache();
     }
   }
 

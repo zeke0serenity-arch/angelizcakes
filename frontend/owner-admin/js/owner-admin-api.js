@@ -96,7 +96,7 @@
     } catch (err) {
       if (err.status === 403 && /csrf/i.test(String(err.message || ""))) {
         const fresh = await getCsrfToken(true);
-        return requestJson(url, {
+        return await requestJson(url, {
           method,
           headers: {
             "Content-Type": "application/json",
@@ -107,6 +107,8 @@
         });
       }
       throw err;
+    } finally {
+      invalidateGetCache();
     }
   }
 
@@ -356,8 +358,8 @@
     deletePromotion(id) {
       return mutateJson("DELETE", `${API_BASE}/admin/promotions/${encodeURIComponent(id)}`);
     },
-    getCustomizationOptions() {
-      return requestJson(`${API_BASE}/admin/customization-options?limit=200`);
+    getCustomizationOptions(options = {}) {
+      return requestJson(`${API_BASE}/admin/customization-options?limit=200`, options);
     },
     createCustomizationOption(payload) {
       return mutateJson("POST", `${API_BASE}/admin/customization-options`, payload);
@@ -380,6 +382,7 @@
       return requestJson(`${API_BASE}/admin/portfolio-images?limit=${safeLimit}&offset=${safeOffset}`);
     },
     async uploadPortfolioImage(formData) {
+      invalidateGetCache();
       const doUpload = async token => {
         const res = await fetch(`${API_BASE}/admin/portfolio-images`, {
           method: "POST",
@@ -390,12 +393,16 @@
         const data = await res.json().catch(() => ({}));
         return { res, data };
       };
-      let { res, data } = await doUpload(await getCsrfToken());
-      if (!res.ok && res.status === 403 && /csrf/i.test(String(data.error || data.message || ""))) {
-        ({ res, data } = await doUpload(await getCsrfToken(true)));
+      try {
+        let { res, data } = await doUpload(await getCsrfToken());
+        if (!res.ok && res.status === 403 && /csrf/i.test(String(data.error || data.message || ""))) {
+          ({ res, data } = await doUpload(await getCsrfToken(true)));
+        }
+        if (!res.ok) throw new Error(data.error || `Upload failed (${res.status})`);
+        return data;
+      } finally {
+        invalidateGetCache();
       }
-      if (!res.ok) throw new Error(data.error || `Upload failed (${res.status})`);
-      return data;
     },
     deletePortfolioImage(id) {
       return mutateJson("DELETE", `${API_BASE}/admin/portfolio-images/${encodeURIComponent(id)}`);
