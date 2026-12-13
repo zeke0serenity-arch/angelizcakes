@@ -6310,40 +6310,78 @@ def list_orders_and_bookings():
     where_branch = {"branchId": branch_id} if branch_id is not None else None
 
     async def load_all(client: Prisma):
-        orders = await client.order.find_many(
-            where=where_branch,
-            order={"createdAt": "desc"},
-            take=250,
-            include={
-                "customer": True,
-                "branch": True,
-                "paymentAttempts": True,
-                "items": {
-                    "include": {
-                        "product": True,
-                        "customCakeRequest": {"include": {"referenceImages": True}},
-                    }
+        if is_super_admin:
+            orders = await client.order.find_many(
+                where=where_branch,
+                order={"createdAt": "desc"},
+                take=250,
+                include={
+                    "customer": True,
+                    "branch": True,
+                    "paymentAttempts": True,
+                    "items": {
+                        "include": {
+                            "product": True,
+                            "customCakeRequest": {"include": {"referenceImages": True}},
+                        }
+                    },
                 },
-            },
-        )
-        bookings = await client.cateringbooking.find_many(
-            where=where_branch,
-            order={"createdAt": "desc"},
-            take=250,
-            include={
-                "customer": True,
-                "branch": True,
-            },
-        )
+            )
+            bookings = await client.cateringbooking.find_many(
+                order={"createdAt": "desc"},
+                take=250,
+                include={
+                    "customer": True,
+                    "branch": True,
+                },
+            )
+            pkg_ids = list({
+                str(b.packageId).strip()
+                for b in bookings
+                if getattr(b, "packageId", None) and str(b.packageId).strip()
+            })
+            packages_by_id = {}
+            if pkg_ids:
+                pkgs = await client.cateringpackage.find_many(
+                    where={"id": {"in": pkg_ids}}
+                )
+                packages_by_id = {str(p.id): _serialize(p) for p in pkgs}
+        else:
+            # Branch admins only see POS / walk-in purchases scoped to their branch;
+            # online cake bookings and package bookings are SuperAdmin-only.
+            orders = await client.order.find_many(
+                where={
+                    "branchId": branch_id,
+                    "OR": [
+                        {"channel": "pos"},
+                        {"orderType": {"in": ["pos", "walk-in", "walk_in"]}},
+                    ],
+                },
+                order={"createdAt": "desc"},
+                take=250,
+                include={
+                    "customer": True,
+                    "branch": True,
+                    "paymentAttempts": True,
+                    "items": {
+                        "include": {
+                            "product": True,
+                            "customCakeRequest": {"include": {"referenceImages": True}},
+                        }
+                    },
+                },
+            )
+            bookings = []
+            packages_by_id = {}
         branch_can_control = (
             True
             if is_super_admin
             else await _branch_can_control_production(client, branch_id)
         )
-        return orders, bookings, branch_can_control
+        return orders, bookings, branch_can_control, packages_by_id
 
     try:
-        orders, bookings, branch_can_control = _db(load_all)
+        orders, bookings, branch_can_control, packages_by_id = _db(load_all)
     except Exception:
         logger.exception("Could not load orders and bookings")
         return _json_error("Could not load orders and bookings", 500)
@@ -6365,6 +6403,18 @@ def list_orders_and_bookings():
     for booking in serialized_bookings:
         if isinstance(booking.get("customer"), dict):
             _strip_customer_secrets(booking["customer"])
+        pkg_id = str(booking.get("packageId") or "").strip()
+        if pkg_id and pkg_id in packages_by_id:
+            pkg = packages_by_id[pkg_id]
+            booking["packageDetails"] = {
+                "id": pkg.get("id"),
+                "title": pkg.get("title"),
+                "category": pkg.get("category"),
+                "categoryLabel": pkg.get("categoryLabel"),
+                "description": pkg.get("description"),
+                "pax": pkg.get("pax"),
+                "price": pkg.get("price"),
+            }
 
     today = datetime.now(timezone(timedelta(hours=8))).date().isoformat()
     orders_in_progress = sum(
@@ -6668,14 +6718,24 @@ def update_owner_order_status(order_id: int):
                 updated.branchId,
                 {k: str(v) if isinstance(v, (Decimal, Json)) else v for k, v in update_payload.items()},
             )
-        return updated, (
+        prev_prod_status = str(existing.productionStatus or "").strip().lower()
+        next_status_final = str(update_payload.get("status") or prev_status).strip().lower()
+        next_prod_final = str(update_payload.get("productionStatus") or prev_prod_status).strip().lower()
+        became_ready = (
             prev_status != "ready"
-            and str(existing.productionStatus or "").strip().lower() != "ready"
-            and (
-                new_status == "ready"
-                or str(update_payload.get("productionStatus") or "").strip().lower() == "ready"
-            )
+            and prev_prod_status != "ready"
+            and (next_status_final == "ready" or next_prod_final == "ready")
         )
+        became_confirmed = (
+            prev_status != "confirmed"
+            and prev_prod_status != "confirmed"
+            and (next_status_final == "confirmed" or next_prod_final == "confirmed")
+        )
+        prev_total_num = float(existing.totalAmount or 0)
+        new_total_num = float(updated.totalAmount or 0)
+        price_changed_now = bool(has_price_update and new_total_num > 0 and abs(new_total_num - prev_total_num) > 0.005)
+        quote_confirmed_now = (not became_ready) and (became_confirmed or price_changed_now)
+        return updated, became_ready, quote_confirmed_now
 
     try:
         result = _db(apply_update)
@@ -6686,7 +6746,7 @@ def update_owner_order_status(order_id: int):
         return _json_error("Could not update order status", 500)
     if result is None:
         return _json_error("Order not found", 404)
-    updated_order, became_ready = result
+    updated_order, became_ready, quote_confirmed_now = result
     serialized = _serialize(updated_order)
     if isinstance(serialized.get("customer"), dict):
         _strip_customer_secrets(serialized["customer"])
@@ -6697,27 +6757,50 @@ def update_owner_order_status(order_id: int):
                 if isinstance(img, dict) and img.get("id"):
                     img["imageUrl"] = f"/api/v1/admin/custom-cake-reference-images/{img['id']}/image"
                     img.pop("imageData", None)
+    cust = serialized.get("customer") if isinstance(serialized.get("customer"), dict) else {}
+    ccr_contact_email = None
+    ccr_contact_name = None
+    for it in (serialized.get("items") or []):
+        ccr = it.get("customCakeRequest") if isinstance(it, dict) else None
+        if isinstance(ccr, dict):
+            ccr_contact_email = ccr_contact_email or ccr.get("contactEmail")
+            ccr_contact_name = ccr_contact_name or ccr.get("contactName")
+    item_names = [
+        (it.get("product") or {}).get("name")
+        or ((it.get("customCakeRequest") or {}).get("occasion") and f"Custom Cake ({it['customCakeRequest']['occasion']})")
+        or "Custom Cake Order"
+        for it in (serialized.get("items") or [])
+    ]
+    item_label = ", ".join(item_names) or str(serialized.get("orderType") or "Cake Order")
+    recipient_email = cust.get("email") or ccr_contact_email
+    recipient_name = cust.get("name") or ccr_contact_name
     ready_email_sent = False
     if became_ready:
-        cust = serialized.get("customer") if isinstance(serialized.get("customer"), dict) else {}
-        item_names = [
-            (it.get("product") or {}).get("name")
-            or ((it.get("customCakeRequest") or {}).get("occasion") and f"Custom Cake ({it['customCakeRequest']['occasion']})")
-            or "Custom Cake Order"
-            for it in (serialized.get("items") or [])
-        ]
         ready_email_sent = _send_order_ready_email(
-            cust.get("email"),
-            cust.get("name"),
+            recipient_email,
+            recipient_name,
             str(serialized.get("orderNumber") or f"ORD-{order_id}"),
-            ", ".join(item_names) or str(serialized.get("orderType") or "Cake Order"),
+            item_label,
             branch_name=str((serialized.get("branch") or {}).get("name") or ""),
             fulfillment="Pickup" if serialized.get("isPickup") else "Delivery",
             requested_date=str(serialized.get("deliveryDate") or "")[:10],
             requested_time=str(serialized.get("deliveryTime") or ""),
             is_package=False,
         )
-    return jsonify({"item": serialized, "readyEmailSent": ready_email_sent})
+    email_sent = False
+    if quote_confirmed_now:
+        email_sent = _send_quote_confirmation_email(
+            recipient_email,
+            recipient_name,
+            str(serialized.get("orderNumber") or f"ORD-{order_id}"),
+            item_label,
+            serialized.get("totalAmount"),
+            requested_date=str(serialized.get("deliveryDate") or "")[:10],
+            requested_time=str(serialized.get("deliveryTime") or ""),
+            fulfillment="Pickup" if serialized.get("isPickup") else "Delivery",
+            is_package=False,
+        )
+    return jsonify({"item": serialized, "readyEmailSent": ready_email_sent, "emailSent": email_sent})
 
 
 def _send_order_ready_email(
@@ -6738,14 +6821,15 @@ def _send_order_ready_email(
     kind_label = "Package Booking" if is_package else "Cake Order"
     greeting_name = str(customer_name or "Valued Customer").strip() or "Valued Customer"
     is_pickup = "pickup" in str(fulfillment or "").lower()
+    pickup_location = "Angeliz Cakes Main Branch (Brgy, 570 Rizal St, Old Albay District, Legazpi City, 4500 Albay)"
     handover_text = (
-        f"ready for pickup{f' at {branch_name}' if branch_name else ''}!"
+        f"ready for pickup at {pickup_location}!"
         if is_pickup
         else "ready for delivery / handover!"
     )
     schedule_parts = [p for p in [requested_date, requested_time] if p]
     schedule_line = f"\nScheduled For: {' · '.join(schedule_parts)}" if schedule_parts else ""
-    branch_line = f"\nBranch: {branch_name}" if branch_name else ""
+    branch_line = f"\nPickup Location: {pickup_location}" if is_pickup else ""
     fulfillment_line = f"\nFulfillment: {fulfillment}" if fulfillment else ""
     subject = f"Angeliz Cakes — Your {kind_label} ({ref_number}) is Ready!"
     body = (
@@ -7149,20 +7233,28 @@ def update_owner_booking_status(booking_id: str):
                 updated.branchId,
                 {k: str(v) if isinstance(v, (Decimal, Json)) else v for k, v in update_payload.items()},
             )
+        next_status_final = str(update_payload.get("status") or prev_status).strip().lower()
+        next_bstatus_final = str(update_payload.get("bookingStatus") or prev_bstatus).strip().lower()
         became_ready = (
             prev_status != "ready"
             and prev_bstatus != "ready"
-            and (
-                str(update_payload.get("status") or "").strip().lower() == "ready"
-                or str(update_payload.get("bookingStatus") or "").strip().lower() == "ready"
-            )
+            and (next_status_final == "ready" or next_bstatus_final == "ready")
         )
+        became_confirmed = (
+            prev_status != "confirmed"
+            and prev_bstatus != "confirmed"
+            and (next_status_final == "confirmed" or next_bstatus_final == "confirmed")
+        )
+        prev_was_price_confirmed = str(existing.priceStatus or "").strip().lower() == "confirmed"
         prev_confirmed_num = float(existing.confirmedPrice) if existing.confirmedPrice is not None else None
         new_confirmed_num = float(updated.confirmedPrice) if updated.confirmedPrice is not None else None
-        price_confirmed_now = (
-            confirmed_price is not None
-            and confirmed_price != ""
-            and (not bool(existing.priceConfirmed) or prev_confirmed_num != new_confirmed_num)
+        price_confirmed_now = (not became_ready) and (
+            became_confirmed
+            or (
+                confirmed_price is not None
+                and confirmed_price != ""
+                and (not prev_was_price_confirmed or prev_confirmed_num != new_confirmed_num)
+            )
         )
         return updated, became_ready, price_confirmed_now
 
@@ -8776,7 +8868,7 @@ def create_public_catering_booking():
         record_data: dict[str, Any] = {
             "id": secrets.token_urlsafe(18),
             "bookingNumber": f"BK-{secrets.token_hex(3).upper()}",
-            "branchId": branch_id,
+            "branchId": None,
             "clientName": data["clientName"].strip(),
             "email": data["email"].strip().lower(),
             "eventDate": event_date,
@@ -8828,7 +8920,7 @@ def create_public_catering_booking():
         ))
         await _create_admin_notification(
             client,
-            branch_id=branch_id,
+            branch_id=None,
             category="Booking",
             priority="high",
             title=f"New Package Booking {booking.bookingNumber or booking.id}",

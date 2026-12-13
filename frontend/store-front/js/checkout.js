@@ -127,15 +127,12 @@ window.initializeCheckoutFragment = function initializeCheckoutFragment(root, pr
       : "Disclaimer: Delivery fee is calculated by distance and may vary for special/custom requests pending bakery confirmation.";
   }
 
-  const primaryBranch = (Array.isArray(window.storefrontData?.locations) && window.storefrontData.locations[0])
-    || window.storefrontData?.location
-    || null;
-  const pickupNameEl = pickupLocationField.querySelector("[data-pickup-branch-name], strong");
-  const pickupAddrEl = pickupLocationField.querySelector("[data-pickup-branch-address], span");
-  if (pickupNameEl && primaryBranch?.name) pickupNameEl.textContent = primaryBranch.name;
-  if (pickupAddrEl && (primaryBranch?.address || primaryBranch?.description)) {
-    pickupAddrEl.textContent = primaryBranch.address || primaryBranch.description;
-  }
+  const DEFAULT_PICKUP_BRANCH_NAME = "Angeliz Cakes Main Branch";
+  const DEFAULT_PICKUP_BRANCH_ADDRESS = "Brgy, 570 Rizal St, Old Albay District, Legazpi City, 4500 Albay";
+  const pickupNameEl = pickupLocationField.querySelector("[data-pickup-branch-name]");
+  const pickupAddrEl = pickupLocationField.querySelector("[data-pickup-branch-address]");
+  if (pickupNameEl) pickupNameEl.textContent = DEFAULT_PICKUP_BRANCH_NAME;
+  if (pickupAddrEl) pickupAddrEl.textContent = DEFAULT_PICKUP_BRANCH_ADDRESS;
 
   let activeShippingQuote = null;
   const deliveryShippingCtrl = window.angelizAttachDeliveryAutocomplete?.(deliveryAddress, {

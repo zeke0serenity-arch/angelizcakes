@@ -1117,12 +1117,48 @@
   background: #fbf6f6;
 }
 
-.profile-order-feedback label {
+.profile-order-feedback label,
+.profile-star-field {
   display: grid;
   gap: 5px;
   color: #514249;
   font-size: 12px;
   font-weight: 700;
+}
+
+.profile-star-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  width: fit-content;
+  border: 1px solid #e6d5d7;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.profile-order-feedback .profile-star-btn {
+  min-height: auto;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #d8c2c8;
+  font-size: 26px;
+  line-height: 1;
+  cursor: pointer;
+  transition: color 140ms ease, transform 140ms ease;
+}
+
+.profile-order-feedback .profile-star-btn.is-active,
+.profile-order-feedback .profile-star-btn:hover {
+  color: #ffb400;
+  transform: scale(1.1);
+}
+
+.profile-order-feedback .profile-star-btn:focus-visible {
+  outline: 2px solid #8c4e60;
+  outline-offset: 2px;
 }
 
 .profile-order-feedback select,

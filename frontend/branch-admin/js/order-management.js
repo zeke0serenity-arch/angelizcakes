@@ -1005,17 +1005,80 @@
       { label: 'Phone', value: customItem?.contactPhone || order.customer?.phone || 'Not provided' }
     ]));
     if (items.length) {
-      const itemFields = items.map((item, idx) => {
-        const baseName = item.product?.name || (item.customCakeRequest ? `Custom Cake (${item.customCakeRequest.occasion})` : `Item #${idx + 1}`);
+      const formatListField = val => {
+        if (val == null) return '';
+        if (Array.isArray(val)) return val.map(v => String(v || '').trim()).filter(Boolean).join(', ');
+        if (typeof val === 'object') {
+          return Object.entries(val)
+            .filter(([, v]) => v != null && String(v).trim())
+            .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`)
+            .join(' · ');
+        }
+        return String(val).trim();
+      };
+      const formatCustomizations = raw => {
+        if (!raw) return '';
+        if (typeof raw === 'string') {
+          const trimmed = raw.trim();
+          if (!trimmed) return '';
+          if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+            try {
+              return formatListField(JSON.parse(trimmed));
+            } catch (_) {
+              return trimmed;
+            }
+          }
+          return trimmed;
+        }
+        return formatListField(raw);
+      };
+
+      const itemFields = [];
+      items.forEach((item, idx) => {
+        const prod = item.product || null;
+        const baseName = prod?.name || (item.customCakeRequest ? `Custom Cake (${item.customCakeRequest.occasion})` : `Item #${idx + 1}`);
         const qty = Number(item.quantity || 1);
-        const name = qty > 1 ? `${baseName} (×${qty})` : baseName;
-        const customText = typeof item.customizations === 'string' && !item.customizations.trim().startsWith('{')
-          ? ` · ${item.customizations}`
-          : '';
-        return {
-          label: name,
-          value: `${fmtMoney(item.subtotal)}${customText}`
-        };
+        const unitPrice = Number(item.pricePerUnit ?? prod?.basePrice ?? item.subtotal ?? 0);
+        const prefix = items.length > 1 ? `Item ${idx + 1} · ` : '';
+        itemFields.push({
+          label: `${prefix}Product`,
+          value: baseName
+        });
+        itemFields.push({
+          label: `${prefix}Quantity & Price`,
+          value: `${qty} × ${fmtMoney(unitPrice)} = ${fmtMoney(item.subtotal)}`
+        });
+        if (prod?.sku) {
+          itemFields.push({ label: `${prefix}SKU`, value: prod.sku });
+        }
+        const categoryParts = [prod?.category, prod?.subCategory, prod?.tag]
+          .map(v => String(v || '').trim())
+          .filter((v, i, arr) => v && arr.findIndex(x => x.toLowerCase() === v.toLowerCase()) === i);
+        if (categoryParts.length) {
+          itemFields.push({ label: `${prefix}Category`, value: categoryParts.join(' · ') });
+        }
+        const customText = formatCustomizations(item.customizations);
+        if (customText) {
+          itemFields.push({ label: `${prefix}Selected Option / Flavor`, value: customText });
+        }
+        if (prod?.description && String(prod.description).trim()) {
+          itemFields.push({ label: `${prefix}Description / Specs`, value: String(prod.description).trim() });
+        }
+        const classificationText = formatListField(prod?.classification);
+        if (classificationText) {
+          itemFields.push({ label: `${prefix}Classification`, value: classificationText });
+        }
+        const flavorsText = formatListField(prod?.flavors);
+        if (flavorsText) {
+          itemFields.push({ label: `${prefix}Flavors`, value: flavorsText });
+        }
+        const ingredientsText = formatListField(prod?.ingredients);
+        if (ingredientsText) {
+          itemFields.push({ label: `${prefix}Ingredients`, value: ingredientsText });
+        }
+        if (prod?.allergens && String(prod.allergens).trim()) {
+          itemFields.push({ label: `${prefix}Allergens`, value: String(prod.allergens).trim() });
+        }
       });
       orderDetailsSections.append(createOrderDetailCard('Order Items', itemFields));
 
@@ -1112,7 +1175,12 @@
     ]));
 
     const orderNotes = combineUniqueNotes(order.specialInstructions, order.additionalInformation);
-    const fulfillmentFeeNum = Number(customItem?.fulfillmentFee || 0);
+    const derivedDeliveryFee = !order.isPickup
+      ? Math.max(0, Math.round((Number(order.totalAmount || 0) - Math.max(0, Number(order.subtotal || 0) - Number(order.discountAmount || 0))) * 100) / 100)
+      : 0;
+    const fulfillmentFeeNum = Number(customItem?.fulfillmentFee || 0) > 0
+      ? Number(customItem.fulfillmentFee)
+      : derivedDeliveryFee;
     const basePriceNum = Number(customItem?.selectionBasePrice ?? customItem?.sizePrice ?? 0);
     orderDetailsSections.append(createOrderDetailCard('Pricing & Notes', [
       ...(customItem ? [{ label: 'Base Price', value: basePriceNum > 0 ? fmtMoney(basePriceNum) : '---- (Owner to quote)' }] : []),

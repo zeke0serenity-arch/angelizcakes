@@ -373,10 +373,12 @@
       return out.join(" | ");
     };
 
+    const isPosOrder = String(order.channel || "").toLowerCase() === "pos"
+      || ["pos", "walk-in", "walk_in"].includes(String(order.orderType || "").toLowerCase());
     details.append(createOrderCard("Order Summary", [
       { label: "Order #", value: orderNum },
       ...(order.referenceNumber && order.referenceNumber !== orderNum ? [{ label: "Reference #", value: order.referenceNumber }] : []),
-      { label: "Branch", value: order.branch?.name || `Branch #${order.branchId}` },
+      ...(isPosOrder ? [{ label: "Branch", value: order.branch?.name || `Branch #${order.branchId}` }] : []),
       { label: "Order Type", value: orderTypeLabel },
       { label: "Status", value: order.productionStatus || order.status || "Preparing" },
       { label: "Payment Status", value: order.paymentStatus || "pending" },
@@ -394,17 +396,80 @@
     ]));
 
     if (items.length) {
-      const itemFields = items.map((item, idx) => {
-        const baseName = item.product?.name || (item.customCakeRequest ? `Custom Cake (${item.customCakeRequest.occasion})` : `Item #${idx + 1}`);
+      const formatListField = val => {
+        if (val == null) return "";
+        if (Array.isArray(val)) return val.map(v => String(v || "").trim()).filter(Boolean).join(", ");
+        if (typeof val === "object") {
+          return Object.entries(val)
+            .filter(([, v]) => v != null && String(v).trim())
+            .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(", ") : v}`)
+            .join(" · ");
+        }
+        return String(val).trim();
+      };
+      const formatCustomizations = raw => {
+        if (!raw) return "";
+        if (typeof raw === "string") {
+          const trimmed = raw.trim();
+          if (!trimmed) return "";
+          if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+            try {
+              return formatListField(JSON.parse(trimmed));
+            } catch (_) {
+              return trimmed;
+            }
+          }
+          return trimmed;
+        }
+        return formatListField(raw);
+      };
+
+      const itemFields = [];
+      items.forEach((item, idx) => {
+        const prod = item.product || null;
+        const baseName = prod?.name || (item.customCakeRequest ? `Custom Cake (${item.customCakeRequest.occasion})` : `Item #${idx + 1}`);
         const qty = Number(item.quantity || 1);
-        const name = qty > 1 ? `${baseName} (×${qty})` : baseName;
-        const customText = typeof item.customizations === "string" && !item.customizations.trim().startsWith("{")
-          ? ` · ${item.customizations}`
-          : "";
-        return {
-          label: name,
-          value: `${formatMoney(item.subtotal)}${customText}`
-        };
+        const unitPrice = Number(item.pricePerUnit ?? prod?.basePrice ?? item.subtotal ?? 0);
+        const prefix = items.length > 1 ? `Item ${idx + 1} · ` : "";
+        itemFields.push({
+          label: `${prefix}Product`,
+          value: baseName
+        });
+        itemFields.push({
+          label: `${prefix}Quantity & Price`,
+          value: `${qty} × ${formatMoney(unitPrice)} = ${formatMoney(item.subtotal)}`
+        });
+        if (prod?.sku) {
+          itemFields.push({ label: `${prefix}SKU`, value: prod.sku });
+        }
+        const categoryParts = [prod?.category, prod?.subCategory, prod?.tag]
+          .map(v => String(v || "").trim())
+          .filter((v, i, arr) => v && arr.findIndex(x => x.toLowerCase() === v.toLowerCase()) === i);
+        if (categoryParts.length) {
+          itemFields.push({ label: `${prefix}Category`, value: categoryParts.join(" · ") });
+        }
+        const customText = formatCustomizations(item.customizations);
+        if (customText) {
+          itemFields.push({ label: `${prefix}Selected Option / Flavor`, value: customText });
+        }
+        if (prod?.description && String(prod.description).trim()) {
+          itemFields.push({ label: `${prefix}Description / Specs`, value: String(prod.description).trim() });
+        }
+        const classificationText = formatListField(prod?.classification);
+        if (classificationText) {
+          itemFields.push({ label: `${prefix}Classification`, value: classificationText });
+        }
+        const flavorsText = formatListField(prod?.flavors);
+        if (flavorsText) {
+          itemFields.push({ label: `${prefix}Flavors`, value: flavorsText });
+        }
+        const ingredientsText = formatListField(prod?.ingredients);
+        if (ingredientsText) {
+          itemFields.push({ label: `${prefix}Ingredients`, value: ingredientsText });
+        }
+        if (prod?.allergens && String(prod.allergens).trim()) {
+          itemFields.push({ label: `${prefix}Allergens`, value: String(prod.allergens).trim() });
+        }
       });
       details.append(createOrderCard("Order Items", itemFields));
 
@@ -501,7 +566,12 @@
     ]));
 
     const orderNotes = combineUniqueNotes(order.specialInstructions, order.additionalInformation);
-    const fulfillmentFeeNum = Number(customItem?.fulfillmentFee || 0);
+    const derivedDeliveryFee = !order.isPickup
+      ? Math.max(0, Math.round((Number(order.totalAmount || 0) - Math.max(0, Number(order.subtotal || 0) - Number(order.discountAmount || 0))) * 100) / 100)
+      : 0;
+    const fulfillmentFeeNum = Number(customItem?.fulfillmentFee || 0) > 0
+      ? Number(customItem.fulfillmentFee)
+      : derivedDeliveryFee;
     const basePriceNum = Number(customItem?.selectionBasePrice ?? customItem?.sizePrice ?? 0);
     details.append(createOrderCard("Pricing & Notes", [
       ...(customItem ? [{ label: "Base Price", value: basePriceNum > 0 ? formatMoney(basePriceNum) : "---- (Owner to quote)" }] : []),
@@ -607,7 +677,6 @@
     details.append(createOrderCard("Booking Summary", [
       { label: "Booking #", value: bookingNum },
       ...(booking.referenceNumber && booking.referenceNumber !== bookingNum ? [{ label: "Reference #", value: booking.referenceNumber }] : []),
-      { label: "Branch", value: booking.branch?.name || (booking.branchId ? `Branch #${booking.branchId}` : "Unassigned") },
       { label: "Package", value: pkgTitle },
       ...(paxText ? [{ label: "Pax", value: paxText }] : []),
       { label: "Status", value: booking.bookingStatus || booking.status || "Booking Requested" },
@@ -624,10 +693,24 @@
 
     const includedList = formatInclusionList(booking.inclusions?.length ? booking.inclusions : booking.menu);
     const unselectedList = formatInclusionList(booking.unselectedInclusions);
-    const packageItemCard = createOrderCard("Package Inclusions", [
+    const pkgDetails = booking.packageDetails && typeof booking.packageDetails === "object" ? booking.packageDetails : null;
+    const pkgCategory = pkgDetails?.categoryLabel || pkgDetails?.category || "";
+    const pkgPax = paxText || pkgDetails?.pax || "";
+    const pkgBasePrice = booking.menu?.originalTotal ?? pkgDetails?.price ?? booking.total;
+    const pkgDiscount = Number(booking.menu?.discountAmount || 0);
+    const packageItemFields = [
+      { label: "Package", value: pkgTitle },
+      ...(pkgCategory ? [{ label: "Category", value: pkgCategory }] : []),
+      ...(booking.packageId ? [{ label: "Package ID", value: booking.packageId }] : []),
+      ...(pkgPax ? [{ label: "Pax / Serving", value: pkgPax }] : []),
+      ...(pkgBasePrice != null && Number(pkgBasePrice) > 0 ? [{ label: "Starting Price", value: formatMoney(pkgBasePrice) }] : []),
+      ...(pkgDiscount > 0 ? [{ label: "Promo Discount", value: `-${formatMoney(pkgDiscount)}` }] : []),
+      ...(pkgDetails?.description && String(pkgDetails.description).trim() ? [{ label: "Description", value: String(pkgDetails.description).trim() }] : []),
+      ...(booking.setupTime ? [{ label: "Setup Time", value: booking.setupTime }] : []),
       { label: "Included Items", value: includedList.length ? `${includedList.length} item${includedList.length === 1 ? "" : "s"}` : "Standard package inclusions" },
       ...(unselectedList.length ? [{ label: "Removed / Unselected", value: unselectedList.join(", ") }] : [])
-    ]);
+    ];
+    const packageItemCard = createOrderCard("Package Details & Inclusions", packageItemFields);
     if (includedList.length) {
       const ul = document.createElement("ul");
       ul.className = "storefront-order-inclusions";
@@ -660,11 +743,25 @@
     ]));
 
     const bookingNotes = combineNotes(booking.notes, booking.additionalInformation);
+    const origPriceNum = Number(pkgBasePrice || 0);
+    const afterDiscountNum = Math.max(0, Math.round((origPriceNum - pkgDiscount) * 100) / 100);
+    const finalBookingNum = Number(booking.confirmedPrice ?? booking.total ?? 0);
+    const derivedBookingDelivery = !isBookingPickup && origPriceNum > 0 && finalBookingNum > afterDiscountNum
+      ? Math.round((finalBookingNum - afterDiscountNum) * 100) / 100
+      : 0;
+    const priceNoteText = booking.menu && typeof booking.menu === "object" ? String(booking.menu.priceChangeNote || "").trim() : "";
     details.append(createOrderCard("Pricing & Notes", [
+      ...(origPriceNum > 0 ? [{ label: "Original / Base Price", value: formatMoney(origPriceNum) }] : []),
+      ...(pkgDiscount > 0 ? [
+        { label: "Promo Discount", value: `-${formatMoney(pkgDiscount)}` },
+        { label: "After Discount", value: formatMoney(afterDiscountNum) }
+      ] : []),
+      ...(derivedBookingDelivery > 0 ? [{ label: "Delivery Fee", value: formatMoney(derivedBookingDelivery) }] : []),
       ...(booking.confirmedPrice != null
         ? [{ label: "Confirmed Price", value: formatMoney(booking.confirmedPrice) }]
         : [{ label: "Estimated Total", value: booking.total != null && Number(booking.total) > 0 ? formatMoney(booking.total) : "To be confirmed" }]),
       ...(Number(booking.deposit || 0) > 0 ? [{ label: "Deposit", value: formatMoney(booking.deposit) }] : []),
+      ...(priceNoteText ? [{ label: "Price Change Note", value: priceNoteText }] : []),
       { label: "Notes", value: bookingNotes || "None" }
     ]));
   }
@@ -715,14 +812,13 @@
       });
 
     if (!webOrders.length) {
-      rows.innerHTML = '<tr><td colspan="8">No booked cake orders found.</td></tr>';
+      rows.innerHTML = '<tr><td colspan="7">No booked cake orders found.</td></tr>';
     } else {
       rows.replaceChildren(...webOrders.map(order => {
         const row = document.createElement("tr");
         row.dataset.backendOrderId = String(order.id);
         const orderNum = order.orderNumber || `#ORD-${order.id}`;
         const customerName = order.customer?.name || "Customer";
-        const branchName = order.branch?.name || `Branch #${order.branchId}`;
         const typeLabel = order.orderType || order.channel || "Order";
         const prodStatus = order.productionStatus || order.status || "Preparing";
         row.dataset.type = typeLabel;
@@ -731,8 +827,8 @@
         row.dataset.createdIsoDate = toOwnerLocalIsoDate(order.createdAt || order.orderDate);
       row.dataset.scheduledIsoDate = toOwnerLocalIsoDate(order.deliveryDate);
       row.dataset.isoDate = row.dataset.createdIsoDate || row.dataset.scheduledIsoDate;
-        row.dataset.search = `${orderNum} ${customerName} ${branchName} ${typeLabel} ${prodStatus} ${order.paymentStatus || ""}`.toLowerCase();
-        [orderNum, customerName, branchName, typeLabel, formatMoney(order.totalAmount), order.paymentStatus || "pending"].forEach((val, idx) => {
+        row.dataset.search = `${orderNum} ${customerName} ${typeLabel} ${prodStatus} ${order.paymentStatus || ""}`.toLowerCase();
+        [orderNum, customerName, typeLabel, formatMoney(order.totalAmount), order.paymentStatus || "pending"].forEach((val, idx) => {
           const cell = document.createElement("td");
           cell.textContent = val;
           if (idx === 0) cell.className = "strong";
@@ -758,7 +854,7 @@
     }
 
     if (!backendBookings.length) {
-      bookingRows.innerHTML = '<tr><td colspan="9">No booked package orders have been submitted.</td></tr>';
+      bookingRows.innerHTML = '<tr><td colspan="8">No booked package orders have been submitted.</td></tr>';
     } else {
       bookingRows.replaceChildren(...backendBookings.map(booking => {
         const row = document.createElement("tr");
@@ -768,18 +864,16 @@
         const reqFor = [formatDateValue(booking.eventDate), booking.eventTime].filter(v => v && v !== "Not provided").join(" ");
         const bStatus = booking.bookingStatus || booking.status || "Booking Requested";
         const bCustomer = booking.clientName || booking.customer?.name || "Customer";
-        const bBranch = booking.branch?.name || (booking.branchId ? `Branch #${booking.branchId}` : "Unassigned");
         row.dataset.type = "Package";
         row.dataset.status = bStatus;
         row.dataset.paymentStatus = normalizePaymentBucket(booking.paymentStatus);
         row.dataset.createdIsoDate = toOwnerLocalIsoDate(booking.createdAt);
       row.dataset.scheduledIsoDate = toOwnerLocalIsoDate(booking.eventDate);
       row.dataset.isoDate = row.dataset.createdIsoDate || row.dataset.scheduledIsoDate;
-        row.dataset.search = `${bookingNum} ${bCustomer} ${bBranch} ${pkgTitle} ${bStatus} ${booking.paymentStatus || ""}`.toLowerCase();
+        row.dataset.search = `${bookingNum} ${bCustomer} ${pkgTitle} ${bStatus} ${booking.paymentStatus || ""}`.toLowerCase();
         [
           bookingNum,
           booking.clientName || booking.customer?.name || "Customer",
-          booking.branch?.name || (booking.branchId ? `Branch #${booking.branchId}` : "Unassigned"),
           pkgTitle,
           reqFor || "Not provided",
           formatMoney(booking.confirmedPrice ?? booking.total),
@@ -935,8 +1029,8 @@
     const posBranchId = String(posBranchEl?.value || "").trim();
 
     [
-      { id: "websiteOrderRows", cols: 8, label: "No cake orders match your filters." },
-      { id: "ownerBookingRows", cols: 9, label: "No package bookings match your filters." },
+      { id: "websiteOrderRows", cols: 7, label: "No cake orders match your filters." },
+      { id: "ownerBookingRows", cols: 8, label: "No package bookings match your filters." },
       { id: "posOrderRows", cols: 5, label: "No POS orders match your filters." }
     ].forEach(tbl => {
       const tbody = document.getElementById(tbl.id);
@@ -1409,11 +1503,18 @@
         });
         const payload = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(payload.error || "Could not update booking.");
-        const updated = payload.item;
+        const updated = {
+          ...(payload.item || {}),
+          packageDetails: payload.item?.packageDetails || activeBackendBooking?.packageDetails || null
+        };
         await loadFromBackend();
         if (modal.classList.contains('show')) {
           renderBackendBookingDetails(updated);
-          bookingStatusFeedback.textContent = "Booking updated successfully.";
+          bookingStatusFeedback.textContent = payload.readyEmailSent
+            ? "Booking updated. Ready notification email sent to customer."
+            : payload.emailSent
+              ? "Booking updated. Confirmation email sent to customer."
+              : "Booking updated successfully.";
         }
       } catch (error) {
         bookingStatusFeedback.textContent = error.message || "Could not update booking.";
@@ -1476,7 +1577,11 @@
         await loadFromBackend();
         if (modal.classList.contains('show')) {
           renderBackendOrderDetails(updated);
-          statusFeedback.textContent = "Order updated successfully.";
+          statusFeedback.textContent = payload.readyEmailSent
+            ? "Order updated. Ready notification email sent to customer."
+            : payload.emailSent
+              ? "Order updated. Confirmation email sent to customer."
+              : "Order updated successfully.";
         }
       } catch (error) {
         statusFeedback.textContent = error.message || "Could not update order.";

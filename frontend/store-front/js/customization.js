@@ -102,12 +102,9 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
   }
 
   function getPrimaryBranch() {
-    const locs = Array.isArray(window.storefrontData?.locations) ? window.storefrontData.locations : [];
-    const active = locs.find(b => b && b.isActive !== false) || locs[0] || null;
-    if (active) return active;
-    return window.storefrontData?.location || {
+    return {
       name: "Angeliz Cakes Main Branch",
-      address: "Rizal Street, Legazpi City, Albay"
+      address: "Brgy, 570 Rizal St, Old Albay District, Legazpi City, 4500 Albay"
     };
   }
 
@@ -1771,7 +1768,7 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
       pickupBox.innerHTML = `
         <span>Pickup Location</span>
         <div style="padding:10px 12px;border-radius:10px;background:#fff8fa;border:1px solid #f5d5de;font-size:0.88rem;color:#3a2830;">
-          <strong>${esc(branch.name || "Angeliz Cakes")}</strong> — ${esc(branch.address || branch.location || "Legazpi City, Albay")}
+          <strong>${esc(branch.name)}</strong> — ${esc(branch.address)}
         </div>
       `;
       grid.append(pickupBox);

@@ -26,13 +26,7 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
   const description = root.querySelector("[data-package-description]");
   const price = root.querySelector("[data-package-price]");
   const itemsContainer = root.querySelector("[data-package-items]");
-  const editItemsContainer = root.querySelector("[data-package-edit-items]");
-  const optionsContainer = root.querySelector("[data-package-options]");
-  const selectedTab = root.querySelector('[data-package-list-tab="selected"]');
-  const availableTab = root.querySelector('[data-package-list-tab="available"]');
   const includedPanel = root.querySelector("[data-package-included-panel]");
-  const customizer = root.querySelector("[data-package-customizer]");
-  const picker = root.querySelector("[data-package-picker]");
   const orderInfo = root.querySelector("[data-package-order-info]");
   const receipt = root.querySelector("[data-package-receipt]");
   const toolbar = root.querySelector(".service-package-toolbar");
@@ -54,9 +48,8 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
   const receiptPrice = root.querySelector("[data-receipt-price]");
   const receiptTitle = root.querySelector("#packageReceiptTitle");
   const requiredElements = [
-    image, title, description, price, itemsContainer, editItemsContainer, optionsContainer,
-    includedPanel, customizer, picker, orderInfo, receipt, toolbar, orderForm, status,
-    selectedTab, availableTab,
+    image, title, description, price, itemsContainer,
+    includedPanel, orderInfo, receipt, toolbar, orderForm, status,
     customerEmail, customerPhone, recipientContact, recipientToggle, recipientFields,
     deliveryAddressField, deliveryAddress, pickupLocationField,
     placeOrderButton, receiptOrder, receiptReference, receiptDate, receiptMethod, receiptPrice, receiptTitle
@@ -81,7 +74,6 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
   const hasProductItems = validItemIds.length > 0;
   const fixedInclusions = packageOffering.inclusions || [];
   const inclusionIsQuantityEditable = index => Boolean(packageOffering.allowQuantityChanges && parseInclusionQuantity(fixedInclusions[index]?.quantity));
-  let selectedListTab = "selected";
   if (!hasProductItems && (
     !Array.isArray(fixedInclusions)
     || fixedInclusions.length === 0
@@ -138,15 +130,12 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
     }
   }
   const storageKey = `angeliz_service_package_${packageOffering.id}`;
-  const primaryBranch = (Array.isArray(window.storefrontData?.locations) && window.storefrontData.locations[0])
-    || window.storefrontData?.location
-    || null;
+  const DEFAULT_PICKUP_BRANCH_NAME = "Angeliz Cakes Main Branch";
+  const DEFAULT_PICKUP_BRANCH_ADDRESS = "Brgy, 570 Rizal St, Old Albay District, Legazpi City, 4500 Albay";
   const pickupNameEl = root.querySelector("[data-pickup-branch-name]");
   const pickupAddrEl = root.querySelector("[data-pickup-branch-address]");
-  if (pickupNameEl && primaryBranch?.name) pickupNameEl.textContent = primaryBranch.name;
-  if (pickupAddrEl && (primaryBranch?.address || primaryBranch?.description)) {
-    pickupAddrEl.textContent = primaryBranch.address || primaryBranch.description;
-  }
+  if (pickupNameEl) pickupNameEl.textContent = DEFAULT_PICKUP_BRANCH_NAME;
+  if (pickupAddrEl) pickupAddrEl.textContent = DEFAULT_PICKUP_BRANCH_ADDRESS;
 
   let savedItems = hasProductItems
     ? validItemIds.map(productId => ({ productId, quantity: 1 }))
@@ -160,8 +149,6 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
     }))
     : [];
   let draftInclusions = savedInclusions.map(item => ({ ...item }));
-  const selectedInclusionKeys = new Set(savedInclusions.map((item, index) => String(index)));
-  let editingSlot = -1;
 
   try {
     const stored = localStorage.getItem(storageKey);
@@ -206,11 +193,10 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
     status.classList.add("is-error");
   }
 
-  function makeItem(item, index, editable) {
+  function makeItem(item) {
     const product = productById(item.productId);
-    const selected = draftItems.some(saved => saved.productId === product.id);
     const card = document.createElement("article");
-    card.className = `service-package-item${selected ? " is-selected" : " is-not-selected"}`;
+    card.className = "service-package-item is-selected";
 
     const resolvePkgImg = src => {
       const s = String(src || "").trim();
@@ -244,21 +230,13 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
     itemPrice.textContent = `Qty: depends on pax (${paxDisplay || "selected pax"}) · Est. ${product.price || "To be confirmed"}`;
     meta.append(itemPrice);
 
-    const toggle = document.createElement("button");
-    toggle.type = "button";
-    toggle.className = selected ? "service-package-selection-toggle is-selected" : "service-package-selection-toggle";
-    toggle.dataset.togglePackageProduct = product.id;
-    toggle.setAttribute("aria-pressed", String(selected));
-    toggle.textContent = selected ? "Remove" : "Add to package";
-    card.append(imageWrap, copy, meta, toggle);
+    card.append(imageWrap, copy, meta);
     return card;
   }
 
-  function makeFixedInclusion(item, index, editable) {
-    const key = String(index);
-    const selected = selectedInclusionKeys.has(key);
+  function makeFixedInclusion(item) {
     const card = document.createElement("article");
-    card.className = `service-package-item service-package-fixed-item${selected ? " is-selected" : " is-not-selected"}`;
+    card.className = "service-package-item service-package-fixed-item is-selected";
 
     const imageWrap = document.createElement("div");
     imageWrap.className = "service-package-item-image";
@@ -277,59 +255,25 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
       : "Included in this package · Qty depends on selected pax";
     copy.append(name, itemDescription);
 
-    const toggle = document.createElement("button");
-    toggle.type = "button";
-    toggle.className = selected ? "service-package-selection-toggle is-selected" : "service-package-selection-toggle";
-    toggle.dataset.togglePackageInclusion = key;
-    toggle.setAttribute("aria-pressed", String(selected));
-    toggle.textContent = selected ? "Remove" : "Add to package";
-    card.append(imageWrap, copy, toggle);
+    card.append(imageWrap, copy);
     return card;
   }
 
   function renderItems() {
     if (!hasProductItems) {
-      const selected = draftInclusions.filter((item, index) => selectedInclusionKeys.has(String(index)));
-      const notSelected = draftInclusions.filter((item, index) => !selectedInclusionKeys.has(String(index)));
-      itemsContainer.replaceChildren(...(selectedListTab === "selected" ? selected : notSelected).map(item => {
-        const index = draftInclusions.indexOf(item);
-        return makeFixedInclusion(item, index, selectedListTab === "selected");
-      }));
-      editItemsContainer.replaceChildren();
-      const count = `${selected.length} selected of ${draftInclusions.length} items`;
+      itemsContainer.replaceChildren(...draftInclusions.map(item => makeFixedInclusion(item)));
+      const count = `${draftInclusions.length} item${draftInclusions.length === 1 ? "" : "s"}`;
       root.querySelectorAll("[data-package-count]").forEach(element => { element.textContent = count; });
       return;
     }
 
-    const selectedIds = new Set(draftItems.map(item => item.productId));
-    const candidates = products.map(product => ({
-      productId: product.id,
-      quantity: draftItems.find(item => item.productId === product.id)?.quantity || 1
-    })).filter(item => (
-      selectedListTab === "selected" ? selectedIds.has(item.productId) : !selectedIds.has(item.productId)
-    ));
-    itemsContainer.replaceChildren(...candidates.map((item, index) => makeItem(item, index, selectedListTab === "selected")));
-    editItemsContainer.replaceChildren();
-    const count = `${selectedIds.size} selected of ${products.length} available items`;
+    itemsContainer.replaceChildren(...draftItems.map(item => makeItem(item)));
+    const count = `${draftItems.length} item${draftItems.length === 1 ? "" : "s"}`;
     root.querySelectorAll("[data-package-count]").forEach(element => { element.textContent = count; });
   }
 
-  selectedTab.addEventListener("click", () => {
-    selectedListTab = "selected";
-    selectedTab.setAttribute("aria-selected", "true");
-    availableTab.setAttribute("aria-selected", "false");
-    renderItems();
-  });
-  availableTab.addEventListener("click", () => {
-    selectedListTab = "available";
-    selectedTab.setAttribute("aria-selected", "false");
-    availableTab.setAttribute("aria-selected", "true");
-    renderItems();
-  });
   function showPanel(panel) {
     includedPanel.hidden = panel !== "included";
-    customizer.hidden = panel !== "customize";
-    picker.hidden = panel !== "picker";
     orderInfo.hidden = panel !== "order";
     receipt.hidden = panel !== "receipt";
     title.closest(".service-package-summary").hidden = panel === "order" || panel === "receipt";
@@ -407,11 +351,11 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
         pax: packageOffering.pax || "",
         bookingOnly,
         packagePrice: bookingOnly ? "Booking · Price confirmed by bakery" : packageOffering.price || "To be confirmed",
-        selectedInclusions: draftInclusions.filter((item, index) => selectedInclusionKeys.has(String(index))).map(item => ({
+        selectedInclusions: draftInclusions.map(item => ({
           name: item.name,
           quantity: item.quantityEditable ? formatInclusionQuantity(item) : item.quantity
         })),
-        unselectedInclusions: draftInclusions.filter((item, index) => !selectedInclusionKeys.has(String(index))).map(item => item.name),
+        unselectedInclusions: [],
         selectedItems: draftItems.map(item => ({ ...item }))
       };
       window.storefrontApi.post("/api/storefront/package-selections", selectionPayload)
@@ -425,23 +369,6 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
           status.textContent = "Package selections could not be saved. Please try again.";
         });
     } else {
-      const productToggle = event.target.closest("[data-toggle-package-product]");
-      if (productToggle) {
-        const productId = productToggle.dataset.togglePackageProduct;
-        const existing = draftItems.findIndex(item => item.productId === productId);
-        if (existing >= 0) draftItems.splice(existing, 1);
-        else draftItems.push({ productId, quantity: 1 });
-        renderItems();
-        return;
-      }
-      const inclusionToggle = event.target.closest("[data-toggle-package-inclusion]");
-      if (inclusionToggle) {
-        const key = inclusionToggle.dataset.togglePackageInclusion;
-        if (selectedInclusionKeys.has(key)) selectedInclusionKeys.delete(key);
-        else selectedInclusionKeys.add(key);
-        renderItems();
-        return;
-      }
       if (event.target.closest("[data-package-place-order]")) {
         placeOrderButton.disabled = true;
         Promise.resolve(packageShippingCtrl?.ensureQuoted?.()).then(() => {
@@ -480,11 +407,11 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
                 name: item.name || item.title || matchedProd?.name || matchedProd?.title || "Package Item"
               };
             }),
-            inclusions: draftInclusions.filter((item, index) => selectedInclusionKeys.has(String(index))).map(item => ({
+            inclusions: draftInclusions.map(item => ({
               name: item.name,
               quantity: item.quantityEditable ? formatInclusionQuantity(item) : item.quantity
             })),
-            unselectedInclusions: draftInclusions.filter((item, index) => !selectedInclusionKeys.has(String(index))).map(item => item.name),
+            unselectedInclusions: [],
             order: orderValues,
             placedAt
           })).then(placement => {
