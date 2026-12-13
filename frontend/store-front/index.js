@@ -839,18 +839,33 @@ function renderSearchResults() {
     return;
   }
 
-  const matches = storefront.products.filter(product => (
-    `${product.name} ${product.category}`.toLowerCase().includes(query)
+  const productMatches = (storefront.products || []).filter(product => (
+    `${product.name || ""} ${product.category || ""} ${product.subCategory || ""} ${product.tag || ""} ${product.details?.description || ""}`
+      .toLowerCase()
+      .includes(query)
   ));
+  const categoryLabels = new Map(
+    (storefront.serviceCategories || []).map(c => [String(c.id || c.key || "").toLowerCase(), c.label || ""])
+  );
+  const packageMatches = (storefront.services || []).filter(service => {
+    const catLabel = service.categoryLabel || categoryLabels.get(String(service.category || "").toLowerCase()) || service.category || "Package";
+    const inclusionsText = Array.isArray(service.inclusions)
+      ? service.inclusions.map(inc => (typeof inc === "string" ? inc : inc?.name || "")).join(" ")
+      : "";
+    return `${service.title || ""} ${catLabel} ${service.description || ""} ${service.pax || ""} ${inclusionsText}`
+      .toLowerCase()
+      .includes(query);
+  });
+
   searchResults.hidden = false;
-  if (matches.length === 0) {
+  if (productMatches.length === 0 && packageMatches.length === 0) {
     searchResults.classList.add("is-message");
-    searchResults.textContent = "No matching treats found.";
+    searchResults.textContent = "No matching treats or packages found.";
     return;
   }
 
   searchResults.classList.remove("is-message");
-  matches.forEach(product => {
+  productMatches.forEach(product => {
     const isFavorite = favorites.includes(product.id);
     const row = document.createElement("div");
     row.className = "search-result";
@@ -865,6 +880,20 @@ function renderSearchResults() {
         aria-pressed="${isFavorite}">
         <i class="fa-${isFavorite ? "solid" : "regular"} fa-heart" aria-hidden="true"></i>
       </button>`;
+    searchResults.append(row);
+  });
+
+  packageMatches.forEach(service => {
+    const catLabel = service.categoryLabel || categoryLabels.get(String(service.category || "").toLowerCase()) || "Package";
+    const paxLabel = service.pax ? (/\bpax\b/i.test(String(service.pax)) ? String(service.pax) : `${service.pax} pax`) : "";
+    const row = document.createElement("div");
+    row.className = "search-result";
+    row.setAttribute("role", "listitem");
+    row.innerHTML = `
+      <a class="search-result-details" href="#services" data-view-package="${escapeHTML(service.id)}">
+        <strong>${escapeHTML(service.title)}${paxLabel ? ` · ${escapeHTML(paxLabel)}` : ""}</strong>
+        <span>${escapeHTML(catLabel)} · ${escapeHTML(service.price || "Price to be confirmed")}</span>
+      </a>`;
     searchResults.append(row);
   });
 }
@@ -932,6 +961,23 @@ headerSearch.addEventListener("input", renderSearchResults);
 [favoritesList, searchResults].forEach(container => {
   container.addEventListener("click", event => {
     if (!(event.target instanceof Element)) return;
+    const pkgLink = event.target.closest("a[data-view-package]");
+    if (pkgLink) {
+      event.preventDefault();
+      event.stopPropagation();
+      const packageOffering = (storefront.services || []).find(item => item.id === pkgLink.dataset.viewPackage);
+      if (!packageOffering) return;
+      closePanel(favoritesOverlay);
+      closeHeaderSearch();
+      const rawImg = String(packageOffering.image || "").trim();
+      const imageUrl = /^(https?:\/\/|\/|data:image\/)/i.test(rawImg)
+        ? rawImg
+        : new URL(imageAsset(rawImg || "brand-logo.jpg"), document.baseURI).href;
+      document.dispatchEvent(new CustomEvent("storefront:show-service-package", {
+        detail: { packageOffering, imageUrl, products: storefront.products }
+      }));
+      return;
+    }
     const link = event.target.closest("a[data-view-product]");
     if (!link) return;
     event.preventDefault();

@@ -10399,7 +10399,10 @@ def public_booked_dates():
                 'FROM "Order" '
                 'WHERE "deliveryDate" IS NOT NULL '
                 'AND "deliveryDate" >= (CURRENT_DATE - INTERVAL \'1 day\') '
-                'AND LOWER(COALESCE("status", \'\')) <> \'cancelled\' '
+                'AND LOWER(COALESCE("status", \'\')) NOT IN (\'cancelled\', \'completed\') '
+                'AND LOWER(COALESCE("productionStatus", \'\')) NOT IN (\'cancelled\', \'completed\') '
+                'AND LOWER(COALESCE("channel", \'\')) <> \'pos\' '
+                'AND LOWER(COALESCE("orderType", \'\')) NOT IN (\'pos\', \'walk-in\', \'walk_in\') '
                 'GROUP BY 1'
             ),
             client.query_raw(
@@ -10407,7 +10410,8 @@ def public_booked_dates():
                 'FROM "CateringBooking" '
                 'WHERE "eventDate" IS NOT NULL '
                 'AND "eventDate" >= (CURRENT_DATE - INTERVAL \'1 day\') '
-                'AND LOWER(COALESCE("status", \'\')) <> \'cancelled\' '
+                'AND LOWER(COALESCE("status", \'\')) NOT IN (\'cancelled\', \'completed\') '
+                'AND LOWER(COALESCE("bookingStatus", \'\')) NOT IN (\'cancelled\', \'completed\') '
                 'GROUP BY 1'
             ),
         )

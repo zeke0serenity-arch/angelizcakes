@@ -1451,24 +1451,30 @@
   };
 
   // Shared booked-date indicator for customer date inputs
-  let bookedDatesPromise = null;
+  let bookedDatesCache = { ts: 0, promise: null };
   function loadBookedDates() {
-    if (!bookedDatesPromise) {
-      bookedDatesPromise = fetch(`${API_BASE}/public/booked-dates`, { credentials: "include" })
-        .then(r => (r.ok ? r.json() : { bookedDates: {} }))
-        .then(d => (d && typeof d.bookedDates === "object" ? d.bookedDates : {}))
-        .catch(() => ({}));
+    const now = Date.now();
+    if (!bookedDatesCache.promise || (now - bookedDatesCache.ts) > 15000) {
+      bookedDatesCache = {
+        ts: now,
+        promise: fetch(`${API_BASE}/public/booked-dates`, { credentials: "include" })
+          .then(r => (r.ok ? r.json() : { bookedDates: {} }))
+          .then(d => (d && typeof d.bookedDates === "object" ? d.bookedDates : {}))
+          .catch(() => ({}))
+      };
     }
-    return bookedDatesPromise;
+    return bookedDatesCache.promise;
   }
 
-  window.angelizAttachBookedDateIndicator = function (dateInput) {
+  window.angelizAttachBookedDateIndicator = function (dateInput, hintContainer = null) {
     if (!dateInput || dateInput.dataset.bookedIndicatorBound === "1") return;
     dateInput.dataset.bookedIndicatorBound = "1";
-    const hint = document.createElement("div");
-    hint.className = "sf-booked-date-hint";
-    hint.style.cssText = "margin-top:5px;font-size:0.78rem;line-height:1.35;color:#6b5058;";
-    dateInput.insertAdjacentElement("afterend", hint);
+    const hint = hintContainer || document.createElement("div");
+    hint.className = `${hint.className ? `${hint.className} ` : ""}sf-booked-date-hint`;
+    hint.style.cssText = "display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px;font-size:0.78rem;line-height:1.35;color:#6b5058;";
+    if (!hintContainer) {
+      dateInput.insertAdjacentElement("afterend", hint);
+    }
 
     let bookedMap = {};
     const escHint = v => String(v ?? "")
@@ -1486,20 +1492,24 @@
         .slice(0, 5);
       if (val && bookedMap[val]) {
         const cnt = Number(bookedMap[val]);
+        hint.hidden = false;
         hint.innerHTML = `<span style="display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;background:#fff3cd;color:#856404;font-weight:700;">● ${escHint(cnt)} booking${cnt === 1 ? "" : "s"} already scheduled on ${escHint(val)}</span>`;
         return;
       }
       if (val) {
+        hint.hidden = false;
         hint.innerHTML = `<span style="display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;background:#e8f8f5;color:#1b6b5c;font-weight:700;">● ${escHint(val)} is currently open</span>`;
         return;
       }
       if (upcomingBusy.length) {
+        hint.hidden = false;
         const pills = upcomingBusy
-          .map(([d, c]) => `<span style="display:inline-block;margin:2px 4px 0 0;padding:1px 7px;border-radius:999px;background:#fdf0f3;border:1px solid #f5d5de;color:#9a4560;font-weight:600;">${escHint(d)} (${escHint(c)})</span>`)
+          .map(([d, c]) => `<span style="display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;background:#fdf0f3;border:1px solid #f5d5de;color:#9a4560;font-weight:600;white-space:nowrap;">${escHint(d)} (${escHint(c)})</span>`)
           .join("");
-        hint.innerHTML = `<span style="font-weight:600;">Booked dates:</span> ${pills}`;
+        hint.innerHTML = `<span style="font-weight:600;">Booked dates:</span>${pills}`;
       } else {
         hint.textContent = "";
+        hint.hidden = true;
       }
     };
 

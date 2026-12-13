@@ -1710,23 +1710,27 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
       addInputField("Gift message (optional)", "giftMessage", "text", { placeholder: "Short note for the recipient", maxLength: 200, wide: true });
     }
 
-    addInputField("Date needed *", "dateNeeded", "date", { min: getTodayIso() });
-    const dateInputEl = grid.querySelector('input[type="date"]');
-    if (dateInputEl) window.angelizAttachBookedDateIndicator?.(dateInputEl);
+    const dateFieldObj = addInputField("Date needed *", "dateNeeded", "date", { min: getTodayIso() });
     addInputField("Time needed *", "timeNeeded", "time");
+    const bookedHintRow = document.createElement("div");
+    bookedHintRow.className = "customization-wizard-detail is-wide";
+    bookedHintRow.style.marginTop = "-6px";
+    bookedHintRow.hidden = true;
+    grid.append(bookedHintRow);
+    if (dateFieldObj?.input) window.angelizAttachBookedDateIndicator?.(dateFieldObj.input, bookedHintRow);
 
-    // Fulfillment radios
+    // Fulfillment pill cards (matches Checkout & Package Booking)
     const fulfWrap = document.createElement("div");
     fulfWrap.className = "customization-wizard-detail is-wide";
-    fulfWrap.innerHTML = `<span>Fulfillment *</span>`;
+    fulfWrap.innerHTML = `<span>Delivery or pickup *</span>`;
     const fulfRow = document.createElement("div");
-    fulfRow.style.cssText = "display:flex;gap:14px;flex-wrap:wrap;margin-top:4px;";
+    fulfRow.className = "cw-fulfillment-grid";
     [
-      { val: "delivery", label: "Delivery" },
-      { val: "pickup", label: "Pick up at Branch" }
+      { val: "delivery", label: "Delivery", icon: "fa-truck" },
+      { val: "pickup", label: "Pick up", icon: "fa-store" }
     ].forEach(opt => {
       const lbl = document.createElement("label");
-      lbl.style.cssText = "display:inline-flex;align-items:center;gap:6px;font-weight:700;cursor:pointer;";
+      lbl.className = `cw-fulfillment-choice${d.fulfillment === opt.val ? " is-selected" : ""}`;
       const r = document.createElement("input");
       r.type = "radio";
       r.name = "wizardFulfillment";
@@ -1737,7 +1741,9 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
         if (opt.val === "pickup") state.liveShippingFee = 0;
         renderCurrentStep();
       });
-      lbl.append(r, document.createTextNode(opt.label));
+      const content = document.createElement("span");
+      content.innerHTML = `<i class="fa-solid ${opt.icon}" aria-hidden="true"></i> ${esc(opt.label)}`;
+      lbl.append(r, content);
       fulfRow.append(lbl);
     });
     fulfWrap.append(fulfRow);
@@ -1759,6 +1765,9 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
               : 0;
           }
         });
+        if (addrObj.input.value.trim().length >= 2) {
+          shippingController?.refresh?.();
+        }
       }
     } else {
       shippingController = null;
@@ -2318,14 +2327,35 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
 
   function renderReceipt(placement, pricing) {
     const orderNumber = placement?.orderNumber || placement?.item?.requestNumber || "Submitted";
+    const d = state.details;
+    const isPickup = d.fulfillment === "pickup";
+    const branch = getPrimaryBranch();
+    const fulfillmentText = isPickup
+      ? `Branch Pickup — ${branch.name} (${branch.address})`
+      : `Delivery — ${d.deliveryAddress || "Address provided"}`;
+    const scheduleText = [d.dateNeeded, d.timeNeeded].filter(Boolean).join(" at ") || "As requested";
+    const estimateText = placement?.orderTotal
+      ? `${placement.orderTotal} (subject to bakery confirmation)`
+      : (pricing && pricing.total > 0
+        ? `${formatMoney(pricing.total)} (subject to bakery confirmation)`
+        : "To be quoted by the bakery");
+
     summary.innerHTML = `
       <div class="customization-wizard-summary-card">
-        <p class="customization-wizard-step-eyebrow">Booking Confirmed</p>
-        <h2 class="customization-wizard-step-title">Thank you for your custom cake request!</h2>
-        <p class="customization-wizard-step-subtitle">Reference: <strong>${esc(orderNumber)}</strong>. Our team will review your design and confirm your price in your Profile before payment.</p>
+        <p class="customization-wizard-step-eyebrow">Request Received</p>
+        <h2 class="customization-wizard-step-title">Custom Cake Request Submitted</h2>
+        <p class="customization-wizard-step-subtitle">Your custom cake request has been received and is now queued for review by the Angeliz Cakes team. An email notification will be sent once your design and final price are confirmed.</p>
+        <dl class="customization-wizard-summary-dl" style="margin-top:16px;">
+          <div><dt>Reference Number</dt><dd><strong>${esc(orderNumber)}</strong></dd></div>
+          <div><dt>Order Status</dt><dd>Pending Bakery Review &amp; Price Confirmation</dd></div>
+          <div><dt>Requested Schedule</dt><dd>${esc(scheduleText)}</dd></div>
+          <div><dt>Fulfillment</dt><dd>${esc(fulfillmentText)}</dd></div>
+          <div><dt>Estimated Amount</dt><dd>${esc(estimateText)}</dd></div>
+          <div><dt>Next Steps</dt><dd>Once confirmed, visit your <strong>Profile</strong> to review the finalized price and proceed with payment.</dd></div>
+        </dl>
         <div class="customization-wizard-actions" style="margin-top:18px;">
           <button type="button" class="customization-wizard-prev" id="cwNewCakeBtn">Customize Another Cake</button>
-          <a class="customization-wizard-next customization-next" href="#profile" style="text-decoration:none;">View in Profile</a>
+          <a class="customization-wizard-next customization-next" href="#profile" style="text-decoration:none;">View Order in Profile</a>
         </div>
       </div>
     `;

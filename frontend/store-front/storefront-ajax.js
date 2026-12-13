@@ -109,15 +109,27 @@
         return;
       }
       const products = window.storefrontData?.products || [];
-      const matches = products.filter(p => `${p.name} ${p.category}`.toLowerCase().includes(q));
+      const services = window.storefrontData?.services || [];
+      const productMatches = products.filter(p => (
+        `${p.name || ""} ${p.category || ""} ${p.subCategory || ""} ${p.details?.description || ""}`.toLowerCase().includes(q)
+      ));
+      const packageMatches = services.filter(s => {
+        const incText = Array.isArray(s.inclusions)
+          ? s.inclusions.map(inc => (typeof inc === "string" ? inc : inc?.name || "")).join(" ")
+          : "";
+        return `${s.title || ""} ${s.categoryLabel || s.category || ""} ${s.description || ""} ${s.pax || ""} ${incText}`
+          .toLowerCase()
+          .includes(q);
+      });
       searchResults.hidden = false;
-      searchResults.classList.toggle("is-message", matches.length === 0);
-      if (!matches.length) {
-        searchResults.textContent = products.length ? "No matching treats found." : "Catalog is unavailable right now.";
+      const totalMatches = productMatches.length + packageMatches.length;
+      searchResults.classList.toggle("is-message", totalMatches === 0);
+      if (!totalMatches) {
+        searchResults.textContent = (products.length || services.length) ? "No matching treats or packages found." : "Catalog is unavailable right now.";
         return;
       }
       searchResults.replaceChildren();
-      matches.forEach(p => {
+      productMatches.forEach(p => {
         const row = document.createElement("div");
         row.className = "search-result";
         row.setAttribute("role", "listitem");
@@ -129,6 +141,22 @@
         strong.textContent = p.name;
         const span = document.createElement("span");
         span.textContent = `${p.category} · ${p.price}`;
+        a.append(strong, span);
+        row.append(a);
+        searchResults.append(row);
+      });
+      packageMatches.forEach(s => {
+        const row = document.createElement("div");
+        row.className = "search-result";
+        row.setAttribute("role", "listitem");
+        const a = document.createElement("a");
+        a.className = "search-result-details";
+        a.href = "#services";
+        a.dataset.viewPackage = s.id;
+        const strong = document.createElement("strong");
+        strong.textContent = s.pax ? `${s.title} · ${/\bpax\b/i.test(String(s.pax)) ? s.pax : `${s.pax} pax`}` : s.title;
+        const span = document.createElement("span");
+        span.textContent = `${s.categoryLabel || s.category || "Package"} · ${s.price || "Price to be confirmed"}`;
         a.append(strong, span);
         row.append(a);
         searchResults.append(row);
@@ -251,6 +279,22 @@
     searchResults?.addEventListener("click", event => {
       if (window.__storefrontInteractionsLoaded) return;
       if (!(event.target instanceof Element)) return;
+      const pkgLink = event.target.closest("a[data-view-package]");
+      if (pkgLink) {
+        const packageOffering = (window.storefrontData?.services || []).find(item => item.id === pkgLink.dataset.viewPackage);
+        if (!packageOffering) return;
+        event.preventDefault();
+        event.stopPropagation();
+        closeSearch();
+        const rawImg = String(packageOffering.image || "").trim();
+        const imgUrl = /^(https?:\/\/|\/|data:image\/)/i.test(rawImg)
+          ? rawImg
+          : new URL(`../assets/${rawImg || "brand-logo.jpg"}`, document.baseURI).href;
+        document.dispatchEvent(new CustomEvent("storefront:show-service-package", {
+          detail: { packageOffering, imageUrl: imgUrl, products: window.storefrontData?.products || [] }
+        }));
+        return;
+      }
       const link = event.target.closest("a[data-view-product]");
       if (!link) return;
       const product = (window.storefrontData?.products || []).find(item => item.id === link.dataset.viewProduct);
