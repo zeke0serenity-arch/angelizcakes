@@ -627,7 +627,7 @@ function renderInclusions() {
   list.innerHTML = currentInclusions.map((inc, i) => `
     <div class="inclusion-item">
       <span>${escapeStepText(inc.name)}</span>
-      <button type="button" class="btn btn-danger btn-sm" style="padding:2px 6px;" onclick="removeInclusion(${i})"><i class="fa-solid fa-trash"></i></button>
+      <button type="button" class="inclusion-remove-btn" onclick="removeInclusion(${i})" title="Remove inclusion" aria-label="Remove inclusion"><i class="fa-solid fa-trash"></i></button>
     </div>
   `).join('');
 }

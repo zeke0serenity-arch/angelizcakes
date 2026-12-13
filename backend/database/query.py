@@ -8300,8 +8300,8 @@ def create_customer_order():
         return _json_error("Each product may only appear once", 400)
     supported_fields = {
         "branchId", "items", "deliveryDate", "deliveryTime", "deliveryAddress",
-        "deliveryCity", "deliveryPostalCode", "isPickup", "paymentMethod",
-        "specialInstructions", "additionalInformation", "retouches",
+        "deliveryCity", "deliveryPostalCode", "isPickup", "shippingFee", "deliveryFee",
+        "paymentMethod", "specialInstructions", "additionalInformation", "retouches",
         "isForSomeoneElse", "recipientName",
         "recipientPhone", "recipientAddress", "giftMessage",
     }
@@ -8339,6 +8339,22 @@ def create_customer_order():
         not isinstance(delivery_address, str) or not delivery_address.strip()
     ):
         return _json_error("A delivery address is required for delivery orders", 400)
+    raw_delivery_fee = (
+        data.get("shippingFee")
+        if data.get("shippingFee") is not None
+        else data.get("deliveryFee")
+    )
+    delivery_fee = Decimal("0.00")
+    if not is_pickup and raw_delivery_fee not in (None, ""):
+        if isinstance(raw_delivery_fee, bool):
+            return _json_error("Delivery fee must be a valid non-negative amount", 400)
+        try:
+            parsed_fee = Decimal(str(raw_delivery_fee).strip())
+        except (InvalidOperation, TypeError, ValueError):
+            return _json_error("Delivery fee must be a valid non-negative amount", 400)
+        if not parsed_fee.is_finite() or not Decimal("0") <= parsed_fee <= Decimal("100000"):
+            return _json_error("Delivery fee must be between 0 and 100,000", 400)
+        delivery_fee = parsed_fee.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
     async def create_order(client: Prisma):
         def _clean_optional_str(value: Any) -> str | None:
@@ -8407,7 +8423,12 @@ def create_customer_order():
                 now_utc,
             )
             discount_total += item_disc
-        final_total = max(Decimal("0.00"), (subtotal - discount_total).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+        final_total = max(
+            Decimal("0.00"),
+            (subtotal - discount_total + delivery_fee).quantize(
+                Decimal("0.01"), rounding=ROUND_HALF_UP
+            ),
+        )
         order_data = {
             "orderNumber": f"W-{secrets.token_hex(3).upper()}",
             "orderType": "menu",

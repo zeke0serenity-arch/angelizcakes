@@ -125,10 +125,14 @@ body{font-family:'Inter','Segoe UI',system-ui,sans-serif;background:linear-gradi
 .option-item button:hover{color:#7f1d1d;}
 
 /* Inclusions Builder */
-.inclusion-builder{display:flex;gap:8px;margin-bottom:12px;}
-.inclusion-builder input:first-child{width:110px;flex-shrink:0;}
-.inclusion-list{display:flex;flex-direction:column;gap:6px;max-height:180px;overflow-y:auto;padding:8px;border:1px dashed var(--card-border);border-radius:8px;background:var(--sakura-50);}
-.inclusion-item{display:flex;justify-content:space-between;align-items:center;background:#fff;padding:6px 10px;border-radius:6px;border:1px solid var(--card-border);font-size:12px;}
+.inclusion-builder{display:flex;align-items:stretch;gap:8px;margin-bottom:12px;}
+.inclusion-builder .form-input{flex:1;min-width:0;width:auto;}
+.inclusion-builder .btn{flex-shrink:0;min-width:44px;padding:10px 14px;}
+.inclusion-list{display:flex;flex-direction:column;gap:8px;max-height:180px;overflow-y:auto;padding:10px;border:1px dashed var(--card-border);border-radius:10px;background:var(--sakura-50);}
+.inclusion-item{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#fff;padding:8px 12px;border-radius:8px;border:1px solid var(--card-border);font-size:13px;color:#3A2830;}
+.inclusion-item>span{flex:1;min-width:0;word-break:break-word;}
+.inclusion-remove-btn{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;flex-shrink:0;border:none;border-radius:8px;background:transparent;color:#B91C1C;cursor:pointer;font-size:13px;transition:background .15s,color .15s;}
+.inclusion-remove-btn:hover{background:#FEF2F2;color:#7f1d1d;}
 .inclusion-item .qty{font-weight:700;color:#9A4560;margin-right:6px;}
 
 /* Promotion Checkboxes */
