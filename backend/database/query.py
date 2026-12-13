@@ -1317,6 +1317,34 @@ _CATALOG_CACHE_TTL_SECONDS = 30.0
 _BOOKED_DATES_CACHE: tuple[float, dict[str, int]] | None = None
 
 
+@api.get("/catalog/version")
+def public_catalog_version():
+    """Lightweight fingerprint of public storefront catalog tables for instant live updates."""
+    async def fetch_fingerprint(client: Prisma):
+        rows = await client.query_raw(
+            'SELECT '
+            '(SELECT COUNT(*)::text || \':\' || COALESCE(MAX("updatedAt")::text, \'\') FROM "Product") AS "p", '
+            '(SELECT COUNT(*)::text || \':\' || COALESCE(MAX("updatedAt")::text, \'\') FROM "CateringPackage") AS "pkg", '
+            '(SELECT COUNT(*)::text || \':\' || COALESCE(MAX("updatedAt")::text, \'\') FROM "Promotion") AS "pr", '
+            '(SELECT COUNT(*)::text || \':\' || COALESCE(MAX("updatedAt")::text, \'\') FROM "CustomizationOption") AS "co", '
+            '(SELECT COUNT(*)::text || \':\' || COALESCE(MAX("updatedAt")::text, \'\') FROM "PortfolioImage") AS "pi", '
+            '(SELECT COUNT(*)::text || \':\' || COALESCE(MAX("updatedAt")::text, \'\') FROM "Branch") AS "br", '
+            '(SELECT COUNT(*)::text || \':\' || COALESCE(MAX("submittedAt")::text, \'\') FROM "CustomerFeedback") AS "fb"'
+        )
+        row = rows[0] if rows else {}
+        raw = "|".join(str(row.get(k) or "") for k in ("p", "pkg", "pr", "co", "pi", "br", "fb"))
+        return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
+
+    try:
+        version = _db(fetch_fingerprint)
+    except Exception:
+        logger.exception("Could not compute catalog version")
+        return _json_error("Could not check catalog version", 500)
+    resp = jsonify({"version": version})
+    resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+    return resp
+
+
 @api.get("/catalog")
 def public_catalog():
     requested_branch_id = request.args.get("branchId")
@@ -1329,9 +1357,10 @@ def public_catalog():
         if branch_id <= 0:
             return _json_error("branchId must be a positive integer", 400)
 
+    bypass_cache = bool(request.args.get("v") or request.args.get("fresh"))
     cached_entry = _CATALOG_CACHE.get(branch_id)
     now_mono = time.monotonic()
-    if cached_entry is not None and (now_mono - cached_entry[0]) < _CATALOG_CACHE_TTL_SECONDS:
+    if not bypass_cache and cached_entry is not None and (now_mono - cached_entry[0]) < _CATALOG_CACHE_TTL_SECONDS:
         resp = jsonify(cached_entry[1])
         resp.headers["Cache-Control"] = "public, max-age=30, stale-while-revalidate=60"
         return resp
@@ -1483,7 +1512,11 @@ def public_catalog():
         payload = _serialize(catalog)
         _CATALOG_CACHE[branch_id] = (time.monotonic(), payload)
         resp = jsonify(payload)
-        resp.headers["Cache-Control"] = "public, max-age=30, stale-while-revalidate=60"
+        resp.headers["Cache-Control"] = (
+            "no-store, no-cache, must-revalidate"
+            if bypass_cache
+            else "public, max-age=30, stale-while-revalidate=60"
+        )
         return resp
     except Exception:
         logger.exception("Could not load the customer catalog")

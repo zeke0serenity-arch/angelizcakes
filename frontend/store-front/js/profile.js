@@ -731,8 +731,20 @@ window.initializeProfileFragment = async function initializeProfileFragment(root
     });
   }
 
+  const PROFILE_TAB_KEY = "angeliz_profile_active_tab";
+  const allowedProfileTabs = new Set(["account", "active-orders", "history", "reviews", "saved", "favorites"]);
+  try {
+    const storedTab = sessionStorage.getItem(PROFILE_TAB_KEY);
+    if (storedTab && allowedProfileTabs.has(storedTab)) {
+      activeProfileTab = storedTab;
+    }
+  } catch (_e) {}
+
   function selectProfileTab(tabName) {
     activeProfileTab = tabName;
+    try {
+      if (allowedProfileTabs.has(tabName)) sessionStorage.setItem(PROFILE_TAB_KEY, tabName);
+    } catch (_e) {}
     root.querySelectorAll("[data-profile-tab]").forEach(button => {
       const isActive = button.dataset.profileTab === tabName;
       button.classList.toggle("is-active", isActive);
@@ -811,22 +823,34 @@ window.initializeProfileFragment = async function initializeProfileFragment(root
     const historyPanel = root.querySelector('[data-profile-panel="history"]');
     const savedPanel = root.querySelector('[data-profile-panel="saved"]');
     const reviewsPanel = root.querySelector('[data-profile-panel="reviews"]');
-    const refreshCustomerActivity = async () => {
+    let lastProfileActivitySig = JSON.stringify({ o: customerOrders, r: customerReviews });
+    const refreshCustomerActivity = async (forceRender = true) => {
+      if (!forceRender && root.querySelector("dialog[open]")) return;
       const [updatedOrders, updatedReviews] = await Promise.all([
         window.storefrontApi.get("/api/storefront/orders"),
         window.storefrontApi.get("/api/storefront/reviews/customer")
       ]);
+      if (profileAbort.signal.aborted || !root.isConnected) return;
+      if (!forceRender && root.querySelector("dialog[open]")) return;
       const matchingOrders = Array.isArray(updatedOrders) ? updatedOrders : [];
+      const filteredReviews = Array.isArray(updatedReviews) ? updatedReviews : [];
+      const nextSig = JSON.stringify({ o: matchingOrders, r: filteredReviews });
+      if (!forceRender && nextSig === lastProfileActivitySig) return;
+      lastProfileActivitySig = nextSig;
       const updatedActiveOrders = matchingOrders.filter(orderIsActive);
       const updatedHistoryOrders = matchingOrders.filter(orderIsHistory);
       root.querySelectorAll("[data-profile-order-count]").forEach(count => { count.textContent = String(updatedActiveOrders.length); });
-      const filteredReviews = Array.isArray(updatedReviews) ? updatedReviews : [];
       const revCount = root.querySelector("[data-profile-review-count]");
       if (revCount) revCount.textContent = String(filteredReviews.length);
       if (ordersPanel) renderProfileOrders(ordersPanel, updatedActiveOrders, orderActions);
       if (historyPanel) renderProfileOrders(historyPanel, updatedHistoryOrders, historyActions);
       if (reviewsPanel) renderProfileReviews(reviewsPanel, filteredReviews);
+      window.__angelizMarkProfileUpdatesSeen?.(matchingOrders);
     };
+    window.angelizRefreshProfileLive = () => refreshCustomerActivity(false);
+    profileAbort.signal.addEventListener("abort", () => {
+      if (window.angelizRefreshProfileLive) window.angelizRefreshProfileLive = null;
+    }, { once: true });
     const orderActions = {
       showStatus: true,
       onPayBooking: (order, paymentMethod) => window.storefrontApi.post("/api/storefront/orders/payment", {

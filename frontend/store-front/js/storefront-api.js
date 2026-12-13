@@ -202,11 +202,14 @@
     return authUserCache;
   }
 
-  async function loadCatalog(force = false) {
+  async function loadCatalog(force = false, versionToken = "") {
     if (catalogPromise && !force) return catalogPromise;
     catalogPromise = (async () => {
       await systemSettingsReady;
-      return requestJson(`${API_BASE}/catalog`);
+      const suffix = versionToken
+        ? `?v=${encodeURIComponent(String(versionToken))}`
+        : (force ? `?fresh=${Date.now()}` : "");
+      return requestJson(`${API_BASE}/catalog${suffix}`, force ? { noCache: true } : {});
     })().catch(err => {
       catalogPromise = null;
       throw err;
@@ -1115,6 +1118,16 @@
     },
     invalidateCatalogCache() {
       catalogPromise = null;
+      getResponseCache.clear();
+    },
+    async getCatalogVersion() {
+      const data = await requestJson(`${API_BASE}/catalog/version`, { noCache: true });
+      return String(data?.version || "");
+    },
+    async refreshCatalog(versionToken = "") {
+      catalogPromise = null;
+      getResponseCache.clear();
+      return loadCatalog(true, versionToken);
     },
     sendEmailVerification(email) {
       const payload = email ? { email: String(email).trim() } : {};

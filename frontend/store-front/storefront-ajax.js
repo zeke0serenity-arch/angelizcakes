@@ -615,6 +615,25 @@
       window.angelizRefreshCustomerMessages = () => loadDirectMessages(true);
     })();
 
+  function syncViewUrl(hash, { stripPaymongo = false } = {}) {
+    try {
+      const url = new URL(window.location.href);
+      if (stripPaymongo) {
+        url.searchParams.delete("paymongo");
+        url.searchParams.delete("order_id");
+        url.searchParams.delete("booking_id");
+        url.searchParams.delete("session_id");
+      }
+      if (hash) {
+        url.hash = hash.startsWith("#") ? hash : `#${hash}`;
+      }
+      const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+      if (nextUrl !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
+        window.history.replaceState(null, "", nextUrl);
+      }
+    } catch (_e) {}
+  }
+
   const fragmentViews = {
     profile: {
       event: "storefront:show-profile",
@@ -634,11 +653,7 @@
         root.querySelector("h1")?.focus();
         profileTrigger.setAttribute("aria-expanded", "true");
         profileTrigger.setAttribute("aria-label", "Close customer profile");
-        if (window.location.hash !== "#profile") {
-          try {
-            window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#profile`);
-          } catch (_e) {}
-        }
+        syncViewUrl("#profile");
       },
       onError: closeProfileTrigger,
       onLeave() {
@@ -672,6 +687,11 @@
       },
       initialize(root, detail) {
         return window.initializeProductDetailFragment(root, detail.product, detail.imageUrl);
+      },
+      onEnter(_root, detail) {
+        if (detail?.product?.id) {
+          syncViewUrl(`#product/${encodeURIComponent(detail.product.id)}`, { stripPaymongo: true });
+        }
       }
     },
     "customization-wizard": {
@@ -687,8 +707,11 @@
       errorMessage: "The cake customization wizard could not be loaded. Please try again.",
       homeNavigation: "restore",
       backFallbackHash: "#customize",
-      canOpen(activeView) {
-        return activeView === "home";
+      canOpen() {
+        return true;
+      },
+      onEnter() {
+        syncViewUrl("#custom-cake", { stripPaymongo: true });
       },
       async initialize(root) {
         await window.initializeCustomizationWizard(root, {
@@ -727,8 +750,13 @@
       errorMessage: "The package details could not be loaded. Please try again.",
       homeNavigation: "restore",
       backFallbackHash: "#services",
-      canOpen(activeView) {
-        return activeView === "home";
+      canOpen() {
+        return true;
+      },
+      onEnter(_root, detail) {
+        if (detail?.packageOffering?.id) {
+          syncViewUrl(`#package/${encodeURIComponent(detail.packageOffering.id)}`, { stripPaymongo: true });
+        }
       },
       validate(detail) {
         const offering = detail?.packageOffering;
@@ -776,7 +804,12 @@
       homeNavigation: "restore",
       backFallbackHash: "#menu",
       canOpen(activeView) {
-        return activeView === "product-detail";
+        return activeView === "product-detail" || activeView === "home";
+      },
+      onEnter(_root, detail) {
+        if (detail?.product?.id) {
+          syncViewUrl(`#checkout/${encodeURIComponent(detail.product.id)}`, { stripPaymongo: true });
+        }
       },
       validate(detail) {
         if (!detail?.product || typeof detail.product.id !== "string" || typeof detail.product.name !== "string") {
@@ -1128,7 +1161,7 @@
     }
     mount.replaceChildren(homepageMain);
     mount.setAttribute("aria-busy", "false");
-    window.location.hash = destinationHash;
+    syncViewUrl(destinationHash, { stripPaymongo: true });
     if (Number.isFinite(scrollY)) {
       window.scrollTo({ top: scrollY, behavior: "instant" });
     } else {
@@ -1217,30 +1250,167 @@
     }
   });
 
-  // Per-page initial boot: load only the requested page with its own loader.
+  // Per-page initial boot: restore the exact view/section where the user refreshed.
   const initialParams = new URLSearchParams(window.location.search);
-  const startOnProfile = window.location.hash === "#profile" || initialParams.has("paymongo");
+  const initialHash = String(window.location.hash || "").trim();
+  const resolveBootImageUrl = rawImg => {
+    const s = String(rawImg || "").trim();
+    if (!s) return new URL("../assets/brand-logo.jpg", document.baseURI).href;
+    if (/^(https?:\/\/|\/|data:image\/)/i.test(s)) return s;
+    return new URL(`../assets/${s.replace(/^\.\.\/assets\//, "")}`, document.baseURI).href;
+  };
+  const startOnProfile = initialHash === "#profile" || initialParams.has("paymongo");
   if (startOnProfile) {
     document.dispatchEvent(new CustomEvent("storefront:show-profile", { detail: { forceOpen: true } }));
+  } else if (initialHash === "#custom-cake") {
+    document.dispatchEvent(new CustomEvent("storefront:show-customization-wizard"));
+  } else if (/^#(product|checkout)\/(.+)$/i.test(initialHash)) {
+    const [, routeKind, rawId] = initialHash.match(/^#(product|checkout)\/(.+)$/i);
+    const targetId = decodeURIComponent(rawId);
+    window.storefrontApi.get("/api/storefront/products")
+      .then(products => {
+        const list = Array.isArray(products) ? products : [];
+        const product = list.find(p => String(p.id) === targetId || String(p.sku || "") === targetId);
+        if (!product) {
+          loadHomepage(navToken, "#menu");
+          return;
+        }
+        const evName = routeKind.toLowerCase() === "checkout"
+          ? "storefront:show-checkout"
+          : "storefront:show-product-detail";
+        document.dispatchEvent(new CustomEvent(evName, {
+          detail: { product, imageUrl: resolveBootImageUrl(product.image) }
+        }));
+      })
+      .catch(() => loadHomepage(navToken, "#menu"));
+  } else if (/^#package\/(.+)$/i.test(initialHash)) {
+    const targetId = decodeURIComponent(initialHash.replace(/^#package\//i, ""));
+    Promise.all([
+      window.storefrontApi.get("/api/storefront/services"),
+      window.storefrontApi.get("/api/storefront/products")
+    ])
+      .then(([services, products]) => {
+        const pkgList = Array.isArray(services) ? services : [];
+        const prodList = Array.isArray(products) ? products : [];
+        const packageOffering = pkgList.find(s => String(s.id) === targetId);
+        if (!packageOffering) {
+          loadHomepage(navToken, "#services");
+          return;
+        }
+        document.dispatchEvent(new CustomEvent("storefront:show-service-package", {
+          detail: {
+            packageOffering,
+            imageUrl: resolveBootImageUrl(packageOffering.image),
+            products: prodList
+          }
+        }));
+      })
+      .catch(() => loadHomepage(navToken, "#services"));
   } else {
-    loadHomepage(navToken, window.location.hash || "");
+    loadHomepage(navToken, initialHash || "");
   }
 
-  // Silent 2-second AJAX update loop for live customer messages & order notifications (paused when tab hidden)
+  // Silent 2-second AJAX live-sync loop:
+  // 1) Checks lightweight catalog version for ALL visitors and updates storefront sections in place when admin changes anything.
+  // 2) Refreshes customer messages, order update badges, and open Profile activity for signed-in customers.
   let storefrontPollInFlight = false;
+  let lastCatalogVersion = "";
+  let catalogPollCounter = 0;
+
+  async function syncStorefrontCatalogLive(nextVersion) {
+    if (!window.storefrontApi?.refreshCatalog) return;
+    await window.storefrontApi.refreshCatalog(nextVersion);
+    const [
+      settings,
+      categories,
+      products,
+      services,
+      serviceCategories,
+      gallery,
+      feedbacks,
+      location,
+      locations,
+      about,
+      contact,
+      customizationOptions,
+      promotions
+    ] = await Promise.all([
+      "/api/storefront/settings",
+      "/api/storefront/categories",
+      "/api/storefront/products",
+      "/api/storefront/services",
+      "/api/storefront/service-categories",
+      "/api/storefront/gallery",
+      "/api/storefront/reviews",
+      "/api/storefront/location",
+      "/api/storefront/locations",
+      "/api/storefront/about",
+      "/api/storefront/contact",
+      "/api/storefront/customization-options",
+      "/api/storefront/promotions"
+    ].map(path => window.storefrontApi.get(path)));
+    const dbCategories = Array.isArray(categories) && categories.length
+      ? categories.map(cat => ({
+          id: cat.id,
+          label: cat.label || cat.name || "Menu",
+          productCategories: Array.isArray(cat.productCategories) && cat.productCategories.length
+            ? cat.productCategories
+            : [cat.label || cat.name || "Menu"]
+        }))
+      : [];
+    const nextData = {
+      ...(window.storefrontData || {}),
+      settings,
+      heroSlides: settings?.heroSlides || window.storefrontData?.heroSlides || [],
+      categories: dbCategories,
+      products: Array.isArray(products) ? products : [],
+      services: Array.isArray(services) ? services : [],
+      serviceCategories: Array.isArray(serviceCategories) ? serviceCategories : [],
+      gallery: Array.isArray(gallery) ? gallery : [],
+      feedbacks: Array.isArray(feedbacks) ? feedbacks : [],
+      location,
+      locations,
+      about,
+      contact,
+      customizationOptions: Array.isArray(customizationOptions) ? customizationOptions : [],
+      promotions: Array.isArray(promotions) ? promotions : []
+    };
+    window.storefrontData = nextData;
+    window.angelizApplyLiveCatalogUpdate?.(nextData);
+    document.dispatchEvent(new CustomEvent("storefront:catalog-updated", { detail: { version: nextVersion, data: nextData } }));
+  }
+
   window.setInterval(async () => {
     if (document.hidden || storefrontPollInFlight) return;
-    if (!window.angelizAuthenticatedCustomer) return;
     const activeEl = document.activeElement;
-    if (activeEl && activeEl.matches && activeEl.matches("input, textarea, select")) return;
+    const isTyping = Boolean(activeEl && activeEl.matches && activeEl.matches("input, textarea, select"));
+    const hasOpenDialog = Boolean(document.querySelector("dialog[open]"));
     storefrontPollInFlight = true;
     try {
-      const msgOverlayEl = document.getElementById("msgOverlay");
-      if (msgOverlayEl && msgOverlayEl.classList.contains("is-open") && typeof window.angelizRefreshCustomerMessages === "function") {
-        await Promise.resolve(window.angelizRefreshCustomerMessages()).catch(() => {});
+      // Check lightweight catalog version every tick (2s) when not typing/in a dialog
+      catalogPollCounter += 1;
+      if (!isTyping && !hasOpenDialog && activeView !== "checkout" && typeof window.storefrontApi?.getCatalogVersion === "function") {
+        const latestVersion = await window.storefrontApi.getCatalogVersion().catch(() => "");
+        if (latestVersion) {
+          if (!lastCatalogVersion) {
+            lastCatalogVersion = latestVersion;
+          } else if (latestVersion !== lastCatalogVersion) {
+            lastCatalogVersion = latestVersion;
+            await syncStorefrontCatalogLive(latestVersion).catch(() => {});
+          }
+        }
       }
-      if (typeof window.angelizCheckOrderUpdates === "function") {
-        await Promise.resolve(window.angelizCheckOrderUpdates()).catch(() => {});
+      if (window.angelizAuthenticatedCustomer && !isTyping) {
+        const msgOverlayEl = document.getElementById("msgOverlay");
+        if (msgOverlayEl && msgOverlayEl.classList.contains("is-open") && typeof window.angelizRefreshCustomerMessages === "function") {
+          await Promise.resolve(window.angelizRefreshCustomerMessages()).catch(() => {});
+        }
+        if (typeof window.angelizCheckOrderUpdates === "function") {
+          await Promise.resolve(window.angelizCheckOrderUpdates()).catch(() => {});
+        }
+        if (activeView === "profile" && !hasOpenDialog && typeof window.angelizRefreshProfileLive === "function") {
+          await Promise.resolve(window.angelizRefreshProfileLive()).catch(() => {});
+        }
       }
     } finally {
       storefrontPollInFlight = false;

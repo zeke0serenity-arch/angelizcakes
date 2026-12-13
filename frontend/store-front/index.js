@@ -86,7 +86,11 @@ function renderHomepage() {
     throw new Error("A homepage content container is missing.");
   }
 
+  let activeMenuCategoryIndex = 0;
+  let activeServiceCategoryIndex = 0;
+
   function renderMenuCategory(categoryIndex) {
+    activeMenuCategoryIndex = categoryIndex;
     if (!storefront.categories.length) {
       menuProducts.innerHTML = '<p class="catalog-status" role="status">No menu items are available yet.</p>';
       return;
@@ -166,6 +170,7 @@ function renderHomepage() {
   });
 
   function renderServiceCategory(categoryIndex) {
+    activeServiceCategoryIndex = categoryIndex;
     const category = storefront.serviceCategories[categoryIndex];
     if (!category) throw new RangeError(`Unknown package category index: ${categoryIndex}`);
 
@@ -388,6 +393,41 @@ function renderHomepage() {
       console.error("Could not reload homepage feedback.", error);
     });
   });
+
+  window.angelizApplyLiveCatalogUpdate = function (nextData) {
+    if (!nextData || typeof nextData !== "object") return;
+    Object.assign(storefront, nextData);
+    if (Array.isArray(storefront.categories) && storefront.categories.length) {
+      const safeMenuIdx = Math.min(activeMenuCategoryIndex, storefront.categories.length - 1);
+      categoryTabs.classList.toggle("is-scrollable", storefront.categories.length > 4);
+      categoryTabs.innerHTML = storefront.categories.map((category, index) => `
+        <button class="menu-category-tab${index === safeMenuIdx ? " is-active" : ""}" id="menu-tab-${index}"
+                type="button" role="tab" aria-controls="menuProducts" aria-selected="${index === safeMenuIdx}"
+                tabindex="${index === safeMenuIdx ? "0" : "-1"}" data-menu-category="${index}">
+          ${escapeHTML(category.label)}
+        </button>
+      `).join("");
+      renderMenuCategory(safeMenuIdx);
+    }
+    if (Array.isArray(storefront.serviceCategories) && storefront.serviceCategories.length) {
+      const safeSvcIdx = Math.min(activeServiceCategoryIndex, storefront.serviceCategories.length - 1);
+      serviceCategoryTabs.classList.toggle("is-scrollable", storefront.serviceCategories.length > 4);
+      serviceCategoryTabs.innerHTML = storefront.serviceCategories.map((category, index) => `
+        <button class="menu-category-tab${index === safeSvcIdx ? " is-active" : ""}" id="service-tab-${index}"
+                type="button" role="tab" aria-controls="serviceRail" aria-selected="${index === safeSvcIdx}"
+                tabindex="${index === safeSvcIdx ? "0" : "-1"}" data-service-category="${index}">
+          ${escapeHTML(category.label)}
+        </button>
+      `).join("");
+      renderServiceCategory(safeSvcIdx);
+    }
+    if (Array.isArray(storefront.feedbacks)) {
+      renderFeedbacks(storefront.feedbacks);
+    }
+    if (typeof renderSearchResults === "function" && searchResults && !searchResults.hidden) {
+      renderSearchResults();
+    }
+  };
 }
 
 if (document.getElementById("storefrontHome")) {
