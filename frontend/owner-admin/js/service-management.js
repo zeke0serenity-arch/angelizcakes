@@ -1,5 +1,4 @@
 
-/* ---------- helpers ---------- */
 function openModal(id){
   document.querySelectorAll('.modal-overlay.show').forEach(el => el.classList.remove('show'));
   const el = document.getElementById(id);
@@ -22,7 +21,6 @@ document.querySelectorAll('.modal-overlay').forEach(overlay => {
   });
 });
 
-/* ---------- Customization Steps (data-driven) ---------- */
 const FIXED_SHAPES = ['Round', 'Heart', 'Square'];
 const SHAPE_FIELD_MAP = {
   Round: 'size_round',
@@ -299,7 +297,6 @@ async function loadCustomizationOptionsFromDb() {
             return true;
           });
         } else {
-          // Graceful fallback for legacy layers/tiers records until owner re-saves
           const legacyMatches = items
             .filter(o => ['layers', 'tiers'].includes(String(o.field || '').toLowerCase()) && !/^size:\s*per inch/i.test(String(o.displayName || o.value || '')))
             .sort((a, b) => Number(a.sortOrder || 0) - Number(b.sortOrder || 0));
@@ -334,7 +331,6 @@ async function loadCustomizationOptionsFromDb() {
   }
 }
 
-/* ---------- Cake presets (data-driven from PostgreSQL) ---------- */
 const placeholderImg = '../assets/brand-logo.jpg';
 
 const DETAIL_KEYS = ['canvas','layers','flavor','frosting','outerFinish','addOns','theme','personalize'];
@@ -496,7 +492,6 @@ async function saveCake() {
   }
 }
 
-/* ---------- Offerings Data & Logic ---------- */
 let offerings = {
   grazing: [],
   pastry: [],
@@ -615,7 +610,6 @@ async function deleteOffering(type, id) {
   }
 }
 
-/* ---------- Package Modal Logic ---------- */
 let currentInclusions = [];
 
 function renderInclusions() {
@@ -686,7 +680,6 @@ function openPackageModal(type = '', id = null) {
     : type ? `Add ${offeringTitles[type]}` : 'Add Package';
   document.getElementById('pkgPaxLabel').textContent = 'Number of Pax *';
 
-  // Reset form
   ['pkgName', 'pkgPax', 'pkgPrice', 'pkgDesc'].forEach(f => document.getElementById(f).value = '');
   pendingPackageImage = null;
   document.getElementById('packageImage').value = '';
@@ -697,7 +690,6 @@ function openPackageModal(type = '', id = null) {
   document.getElementById('incName').value = '';
 
   if (id) {
-    // Edit mode
     const pkg = offerings[type].find(p => String(p.id) === String(id));
     if (pkg) {
       document.getElementById('pkgName').value = pkg.name;
@@ -711,7 +703,7 @@ function openPackageModal(type = '', id = null) {
       currentInclusions = pkg.inclusions ? JSON.parse(JSON.stringify(pkg.inclusions)) : [];
     }
   }
-  
+
   renderInclusions();
   openModal('packageModal');
 }
@@ -783,7 +775,6 @@ async function savePackage() {
   closeModal('packageModal');
 }
 
-/* ---------- Promotions ---------- */
 let promotions = [];
 
 function formatPromoDate(value) {
@@ -875,18 +866,17 @@ function toggleAllPromos(el) {
 function openPromoModal(id = null) {
   document.getElementById('editingPromoId').value = id || '';
   document.getElementById('promoModalTitle').textContent = id ? 'Edit Promotion' : 'Add Promotion';
-  
-  // Reset fields
+
   document.getElementById('promoName').value = '';
   document.getElementById('promoDiscount').value = '';
   document.getElementById('promoStartDate').value = '';
   document.getElementById('promoEndDate').value = '';
   document.getElementById('promoStatus').value = 'Active';
-  
+
   const allCheck = document.getElementById('promo-all');
   allCheck.checked = false;
   allCheck.disabled = false;
-  
+
   const targets = document.querySelectorAll('.promo-target');
   targets.forEach(cb => { cb.checked = false; cb.disabled = false; });
 
@@ -1004,13 +994,11 @@ async function savePromo() {
   }
 }
 
-/* ---------- Init ---------- */
 renderSteps();
 renderCakeTable();
 renderOfferings();
 renderPromotions();
 
-/* ---------- Product Catalog ---------- */
 (() => {
   let products = [];
 

@@ -28,7 +28,6 @@ body {
   -webkit-text-size-adjust: 100%;
 }
 
-/* Header Connection Banner */
 .connection-banner {
   position: fixed;
   top: 0;
@@ -72,7 +71,6 @@ body {
   color: #fff;
 }
 
-/* Floating Back-to-Storefront pill */
 .auth-floating-nav {
   position: fixed;
   top: clamp(12px, 2vw, 18px);
@@ -105,7 +103,6 @@ body {
   transform: translateY(-1px);
 }
 
-/* Full-bleed cake & cupcakes backdrop stage */
 .auth-stage {
   position: relative;
   width: 100vw;
@@ -127,12 +124,6 @@ body {
   transition: object-position var(--slide-dur) var(--slide-ease);
 }
 
-/*
- * Independent Login (left) & Register (right) wavy panels.
- * Safe pink zone inside 833650664_...png:
- *   x = 8% .. 64% (width 56%) for Login, mirrored 36% .. 92% for Register
- *   y = 14% .. 86% vertically
- */
 .auth-panel {
   position: absolute;
   top: 0;
@@ -151,7 +142,6 @@ body {
   will-change: transform;
 }
 
-/* Login panel: starts on the LEFT, slides OUT to the LEFT when is-register */
 .auth-panel-login {
   left: 0;
   padding: clamp(58px, 14dvh, 130px) 36% clamp(28px, 12dvh, 110px) 8%;
@@ -166,7 +156,6 @@ body {
   pointer-events: none;
 }
 
-/* Register panel: starts off-screen RIGHT, slides IN from the RIGHT when is-register */
 .auth-panel-register {
   right: 0;
   padding: clamp(58px, 14dvh, 130px) 8% clamp(28px, 12dvh, 110px) 36%;
@@ -181,7 +170,6 @@ body {
   pointer-events: auto;
 }
 
-/* Stacked 3-layer PNG wave artwork */
 .auth-wave-stack {
   position: absolute;
   inset: 0;
@@ -207,7 +195,6 @@ body {
 .auth-wave-mid { z-index: 2; }
 .auth-wave-lines { z-index: 3; }
 
-/* Inner form card content — frosted Admin card for crisp readability */
 .auth-pane {
   position: relative;
   z-index: 5;
@@ -435,7 +422,6 @@ body {
   box-shadow: 0 10px 22px rgba(182, 255, 244, 0.2);
 }
 
-/* Tablet (769px - 1024px): keep wave stack wide enough so 56% safe zone fits comfortably */
 @media (max-width: 1024px) {
   .auth-panel {
     width: clamp(540px, 78vw, 760px);
@@ -450,7 +436,6 @@ body {
   }
 }
 
-/* Mobile (<= 768px): full-width pink wavy sheet over cake banner, keeping all content inside pink layer */
 @media (max-width: 768px) {
   .auth-backdrop-photo {
     position: fixed;
@@ -482,7 +467,6 @@ body {
     padding: 20px 16px 28px;
   }
 
-  /* Subtle organic pink wave accents clipped cleanly inside the rounded mobile sheet */
   .auth-wave-stack {
     opacity: 0.28;
     transform: none !important;
@@ -524,7 +508,6 @@ body {
   }
 }
 
-/* Short viewports (landscape phones / small laptops) */
 @media (max-height: 620px) and (min-width: 769px) {
   .auth-panel-login {
     padding-top: 52px;

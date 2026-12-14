@@ -14,7 +14,7 @@
   ];
 
   let inFlightCount = 0;
-  let activeOverlayState = "idle"; // "idle" | "loading"
+  let activeOverlayState = "idle";
   let hideTimerId = null;
   let pendingClickTimerId = null;
   let dialogEl = null;
@@ -538,9 +538,6 @@
 })();
 
 
-/* ==========================================================================
-   Global UI Enhancers: Password Eye-Icon Toggle & 6-Digit Fixed OTP Boxes
-   ========================================================================== */
 (function initGlobalInputEnhancers() {
   if (window.__angelizInputEnhancersInstalled) return;
   window.__angelizInputEnhancersInstalled = true;
@@ -728,9 +725,6 @@
 })();
 
 
-/* ==========================================================================
-   Admin Header Enhancements: Scheduled Bookings Calendar & Notification Routing
-   ========================================================================== */
 (function initAdminHeaderEnhancements() {
   if (window.__angelizAdminHeaderEnhanced) return;
   window.__angelizAdminHeaderEnhanced = true;
@@ -869,14 +863,12 @@
     const target = event.target instanceof Element ? event.target : null;
     if (!target) return;
 
-    // 1. Admin Header Calendar Button
     if (target.closest("#ownerAdminCalendarButton, #branchAdminCalendarButton")) {
       event.preventDefault();
       openAdminCalendarModal();
       return;
     }
 
-    // 2. Admin Notification Click Redirection
     const notifItem = target.closest(".ac-notif-item");
     if (notifItem && !target.closest("[data-mark-notif], button")) {
       const text = (notifItem.textContent || "").toLowerCase();

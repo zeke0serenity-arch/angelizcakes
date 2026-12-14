@@ -1,7 +1,6 @@
 "use strict";
 
 (() => {
-  // Orders and bookings are loaded strictly from PostgreSQL (/api/v1/admin/orders-and-bookings).
   const websiteOrders = [];
 
   const productionStatuses = [

@@ -71,7 +71,7 @@ function isDateInCurrentWeek(rawDate) {
   if (Number.isNaN(dt.getTime())) return false;
   const now = new Date();
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const dow = (startOfToday.getDay() + 6) % 7; // Monday = 0
+  const dow = (startOfToday.getDay() + 6) % 7;
   const weekStart = new Date(startOfToday);
   weekStart.setDate(weekStart.getDate() - dow);
   const weekEnd = new Date(weekStart);
@@ -891,7 +891,6 @@ async function loadBranchAdmins() {
     branchAdminsCache = Array.isArray(payload.items) ? payload.items : [];
     populateAssignAdminSelect();
   } catch (_err) {
-    // Keep cached list if request fails transiently
   }
 }
 

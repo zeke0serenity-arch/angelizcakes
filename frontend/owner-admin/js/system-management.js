@@ -42,7 +42,7 @@
     mfaRoles: []
   };
   let trustedDevices = [];
-  let activeDeviceContext = null; // null = Super Admin, or { adminId, name, email }
+  let activeDeviceContext = null;
 
   function formatMfaLabel(roles) {
     if (!Array.isArray(roles) || !roles.length) return 'Disabled (No roles)';
@@ -214,7 +214,6 @@
     });
   });
 
-  /* ---------- modal engine ---------- */
   let onSaveHandler = null;
   function openModal(title, bodyHTML, onSave, saveLabel = 'Save changes') {
     const modal = $('modal');
@@ -315,7 +314,6 @@
   async function loadSystemManagementFromDb() {
     if (!window.ownerAdminApi) return;
 
-    // 1. Ensure Super Admin email is always populated directly from authenticated profile/session
     const ownerEmailEl = $('systemOwnerEmail');
     let ownerEmail = window.ownerAdminApi.state?.user?.email || window.ownerAdminApi.state?.profile?.email || '';
     if (!ownerEmail) {
@@ -326,7 +324,6 @@
     }
     if (ownerEmailEl) ownerEmailEl.textContent = ownerEmail || 'Not available';
 
-    // 2. Load System Settings & Trusted Device count
     try {
       const [settingsRes, devicesRes] = await Promise.all([
         window.ownerAdminApi.getSystemSettings(),
@@ -345,7 +342,6 @@
       showToast(err.message || 'Could not load system settings.');
     }
 
-    // 3. Load all Branch Admin accounts with real email, branch, and status
     const adminRowsBody = $('systemAdminRows');
     if (adminRowsBody) {
       try {
@@ -391,7 +387,6 @@
       }
     }
 
-    // 3b. Load live Session & Location Tracking from login-history
     const sessionRowsBody = $('systemSessionRows');
     if (sessionRowsBody) {
       try {
@@ -442,7 +437,6 @@
       }
     }
 
-    // 4. Load live Activity Logs from PostgreSQL AuditLog
     const auditList = $('systemAuditLogList');
     if (auditList) {
       try {

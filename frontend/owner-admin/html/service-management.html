@@ -42,7 +42,6 @@
   </section>
 
   <div class="grid cake-admin-grid">
-    <!-- Custom Cake Selections -->
     <section class="section">
       <div class="card">
         <div class="card-title">
@@ -60,7 +59,6 @@
       </div>
     </section>
 
-    <!-- Customization Steps -->
     <section class="section">
       <div class="card">
         <div class="card-title"><span>Cake Customization Steps</span><button class="btn btn-teal btn-sm" onclick="openManageStepsModal()">Manage Options &amp; Prices</button></div>
@@ -69,7 +67,6 @@
     </section>
   </div>
 
-  <!-- Product Catalog -->
   <section class="section">
     <div class="card">
       <div class="card-title">
@@ -89,7 +86,6 @@
     </div>
   </section>
 
-  <!-- Package Services -->
   <section class="section">
     <div class="package-services-card">
       <div class="package-services-heading">
@@ -125,7 +121,6 @@
     </div>
   </section>
 
-  <!-- Promotions -->
   <section class="section">
     <div class="card">
       <div class="card-title">Promotions <span class="sub">Applied to customized cakes and offerings</span><button class="btn btn-teal btn-sm" onclick="openPromoModal()">+ Add Promotion</button></div>
@@ -137,7 +132,6 @@
 
 </main>
 
-<!-- Cake Modal -->
 <div class="modal-overlay" id="cakeModal">
   <div class="modal">
     <div class="modal-header"><div class="modal-title" id="cakeModalTitle">Add Custom Cake Preset Selection</div></div>
@@ -199,7 +193,6 @@
   </div>
 </div>
 
-<!-- Manage Steps Modal -->
 <div class="modal-overlay" id="manageStepsModal">
   <div class="modal">
     <div class="modal-header"><div class="modal-title">Manage Customization Options</div></div>
@@ -250,7 +243,6 @@
   </div>
 </div>
 
-<!-- Package Modal (grazing, pastry, party, bundle) -->
 <div class="modal-overlay" id="packageModal">
   <div class="modal">
     <div class="modal-header"><div class="modal-title" id="packageModalTitle">Add Package</div></div>
@@ -273,14 +265,14 @@
         <div class="img-preview" id="packageImgPreview">No image selected</div>
         <input type="file" class="form-input" id="packageImage" accept="image/*" onchange="previewPackageImage(event)">
       </div>
-      
+
       <div class="form-group"><label class="form-label">Package Name *</label><input class="form-input" id="pkgName" placeholder="e.g. Sakura Grazing Table"></div>
-      
+
       <div class="form-row">
         <div class="form-group"><label class="form-label" id="pkgPaxLabel">Number of Pax *</label><input class="form-input" id="pkgPax" placeholder="e.g. 20–30"></div>
         <div class="form-group"><label class="form-label">Price (₱) *</label><input class="form-input" id="pkgPrice" type="number" placeholder="8500"></div>
       </div>
-      
+
       <div class="form-group"><label class="form-label">Description</label><textarea class="form-textarea" id="pkgDesc" placeholder="Brief description of the package..."></textarea></div>
 
       <div class="form-group" style="margin-bottom:0;">
@@ -299,21 +291,20 @@
   </div>
 </div>
 
-<!-- Promo Modal -->
 <div class="modal-overlay" id="promoModal">
   <div class="modal">
     <div class="modal-header"><div class="modal-title" id="promoModalTitle">Add Promotion</div></div>
     <div class="modal-body">
       <input type="hidden" id="editingPromoId">
       <div class="form-group"><label class="form-label">Promotion Name *</label><input class="form-input" id="promoName" placeholder="e.g. Sweet 16 Deal"></div>
-      
+
       <div class="form-group">
         <label class="form-label">Applies To *</label>
         <div style="border:1px solid var(--card-border); border-radius:10px; padding:12px; background:var(--sakura-50);">
           <label class="check-item" style="font-weight:700; color:#9A4560;">
             <input type="checkbox" id="promo-all" onchange="toggleAllPromos(this)"> All Offerings
           </label>
-          
+
           <div class="check-group" id="promoTargets" style="padding-left:12px; margin-top:4px;">
             <div class="check-category">Custom Cakes</div>
             <label class="check-item"><input type="checkbox" class="promo-target" value="Wedding"> Wedding</label>
@@ -324,7 +315,7 @@
             <label class="check-item"><input type="checkbox" class="promo-target" value="Monthly milestone"> Monthly milestone</label>
             <label class="check-item"><input type="checkbox" class="promo-target" value="House Blessing"> House Blessing</label>
             <label class="check-item"><input type="checkbox" class="promo-target" value="Gender Reveal Cakes"> Gender Reveal Cakes</label>
-            
+
             <div class="check-category">Packages</div>
             <label class="check-item"><input type="checkbox" class="promo-target" value="Grazing Tables"> Grazing Tables</label>
             <label class="check-item"><input type="checkbox" class="promo-target" value="Pastry Buffets"> Pastry Buffets</label>
@@ -360,7 +351,6 @@
   </div>
 </div>
 
-<!-- Product Modal -->
 <div class="modal-overlay" id="productModal">
   <div class="modal product-modal" role="dialog" aria-modal="true" aria-labelledby="productModalTitle">
     <div class="modal-header">

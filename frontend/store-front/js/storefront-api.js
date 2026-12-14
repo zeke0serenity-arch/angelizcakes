@@ -1,9 +1,5 @@
 "use strict";
 
-/**
- * Storefront-only API client targeting the live Flask + Prisma (/api/v1/*) backend.
- * Zero mock/localStorage database fallbacks — every read and write goes to PostgreSQL.
- */
 (function () {
   const API_BASE = "/api/v1";
   let catalogPromise = null;
@@ -580,7 +576,7 @@
         heroSlides: dbHeroSlides,
         socialLinks: [
           { name: "Facebook", url: "https://www.facebook.com/AngelizCake/", image: "facebook.svg" },
-          { name: "TikTok", url: "https://www.tiktok.com", image: "tiktok.svg" }
+          { name: "TikTok", url: "https://www.tiktok.com/@angelizcakes", image: "tiktok.svg" }
         ]
       };
     }
@@ -875,7 +871,6 @@
     }
 
     if (cleanPath === "/api/storefront/saved-designs") {
-      // Custom cake requests are persisted together with the order via /api/v1/public/custom-cake-requests
       return { id: `pending-${Date.now()}`, ...payload };
     }
 
@@ -1041,7 +1036,6 @@
         };
       }
 
-      // Standard product checkout -> POST /api/v1/customer/orders
       const user = await getAuthCustomer();
       if (!user) {
         window.angelizOpenCustomerAuth?.("login", { stayOnView: true });
@@ -1294,7 +1288,6 @@
         return null;
       }
       const myToken = ++quoteToken;
-      // Set synchronously before await so blur never fires a duplicate non-coordinate quote
       lastQuotedAddress = cleanAddr;
       setFeedback("loading", "Calculating exact delivery distance & fee (₱29/km)…");
 
@@ -1318,7 +1311,6 @@
             );
             onQuote(res);
           } else if (res && res.found === false) {
-            // Soft prompt for unlocated house/lot numbers so valid in-corridor customers aren't hard-blocked
             inputEl.setCustomValidity("");
             setFeedback(
               "loading",
@@ -1487,7 +1479,6 @@
     return controller;
   };
 
-  // Shared booked-date indicator for customer date inputs
   let bookedDatesCache = { ts: 0, promise: null };
   function loadBookedDates() {
     const now = Date.now();

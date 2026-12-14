@@ -404,7 +404,6 @@
         if (wasAlreadyLoaded) {
           await Promise.resolve(window[view.onShow]()).catch(() => {});
         } else if (skeletonEl) {
-          // Wait briefly for the script's initial GET load to complete before swapping out skeleton
           await Promise.race([
             Promise.resolve(window[view.onShow]()).catch(() => {}),
             new Promise(r => setTimeout(r, 4000))

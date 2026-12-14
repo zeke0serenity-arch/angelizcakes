@@ -1,9 +1,6 @@
 (function(){
   'use strict';
 
-  /* ============================================================
-     helpers
-     ============================================================ */
   const $  = (s, r=document) => r.querySelector(s);
   const $$ = (s, r=document) => Array.from(r.querySelectorAll(s));
   const esc = v => String(v==null?'':v).replace(/[&<>"']/g, c => (
@@ -24,9 +21,6 @@
     }, 3600);
   }
 
-  /* ============================================================
-     DATA MODEL
-     ============================================================ */
   let baseDate = new Date();
   baseDate.setHours(12, 0, 0, 0);
   const iso = d => {
@@ -43,9 +37,6 @@
 
   let SALES = [];
 
-  /* ============================================================
-     PERIOD LOGIC
-     ============================================================ */
   const PERIODS = {
     today: { label: "today's verified branch sales", days: 1 },
     week:  { label: "this week’s verified branch sales (last 7 days)", days: 7 },
@@ -71,9 +62,6 @@
     return SALES.filter(r => r.date >= iso(start) && r.date <= iso(end));
   }
 
-  /* ============================================================
-     AGGREGATION
-     ============================================================ */
   function aggregate(records){
     const byProduct = {};
     let totalSales = 0;
@@ -98,9 +86,6 @@
     return { byProduct, totalSales, totalOrders, byPayment };
   }
 
-  /* ============================================================
-     RENDER — KPIs
-     ============================================================ */
   function renderKPIs(records){
     const agg = aggregate(records);
     const currentTotal = agg.totalSales;
@@ -129,9 +114,6 @@
     $('#kpiTopProductVal').textContent = topUnits > 0 ? topUnits : '—';
   }
 
-  /* ============================================================
-     RENDER — MINI STRIP
-     ============================================================ */
   function renderStrip(records){
     let pos = 0, web = 0, svc = 0;
     records.forEach(r => {
@@ -148,9 +130,6 @@
     $('#stripAvgDay').textContent = peso(avgDay);
   }
 
-  /* ============================================================
-     CHART (canvas-based line chart)
-     ============================================================ */
   let chartData = { labels: [], pos: [], web: [], other: [] };
   let chartAnim = 0;
 
@@ -339,14 +318,10 @@
     requestAnimationFrame(tick);
   }
 
-  /* ============================================================
-     RENDER — PRODUCT TABLE (5 SAMPLE ITEMS)
-     ============================================================ */
   function renderProductTable(records){
     const agg = aggregate(records);
     let items = Object.values(agg.byProduct);
 
-    // Sort by top sellers (units)
     items.sort((a,b) => b.orders - a.orders);
     items = items.slice(0, 5);
 
@@ -368,9 +343,6 @@
     $('#productTable').style.display = items.length ? '' : 'none';
   }
 
-  /* ============================================================
-     MASTER REFRESH
-     ============================================================ */
   function refresh(){
     const records = SALES.filter(r => inPeriod(r, currentPeriod));
     renderKPIs(records);
@@ -380,9 +352,6 @@
     renderProductTable(records);
   }
 
-  /* ============================================================
-     PERIOD PILLS (inside graph)
-     ============================================================ */
   $('#periodPills').addEventListener('click', e => {
     const pill = e.target.closest('.chart-period-pill');
     if(!pill) return;
@@ -392,18 +361,12 @@
     refresh();
   });
 
-  /* ============================================================
-     RESIZE
-     ============================================================ */
   let resizeTimer;
   window.addEventListener('resize', () => {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => drawChart(false), 120);
   });
 
-  /* ============================================================
-     EXPORT CSV
-     ============================================================ */
   $('#exportBtn').addEventListener('click', () => {
     const records = SALES.filter(r => inPeriod(r, currentPeriod));
     const agg = aggregate(records);

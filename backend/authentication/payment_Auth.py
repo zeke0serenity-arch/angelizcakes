@@ -98,7 +98,6 @@ def _is_allowed_return_url(value: str) -> bool:
         for origin in configured_origins.split(",")
         if origin.strip()
     }
-    # Always allow the current request's own origin (supports Vercel production/preview & custom domains).
     req_host = (request.host or "").strip().lower()
     if req_host:
         req_scheme = (
@@ -887,7 +886,6 @@ def customer_paymongo_checkout():
         return jsonify({"error": "returnUrl must use this site's origin"}), 400
 
     # Cash on pickup / delivery does not go through PayMongo online checkout.
-    # Use word-boundary match so "GCash" is NOT misclassified as cash.
     if re.search(r"\bcash\b", payment_method, re.IGNORECASE):
         async def record_cash(db: Prisma):
             if entity_type == "booking":

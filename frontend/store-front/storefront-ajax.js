@@ -1,6 +1,5 @@
 "use strict";
 
-/* Add future injected views here with their fragment, assets, initializer, and lifecycle hooks. */
 (async function initializeStorefront() {
   const mount = document.getElementById("storefrontBodyMount");
   const profileTrigger = document.getElementById("profileIcon");
@@ -63,8 +62,6 @@
   window.angelizOpenCustomerAuth = openCustomerAuthPage;
   window.angelizFetchCustomerSession = fetchCustomerSession;
 
-  // Bind core header controls immediately so nav, search, favorites, and profile always work
-  // even while catalog data is loading or if the catalog request fails.
   (function bindCoreHeaderControls() {
     if (window.__storefrontCoreHeaderBound) return;
     window.__storefrontCoreHeaderBound = true;
@@ -213,7 +210,6 @@
       setNavOpen(Boolean(opening));
     });
 
-    // Hover/tap dropdowns (Services, About Us)
     const navDropdowns = [...(navMenu?.querySelectorAll(".nav-dropdown") || [])];
     function setDropdownOpen(dropdown, isOpen) {
       dropdown.classList.toggle("is-open", isOpen);
@@ -376,7 +372,6 @@
       }));
     });
 
-    // Profile initial (replaces icon when logged in) + Profile update counter badge
     const firstNameEl = document.getElementById("profileFirstName");
     const profileUserIconEl = document.getElementById("profileUserIcon");
     const profileInitialEl = document.getElementById("profileInitial");
@@ -472,7 +467,6 @@
     document.addEventListener("storefront:auth-changed", syncHeaderCustomerState);
     document.addEventListener("customer:session-changed", syncHeaderCustomerState);
 
-    // Storefront Header Direct Messaging (Customer -> Owner or Branch)
     const msgTrigger = document.getElementById("navMsgIcon");
     const msgOverlay = document.getElementById("msgOverlay");
     const msgRecipientSelect = document.getElementById("sfMsgRecipientSelect");
@@ -1250,7 +1244,6 @@
     }
   });
 
-  // Per-page initial boot: restore the exact view/section where the user refreshed.
   const initialParams = new URLSearchParams(window.location.search);
   const initialHash = String(window.location.hash || "").trim();
   const resolveBootImageUrl = rawImg => {
@@ -1310,9 +1303,6 @@
     loadHomepage(navToken, initialHash || "");
   }
 
-  // Silent 2-second AJAX live-sync loop:
-  // 1) Checks lightweight catalog version for ALL visitors and updates storefront sections in place when admin changes anything.
-  // 2) Refreshes customer messages, order update badges, and open Profile activity for signed-in customers.
   let storefrontPollInFlight = false;
   let lastCatalogVersion = "";
   let catalogPollCounter = 0;
@@ -1387,7 +1377,6 @@
     const hasOpenDialog = Boolean(document.querySelector("dialog[open]"));
     storefrontPollInFlight = true;
     try {
-      // Check lightweight catalog version every tick (2s) when not typing/in a dialog
       catalogPollCounter += 1;
       if (!isTyping && !hasOpenDialog && activeView !== "checkout" && typeof window.storefrontApi?.getCatalogVersion === "function") {
         const latestVersion = await window.storefrontApi.getCatalogVersion().catch(() => "");

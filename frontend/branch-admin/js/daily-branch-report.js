@@ -239,7 +239,6 @@
     latestAutoSummary = { posTransactions, posSales, deliveries };
     loadedDateKey = targetDate;
 
-    // Combine multiple delivery batches for the same product on the same day
     const aggregated = new Map();
     deliveries.forEach(item => {
       const name = String(item.productName || item.name || item.reference || '').trim();
@@ -252,7 +251,6 @@
       aggregated.set(key, cur);
     });
 
-    // Fallback: include active in-stock branch inventory products even on 0-delivery days
     const stockByKey = new Map();
     activeInventory.forEach(item => {
       const name = String(item.productName || item.name || '').trim();

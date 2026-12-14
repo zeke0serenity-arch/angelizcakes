@@ -1,9 +1,6 @@
 (function(){
   'use strict';
 
-  /* ============================================================
-     helpers
-     ============================================================ */
   const $  = (s, r=document) => r.querySelector(s);
   const $$ = (s, r=document) => Array.from(r.querySelectorAll(s));
 
@@ -31,14 +28,8 @@
     }, 3800);
   }
 
-  /* ============================================================
-     state
-     ============================================================ */
   const bookingRows = $('#bookingRows');
 
-  /* ============================================================
-     overlays
-     ============================================================ */
   function showOverlay(sel){ const el = $(sel); if(el) el.classList.add('show'); }
   function hideOverlay(sel){ const el = $(sel); if(el) el.classList.remove('show'); }
 
@@ -60,9 +51,6 @@
     if(open.length) open[open.length - 1].classList.remove('show');
   });
 
-  /* ============================================================
-     order table filters & view-only modal state
-     ============================================================ */
   const q = $('#ordSearch');
   const s = $('#ordStatus');
   const payFilter = $('#ordPayment');
@@ -527,7 +515,7 @@
     if (period === 'month') return isoDateStr.slice(0, 7) === `${y}-${m}`;
     if (period === 'week') {
       const startOfToday = new Date(y, now.getMonth(), now.getDate());
-      const dow = (startOfToday.getDay() + 6) % 7; // Monday = 0
+      const dow = (startOfToday.getDay() + 6) % 7;
       const weekStart = new Date(startOfToday);
       weekStart.setDate(weekStart.getDate() - dow);
       const weekEnd = new Date(weekStart);
@@ -614,9 +602,6 @@
   payFilter?.addEventListener('change', onBranchFilterChange);
   p?.addEventListener('change', onBranchFilterChange);
 
-  /* ============================================================
-     init — load branch orders & bookings from backend (read-only status)
-     ============================================================ */
   function fmtMoney(v) {
     if (v === null || v === undefined || v === '') return 'To be confirmed';
     const n = Number(v);

@@ -20,13 +20,11 @@ body{
 }
 .ico{width:18px;height:18px;flex-shrink:0;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 
-/* ---------- page (wider side spacing) ---------- */
 #ownerAdminViewMount .page-main{max-width:1200px;margin:0 auto;padding:32px clamp(24px,4.5vw,72px) 64px}
 .page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;flex-wrap:wrap;margin-bottom:22px}
 .page-title{font-size:26px;font-weight:800;letter-spacing:-.5px}
 .top-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;position:relative}
 
-/* ---------- buttons ---------- */
 .btn-primary{
   padding:0 18px;height:44px;border-radius:12px;border:none;background:var(--grad-pink);color:#fff;
   font-size:12.5px;font-weight:800;cursor:pointer;box-shadow:0 6px 16px rgba(197,111,145,.3);
@@ -40,7 +38,6 @@ body{
 }
 .btn-ghost:hover{background:var(--pink-50);border-color:var(--pink-300)}
 
-/* ---------- KPI ---------- */
 .kpi-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-bottom:20px}
 @media(max-width:600px){.kpi-row{grid-template-columns:1fr}}
 .kpi-card{
@@ -61,7 +58,6 @@ body{
 .kpi-value .unit{font-size:12px;font-weight:700;color:var(--muted)}
 .kpi-foot{margin-top:6px;font-size:11.5px;color:var(--muted);font-weight:500}
 
-/* ---------- toolbar ---------- */
 .toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:16px}
 .search-wrap{position:relative;flex:1 1 280px;min-width:0}
 .search-wrap .ico{position:absolute;left:16px;top:50%;transform:translateY(-50%);color:var(--pink-600);width:17px;height:17px;pointer-events:none}
@@ -78,7 +74,6 @@ body{
 }
 .filter-select:focus{border-color:var(--pink-400);box-shadow:0 0 0 3px rgba(234,154,178,.18)}
 
-/* ---------- table ---------- */
 .orders-list-card{
   background:#fff;border:1px solid var(--pink-150);border-radius:20px;padding:22px;
   box-shadow:0 4px 20px rgba(212,122,151,.06);margin-bottom:24px;
@@ -127,7 +122,6 @@ body{
 .orders-list-card .empty-state{margin-top:14px}
 .empty-state .ico{width:40px;height:40px;color:var(--pink-300);margin:0 auto 8px;display:block}
 
-/* ---------- modal shell ---------- */
 .modal-overlay{
   position:fixed;inset:0;background:rgba(58,40,48,.42);backdrop-filter:blur(3px);
   display:none;align-items:center;justify-content:center;padding:18px;z-index:220;
@@ -205,7 +199,6 @@ body{
 .modal-foot [hidden]{display:none!important}
 .step-count{font-size:11.5px;font-weight:800;color:var(--muted)}
 
-/* ---------- modal content bits ---------- */
 .hint-box{
   background:var(--pink-50);border:1px solid var(--pink-150);border-radius:12px;
   padding:11px 14px;font-size:12px;color:var(--ink-soft);font-weight:600;
@@ -294,7 +287,6 @@ textarea.inp{height:auto;min-height:78px;padding:11px 14px;resize:vertical;line-
 .review-value{font-size:12.5px;font-weight:700;color:var(--ink);margin-top:3px;line-height:1.45;word-break:break-word}
 .review-img{max-width:100%;max-height:170px;border-radius:12px;border:1px solid var(--pink-150);margin-top:14px;display:block}
 
-/* ---------- toasts ---------- */
 .toast-wrap{position:fixed;right:18px;bottom:18px;z-index:300;display:flex;flex-direction:column;gap:8px;max-width:calc(100vw - 36px)}
 .toast{
   display:flex;align-items:center;gap:9px;background:#fff;border:1px solid var(--pink-150);
@@ -307,7 +299,6 @@ textarea.inp{height:auto;min-height:78px;padding:11px 14px;resize:vertical;line-
 .toast.warn .toast-dot{background:var(--amber)}
 @keyframes slideIn{from{opacity:0;transform:translateX(14px)}}
 
-/* ---------- responsive ---------- */
 .branch-cake-catalog{display:grid;gap:16px}
 .branch-cake-toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
 .branch-cake-back{justify-self:start}
@@ -361,7 +352,6 @@ textarea.inp{height:auto;min-height:78px;padding:11px 14px;resize:vertical;line-
   .package-order-modal{max-height:96vh;border-radius:14px}
 }
 
-/* ---------- full order & booking details modal (matches Owner Admin) ---------- */
 .modal.order-details-modal{width:min(980px,100%);max-width:980px;max-height:min(90vh,900px);display:flex;flex-direction:column;overflow:hidden}
 .branch-modal-head-right{display:flex;align-items:flex-start;gap:14px;flex-wrap:wrap;justify-content:flex-end}
 .production-status-updater{display:grid;gap:5px;min-width:260px}

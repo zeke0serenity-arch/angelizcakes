@@ -3,7 +3,6 @@
 
   const STORAGE_KEY = 'angeliz_branch_inventory_batches_v1';
   const UPDATE_EVENT = 'angeliz-branch-inventory-updated';
-  // POS entries map to their corresponding batch-tracked inventory records.
   const posInventoryMap = {
     'CK-001': 'P-1005',
     'CK-002': 'P-1002',

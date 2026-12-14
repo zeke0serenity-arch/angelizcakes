@@ -1152,14 +1152,6 @@
 }
 
 
-/* ============================================================
-   CUSTOMIZATION WIZARD REDESIGN ADDITIONS
-   - Icon-only top back arrow
-   - 2-column scrollable option grids
-   - Step 3 Structure + Fixed Shapes + Optional Shape
-   - Step 4 Predefined Shape Sizes + Custom L/W/H & Tier Builder
-   - Custom price confirmation notice & Summary error banner
-   ============================================================ */
 .customization-wizard-back {
   width: 40px;
   height: 40px;
@@ -1379,7 +1371,6 @@
   letter-spacing: 0.02em;
 }
 
-/* Redesigned Wizard Stepper, Panel, Option Buttons, Footer & Details */
 .customization-wizard-stepper .customization-wizard-step-item {
   display: flex;
   flex-direction: column;

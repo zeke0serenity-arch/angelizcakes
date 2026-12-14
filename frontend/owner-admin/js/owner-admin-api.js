@@ -1,9 +1,5 @@
 "use strict";
 
-/**
- * Owner Admin (Super Admin)-only API client & Auth Guard targeting /api/v1/admin/*.
- * Strictly separated from Storefront and Branch Admin request layers.
- */
 (function () {
   const API_BASE = "/api/v1";
   let csrfTokenCache = "";
@@ -150,7 +146,6 @@
     }
   }
 
-  // Hide portal until active super_admin session is verified (prevents unauthenticated flash or Back-button rollback)
   document.documentElement.style.visibility = "hidden";
 
   function redirectToHomepage() {
@@ -214,7 +209,6 @@
     redirectToHomepage();
   }
 
-  // Block browser Back-button / BFCache rollback after logout
   window.addEventListener("pageshow", async event => {
     if (event.persisted) {
       document.documentElement.style.visibility = "hidden";

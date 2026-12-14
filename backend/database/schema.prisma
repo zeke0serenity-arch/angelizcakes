@@ -9,9 +9,6 @@ generator client {
   binaryTargets               = ["native", "rhel-openssl-3.0.x"]
 }
 
-// ============================================
-// SUPER ADMIN MODEL - Single Table
-// ============================================
 
 model SuperAdmin {
   id                 Int      @id @default(autoincrement())
@@ -19,23 +16,19 @@ model SuperAdmin {
   password           String // Hash this before storing!
   mustChangePassword Boolean  @default(false)
   role               String   @default("super_admin")
-  permissions        String[] // e.g., ["manage_users", "manage_branches", "view_reports", "manage_inventory", "manage_promotions"]
+  permissions        String[]
 
-  // Branch manipulation: can view all branches and manipulate specific branches
-  managedBranches       Int[]   @default([]) // Empty = all branches, or specific branch IDs
+  managedBranches       Int[]   @default([])
   canManipulateBranches Boolean @default(true)
 
-  // User manipulation permissions
   canManipulateUsers     Boolean @default(true)
   canManipulateAdmins    Boolean @default(true)
   canManipulateCustomers Boolean @default(true)
 
-  // Order & Inventory permissions
   canManipulateOrders     Boolean @default(true)
   canManipulateInventory  Boolean @default(true)
   canManipulatePromotions Boolean @default(true)
 
-  // Analytics & Reporting
   canViewReports   Boolean @default(true)
   canViewAuditLogs Boolean @default(true)
 
@@ -43,9 +36,6 @@ model SuperAdmin {
   updatedAt DateTime @updatedAt
 }
 
-// ============================================
-// ADMIN MODEL - For Branch Admins (Limited Permissions)
-// ============================================
 
 model Admin {
   id                 Int       @id @default(autoincrement())
@@ -53,18 +43,17 @@ model Admin {
   password           String // Hash this before storing!
   mustChangePassword Boolean   @default(false)
   role               String    @default("admin")
-  permissions        String[] // Subset of super_admin: ["manage_orders", "view_inventory", "view_customers"]
-  assignedBranchId   Int? // Admin assigned to specific branch (NULL = all branches for this admin)
+  permissions        String[]
+  assignedBranchId   Int?
   isActive           Boolean   @default(true)
   lastLogin          DateTime?
 
-  // Admin-specific limitations
-  canManipulateOrders     Boolean @default(true) // Can only manipulate orders in their branch
-  canManipulateInventory  Boolean @default(true) // Can only see/edit inventory for their branch
-  canViewReports          Boolean @default(true) // Can only view reports for their branch
-  canManipulateCustomers  Boolean @default(false) // Cannot manipulate customers (read-only)
-  canManipulateUsers      Boolean @default(false) // Cannot create/edit other users
-  canManipulatePromotions Boolean @default(false) // Cannot manipulate promotions
+  canManipulateOrders     Boolean @default(true)
+  canManipulateInventory  Boolean @default(true)
+  canViewReports          Boolean @default(true)
+  canManipulateCustomers  Boolean @default(false)
+  canManipulateUsers      Boolean @default(false)
+  canManipulatePromotions Boolean @default(false)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -72,9 +61,6 @@ model Admin {
   @@index([assignedBranchId, isActive])
 }
 
-// ============================================
-// BRANCH - Store Locations
-// ============================================
 
 model Branch {
   id                         Int     @id @default(autoincrement())
@@ -112,14 +98,10 @@ model Branch {
   updatedAt DateTime @updatedAt
 }
 
-// ============================================
-// CUSTOMER MODEL - Complete Customer Profile
-// ============================================
 
 model Customer {
   id Int @id @default(autoincrement())
 
-  // Contact Information
   email                      String    @unique
   emailVerified              Boolean   @default(false)
   emailVerificationCodeHash  String?
@@ -134,33 +116,27 @@ model Customer {
   name                       String
   passwordHash               String?
 
-  // Address Information
   address    String?
   city       String?
   postalCode String?
 
-  // Contact Preferences
-  preferredContactMethod String @default("email") // email, phone, sms
+  preferredContactMethod String @default("email")
 
-  // Customer Status
   isActive      Boolean @default(true)
   isBlocked     Boolean @default(false)
-  blockedReason String? // Reason for blocking if blocked
+  blockedReason String?
 
-  // Customer Metrics
   totalSpent    Decimal   @default(0) @db.Decimal(12, 2)
   orderCount    Int       @default(0)
   customerSince DateTime  @default(now())
   lastOrderDate DateTime?
 
-  // Customer Preferences & Notes
-  favoriteProducts Int[]    @default([]) // Product IDs
-  specialRequests  String? // e.g., allergies, dietary restrictions, special instructions
+  favoriteProducts Int[]    @default([])
+  specialRequests  String?
   tags             String[] @default([])
   channel          String?
   preferences      Json?
 
-  // Relations
   googleAccount      GoogleAccount?
   orders             Order[]
   customCakeRequests CustomCakeRequest[]
@@ -174,9 +150,6 @@ model Customer {
   updatedAt DateTime @updatedAt
 }
 
-// ============================================
-// BRANCH INVENTORY - Separated by Branch
-// ============================================
 
 model BranchInventory {
   id        Int     @id @default(autoincrement())
@@ -186,19 +159,16 @@ model BranchInventory {
   product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
 
   quantity          Int
-  price             Decimal @db.Decimal(12, 2) // Price for this branch (can differ per branch)
+  price             Decimal @db.Decimal(12, 2)
   lowStockThreshold Int     @default(5)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@unique([branchId, productId]) // Unique combination of branch + product
+  @@unique([branchId, productId])
   @@index([productId])
 }
 
-// ============================================
-// PRODUCT - Global Product Catalog
-// ============================================
 
 model Product {
   id                 Int              @id @default(autoincrement())
@@ -206,7 +176,7 @@ model Product {
   name               String
   description        String?
   basePrice          Decimal          @db.Decimal(12, 2)
-  category           String? // e.g., "cake", "cupcake", "pastry"
+  category           String?
   subCategory        String?
   imageUrl           String?
   categoryId         Int?
@@ -235,43 +205,32 @@ model Product {
   @@index([isActive, showPOS])
 }
 
-// ============================================
-// PROMOTION MODEL - CRUD for Super Admin
-// ============================================
 
 model Promotion {
   id Int @id @default(autoincrement())
 
-  // Basic Info
   name        String
   description String?
-  code        String  @unique // Promo code (e.g., "SAVE20", "SUMMER10")
+  code        String  @unique
 
-  // Discount Details
-  discountType  String // "percentage" or "fixed_amount"
-  discountValue Decimal @db.Decimal(12, 2) // e.g., 20 for 20%, or 50 for a fixed discount
+  discountType  String
+  discountValue Decimal @db.Decimal(12, 2)
 
-  // Applicability
-  applicableProducts Int[] @default([]) // Empty = all products
-  applicableBranches Int[] @default([]) // Empty = all branches
+  applicableProducts Int[] @default([])
+  applicableBranches Int[] @default([])
 
-  // Usage Limits
-  maxUses            Int? // Max times code can be used (NULL = unlimited)
+  maxUses            Int?
   usedCount          Int  @default(0)
-  maxUsesPerCustomer Int? // Max uses per customer (NULL = unlimited)
+  maxUsesPerCustomer Int?
 
-  // Date Range
   startDate DateTime
   endDate   DateTime
 
-  // Status
   isActive Boolean @default(true)
 
-  // Minimum Order Value (optional)
-  minOrderValue Decimal? @db.Decimal(12, 2) // Minimum order amount to apply promotion
+  minOrderValue Decimal? @db.Decimal(12, 2)
 
-  // Audit
-  createdBy String? // Super Admin email
+  createdBy String?
   updatedBy String?
 
   createdAt DateTime @default(now())
@@ -280,34 +239,28 @@ model Promotion {
   @@index([isActive, startDate, endDate])
 }
 
-// ============================================
-// ORDER MODEL - Track All Orders
-// ============================================
 
 model Order {
   id Int @id @default(autoincrement())
 
   orderNumber     String? @unique
   referenceNumber String?
-  orderType       String? // menu, custom-cake, package, pos
+  orderType       String?
 
   customerId Int
   customer   Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
 
-  branchId Int // Which branch processed this order
+  branchId Int
   branch   Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
 
-  // Order Status
-  status           String @default("pending") // pending, confirmed, processing, ready, completed, cancelled
-  productionStatus String @default("Preparing") // Preparing, Baking, Decorating, Ready, Completed, Cancelled
+  status           String @default("pending")
+  productionStatus String @default("Preparing")
 
-  // Dates
   orderDate    DateTime  @default(now())
   deliveryDate DateTime?
-  deliveryTime String? // e.g., "10:00 AM - 12:00 PM"
+  deliveryTime String?
 
-  // Delivery Details
-  deliveryAddress    String? // Might differ from customer address
+  deliveryAddress    String?
   deliveryCity       String?
   deliveryPostalCode String?
   isPickup           Boolean @default(false)
@@ -317,38 +270,32 @@ model Order {
   recipientAddress   String?
   giftMessage        String?
 
-  // Order Items
   items            OrderItem[]
   customerFeedback CustomerFeedback[]
 
-  // Pricing
   subtotal       Decimal @db.Decimal(12, 2)
-  discountAmount Decimal @default(0) @db.Decimal(12, 2) // Amount off from promotion
+  discountAmount Decimal @default(0) @db.Decimal(12, 2)
   promotionCode  String?
   taxAmount      Decimal @default(0) @db.Decimal(12, 2)
   totalAmount    Decimal @db.Decimal(12, 2)
 
-  // Payment
-  paymentMethod         String? // cash, card, etc.
-  paymentStatus         String           @default("pending") // pending, completed, failed
+  paymentMethod         String?
+  paymentStatus         String           @default("pending")
   paymentIntentId       String?          @unique
   paymentEnvironment    String?
   paymentIntentCreating Boolean          @default(false)
   paymentAttempts       PaymentAttempt[]
 
-  // Customer Instructions & Retouches
-  specialInstructions   String? // Custom notes, allergies, decorations, etc.
+  specialInstructions   String?
   additionalInformation String?
-  retouches             Json? // Age, dedicationName, character, specifications
+  retouches             Json?
 
-  // Feedback (after completion)
-  rating   Int? // 1-5 stars
-  feedback String? // Customer review
+  rating   Int?
+  feedback String?
   channel  String?
 
-  // Audit Trail
-  createdBy String? // Admin email who created order
-  updatedBy String? // Last admin who updated order
+  createdBy String?
+  updatedBy String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -390,13 +337,11 @@ model OrderItem {
   customCakeRequestId Int?
   customCakeRequest   CustomCakeRequest? @relation(fields: [customCakeRequestId], references: [id], onDelete: SetNull)
 
-  // Quantity & Pricing
   quantity     Int
   pricePerUnit Decimal @db.Decimal(12, 2)
-  subtotal     Decimal @db.Decimal(12, 2) // quantity * pricePerUnit
+  subtotal     Decimal @db.Decimal(12, 2)
 
-  // Customizations
-  customizations String? // e.g., JSON: {"flavor": "chocolate", "icing": "vanilla", "decoration": "sprinkles"}
+  customizations String?
 
   createdAt DateTime @default(now())
 
@@ -405,20 +350,17 @@ model OrderItem {
   @@index([customCakeRequestId])
 }
 
-// ============================================
-// AUDIT LOG - Track All Changes
-// ============================================
 
 model AuditLog {
   id Int @id @default(autoincrement())
 
-  action   String // e.g., "order_created", "inventory_updated", "customer_blocked", "promotion_created"
-  entity   String // e.g., "Order", "Inventory", "Customer", "Admin", "Promotion"
+  action   String
+  entity   String
   entityId String
 
-  changedBy String // Super Admin or Admin email
-  branchId  Int? // Which branch (if applicable)
-  details   String? // JSON string of what changed
+  changedBy String
+  branchId  Int?
+  details   String?
 
   createdAt DateTime @default(now())
 
@@ -464,9 +406,6 @@ model ProductImage {
   @@index([productId, sortOrder])
 }
 
-// ============================================
-// PRODUCT CATALOG AND BRANCH OPERATIONS
-// ============================================
 
 model PortfolioImage {
   id          Int      @id @default(autoincrement())
@@ -563,9 +502,6 @@ model BranchTimeSlot {
   @@index([settingsId])
 }
 
-// ============================================
-// CUSTOMER CUSTOMIZATION AND SALES REQUESTS
-// ============================================
 
 model CustomizationOption {
   id              String   @id @default(cuid())
@@ -754,9 +690,6 @@ model CateringPackage {
   @@index([isActive, category, sortOrder])
 }
 
-// ============================================
-// STAFF, CUSTOMER CARE, AND ADMIN OPERATIONS
-// ============================================
 
 model StaffMember {
   id                    String              @id

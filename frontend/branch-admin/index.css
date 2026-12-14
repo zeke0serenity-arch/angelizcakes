@@ -33,7 +33,6 @@
   color: #b91c1c;
 }
 
-/* Branch Admin Sidebar Logout alignment */
 .ac-link.ac-logout {
   width: 100%;
   border: none;
@@ -43,9 +42,6 @@
   cursor: pointer;
 }
 
-/* ============================================================
-   BRANCH ADMIN SKELETON LOADING
-   ============================================================ */
 @keyframes ba-shimmer {
   0% { background-position: -200% 0; }
   100% { background-position: 200% 0; }

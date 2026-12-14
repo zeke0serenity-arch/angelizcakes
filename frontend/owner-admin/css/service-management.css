@@ -58,7 +58,6 @@ body{font-family:'Inter','Segoe UI',system-ui,sans-serif;background:linear-gradi
 .table tbody tr:hover{background:var(--sakura-50);}
 .table .strong{color:#3A2830;font-weight:600;}
 .table .actions{display:flex;gap:8px;flex-wrap:wrap;}
-/* Compact offering tables — no long horizontal scroll */
 .table.fit{min-width:0;table-layout:fixed;}
 .table.fit th,.table.fit td{padding:10px 8px;font-size:12px;word-break:break-word;}
 .table.fit th:nth-child(1),.table.fit td:nth-child(1){width:38%;}
@@ -95,20 +94,17 @@ body{font-family:'Inter','Segoe UI',system-ui,sans-serif;background:linear-gradi
 .img-preview img{width:100%;height:100%;object-fit:cover;}
 .table-img{width:44px;height:44px;border-radius:10px;object-fit:cover;border:1px solid var(--card-border);background:var(--sakura-50);display:block;}
 
-/* Description as list of short detail fields */
 .detail-list{display:flex;flex-direction:column;gap:8px;}
 .detail-row{display:grid;grid-template-columns:132px 1fr;gap:10px;align-items:center;}
 .detail-key{font-size:11px;font-weight:700;color:#9A4560;text-transform:uppercase;letter-spacing:0.04em;line-height:1.3;}
 .detail-row input{padding:8px 10px;font-size:13px;}
 @media(max-width:480px){.detail-row{grid-template-columns:1fr;gap:4px;}}
 
-/* Combined Ingredients & Allergens box */
 .pair-box{border:1px dashed var(--card-border);background:var(--sakura-50);border-radius:12px;padding:12px;display:grid;grid-template-columns:1fr 1fr;gap:12px;}
 @media(max-width:480px){.pair-box{grid-template-columns:1fr;}}
 .pair-field{display:flex;flex-direction:column;gap:5px;}
 .pair-label{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#9A4560;}
 
-/* Compact steps grid */
 .steps-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}
 @media(max-width:700px){.steps-grid{grid-template-columns:1fr;}}
 .step-chip{border:1px solid var(--card-border);border-radius:12px;padding:10px 12px;background:var(--sakura-50);}
@@ -116,7 +112,6 @@ body{font-family:'Inter','Segoe UI',system-ui,sans-serif;background:linear-gradi
 .step-chip .btn{padding:4px 8px;font-size:11px;}
 
 
-/* Manage Steps - Vertical Options List */
 .option-list{display:flex;flex-direction:column;gap:8px;min-height:40px;padding:10px;border:1px dashed var(--card-border);border-radius:10px;background:var(--sakura-50);}
 .option-item{display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:#fff;border:1px solid var(--card-border);border-radius:8px;font-size:13px;color:#3A2830;}
 .option-item>span{flex:1;min-width:0;}
@@ -124,7 +119,6 @@ body{font-family:'Inter','Segoe UI',system-ui,sans-serif;background:linear-gradi
 .option-item button{border:none;background:transparent;color:#B91C1C;cursor:pointer;font-size:14px;padding:4px;transition:color .15s;}
 .option-item button:hover{color:#7f1d1d;}
 
-/* Inclusions Builder */
 .inclusion-builder{display:flex;align-items:stretch;gap:8px;margin-bottom:12px;}
 .inclusion-builder .form-input{flex:1;min-width:0;width:auto;}
 .inclusion-builder .btn{flex-shrink:0;min-width:44px;padding:10px 14px;}
@@ -135,13 +129,11 @@ body{font-family:'Inter','Segoe UI',system-ui,sans-serif;background:linear-gradi
 .inclusion-remove-btn:hover{background:#FEF2F2;color:#7f1d1d;}
 .inclusion-item .qty{font-weight:700;color:#9A4560;margin-right:6px;}
 
-/* Promotion Checkboxes */
 .check-group{display:flex;flex-direction:column;gap:8px;}
 .check-category{font-size:11px;font-weight:700;color:#9A4560;text-transform:uppercase;margin-top:8px;margin-bottom:2px;}
 .check-item{display:flex;align-items:center;gap:8px;font-size:13px;color:#5A4048;cursor:pointer;padding-left:4px;}
 .check-item input[type="checkbox"]{accent-color:#0e9e8b;width:16px;height:16px;cursor:pointer;}
 
-/* Bound long lists and tables without leaving empty space in short cards. */
 .page .table-wrap{max-height:280px;overflow:auto;overscroll-behavior:contain;}
 .page>.section:not(.kpi-section) .table th,.page>.cake-admin-grid .table th{position:sticky;top:0;z-index:1;}
 .page>.cake-admin-grid .steps-grid{max-height:280px;overflow-y:auto;align-content:start;overscroll-behavior:contain;}
@@ -153,7 +145,6 @@ body{font-family:'Inter','Segoe UI',system-ui,sans-serif;background:linear-gradi
   .package-services-heading{flex-wrap:wrap;}
 }
 
-/* Product Catalog */
 .product-table{min-width:640px;}
 .product-image-cell{width:64px;text-align:center;}
 .product-table-image{width:44px;height:44px;flex:0 0 44px;object-fit:contain;border-radius:10px;border:1px solid var(--card-border);background:var(--sakura-50);}

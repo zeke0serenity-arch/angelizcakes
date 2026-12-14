@@ -1,6 +1,3 @@
-/* ============================================================
-   PRODUCT CATALOG — loaded dynamically from PostgreSQL
-   ============================================================ */
 const products = [];
 
 const inventoryStore = window.BranchInventoryStore;
@@ -25,13 +22,9 @@ function refreshPosInventoryStock() {
 
 window.refreshPosInventoryStock = refreshPosInventoryStock;
 
-/* ============================================================
-   STATE
-   ============================================================ */
 let cart = [];
 let searchQuery = '';
 
-/* Transaction persistence */
 const TXN_STORAGE_KEY = 'angeliz_pos_transactions';
 let transactions = [];
 
@@ -55,9 +48,6 @@ function todayTransactions() {
   return transactions.filter(t => isToday(t.timestamp));
 }
 
-/* ============================================================
-   HELPERS & LOGIC
-   ============================================================ */
 function productIcon(type) {
   if (type === 'cake') return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-8a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8"/><path d="M4 16s.5-1 2-1 2.5 2 4 2 2.5-2 4-2 2.5 2 4 2 2-1 2-1"/><path d="M2 21h20"/><path d="M7 8v3"/><path d="M12 5v6"/><path d="M17 8v3"/></svg>';
   if (type === 'slice') return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 10 20H2L12 2z"/></svg>';
@@ -90,7 +80,7 @@ function renderProducts() {
   filtered.forEach(p => {
     const tile = document.createElement('div');
     tile.className = `product-tile ${p.stock <= 0 ? 'out-of-stock' : ''}`;
-    
+
     let stockBadgeClass = 'in-stock';
     let stockLabel = `${p.stock} in stock`;
     if (p.stock <= 0) {
@@ -156,7 +146,7 @@ function renderCart() {
   const list = document.getElementById('cartList');
   const countSpan = document.getElementById('cartCount');
   const totalItems = cart.reduce((sum, i) => sum + i.quantity, 0);
-  
+
   countSpan.textContent = `${totalItems} item${totalItems === 1 ? '' : 's'}`;
 
   if (cart.length === 0) {
@@ -296,20 +286,18 @@ async function updateKPIs() {
       document.getElementById('kpiItems').textContent = String(itemsSold);
       return;
     } catch (_err) {
-      // Fall back to in-session counts if summary endpoint temporarily fails
     }
   }
   const todays = todayTransactions();
   const sales = todays.reduce((sum, t) => sum + t.total, 0);
   const txnCount = todays.length;
   const itemsSold = todays.reduce((sum, t) => sum + t.itemsCount, 0);
-  
+
   document.getElementById('kpiSales').textContent = sales.toLocaleString();
   document.getElementById('kpiTxn').textContent = txnCount;
   document.getElementById('kpiItems').textContent = itemsSold;
 }
 
-/* Modal Helpers */
 function openModal(title, bodyHTML, footerHTML = '') {
   document.getElementById('modalTitle').textContent = title;
   document.getElementById('modalBody').innerHTML = bodyHTML;
@@ -325,7 +313,6 @@ function closeModal() {
 
 document.getElementById('modalBackdrop').addEventListener('click', closeModal);
 
-/* Checkout */
 async function checkoutOrder() {
   if (cart.length === 0 || isCheckingOut) return;
   const chargeBtn = document.getElementById('chargeBtn');
@@ -496,7 +483,6 @@ function showReceiptModal(txn) {
   openModal('Transaction Receipt', body, footer);
 }
 
-/* Event Handlers & Initialization */
 function initializePosTerminal() {
   loadTransactions();
   products.forEach(product => {
@@ -605,7 +591,6 @@ if (document.readyState === 'loading') {
 }
 
 
-/* POS Printer Pairing (Web Bluetooth / WebUSB with Browser Print fallback) */
 (function initPosPrinterPairing() {
   const btn = document.getElementById('posPairPrinterBtn');
   const statusEl = document.getElementById('posPrinterStatus');

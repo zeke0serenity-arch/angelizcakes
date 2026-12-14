@@ -20,14 +20,12 @@
 }
 .ico{width:18px;height:18px;flex-shrink:0;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 
-/* ---------- page ---------- */
 .page-main{max-width:1200px;margin:0 auto;padding:32px clamp(24px,4.5vw,72px) 64px}
 .page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;flex-wrap:wrap;margin-bottom:22px}
 .page-title{font-size:26px;font-weight:800;letter-spacing:-.5px}
 .page-sub{font-size:13px;color:var(--muted);margin-top:5px;max-width:620px;line-height:1.55}
 .top-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;position:relative}
 
-/* ---------- buttons ---------- */
 .btn-primary{
   padding:0 18px;height:44px;border-radius:12px;border:none;background:var(--grad-pink);color:#fff;
   font-size:12.5px;font-weight:800;cursor:pointer;box-shadow:0 6px 16px rgba(197,111,145,.3);
@@ -41,7 +39,6 @@
 }
 .btn-ghost:hover{background:var(--pink-50);border-color:var(--pink-300)}
 
-/* ---------- KPI (2 in one row) ---------- */
 .kpi-row{display:grid;grid-template-columns:repeat(2,1fr);gap:16px;margin-bottom:22px}
 .kpi-card{
   background:#fff;border:1px solid var(--pink-150);border-radius:16px;padding:18px 18px 16px;
@@ -61,7 +58,6 @@
 .kpi-trend{font-weight:800;font-size:11px;padding:2px 8px;border-radius:99px;background:#b6fff4;color:#3A2830}
 .kpi-trend.down{background:rgba(220,38,38,.10);color:#B91C1C}
 
-/* ---------- section card ---------- */
 .section-card{background:#fff;border:1px solid var(--pink-150);border-radius:16px;box-shadow:var(--shadow-sm);overflow:hidden;margin-bottom:20px}
 .section-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px;border-bottom:1px solid var(--pink-100);flex-wrap:wrap}
 .section-title{font-size:14.5px;font-weight:800;letter-spacing:-.2px;display:flex;align-items:center;gap:8px}
@@ -69,14 +65,12 @@
 .section-sub{font-size:11.5px;color:var(--muted);font-weight:600;margin-top:2px}
 .section-body{padding:18px 20px}
 
-/* ---------- chart ---------- */
 .chart-wrap{position:relative;width:100%;height:280px}
 .chart-wrap canvas{width:100%!important;height:100%!important;display:block}
 .legend{display:flex;gap:16px;flex-wrap:wrap;margin-top:12px;font-size:11.5px;font-weight:700;color:var(--muted)}
 .legend-item{display:flex;align-items:center;gap:6px}
 .legend-dot{width:9px;height:9px;border-radius:50%}
 
-/* ---------- chart period pills (inside graph) ---------- */
 .chart-period-pills{display:flex;gap:6px;background:var(--pink-50);border:1px solid var(--pink-150);border-radius:10px;padding:3px}
 .chart-period-pill{
   border:none;background:transparent;padding:7px 14px;border-radius:8px;font-size:11.5px;font-weight:800;
@@ -85,7 +79,6 @@
 .chart-period-pill:hover{color:var(--pink-700);background:#fff}
 .chart-period-pill.active{background:var(--grad-pink);color:#fff;box-shadow:0 3px 8px rgba(197,111,145,.25)}
 
-/* ---------- product sales table ---------- */
 .table-wrap{width:100%;overflow-x:auto}
 .data-table{width:100%;border-collapse:separate;border-spacing:0;text-align:left;table-layout:fixed}
 .data-table th{
@@ -110,7 +103,6 @@
 .badge-blue{background:#b6fff4;color:#3A2830}
 .badge-pink{background:rgba(234,154,178,.22);color:#9A4560}
 
-/* ---------- mini stat strip ---------- */
 .strip{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:20px}
 .strip-card{background:#fff;border:1px solid var(--pink-150);border-radius:14px;padding:14px 16px;box-shadow:var(--shadow-sm)}
 .strip-label{font-size:10px;letter-spacing:.09em;text-transform:uppercase;font-weight:800;color:var(--muted)}
@@ -118,14 +110,12 @@
 .strip-value small{font-size:11px;font-weight:700;color:var(--muted);letter-spacing:0}
 .strip-foot{font-size:11px;color:var(--muted);font-weight:600;margin-top:3px}
 
-/* ---------- empty ---------- */
 .empty-state{
   display:none;text-align:center;padding:32px 20px;color:var(--muted);font-size:13px;
   font-weight:600;background:#fff;border-radius:14px;border:1px dashed var(--pink-300);margin-top:8px;
 }
 .empty-state .ico{width:36px;height:36px;color:var(--pink-300);margin:0 auto 8px;display:block}
 
-/* ---------- toasts ---------- */
 .toast-wrap{position:fixed;right:18px;bottom:18px;z-index:120;display:flex;flex-direction:column;gap:8px;max-width:calc(100vw - 36px)}
 .toast{
   display:flex;align-items:center;gap:9px;background:#fff;border:1px solid var(--pink-150);
@@ -138,7 +128,6 @@
 .toast.warn .toast-dot{background:var(--amber)}
 @keyframes slideIn{from{opacity:0;transform:translateX(14px)}}
 
-/* ---------- responsive ---------- */
 @media(max-width:900px){
   .page-title{font-size:22px}
   .kpi-row{grid-template-columns:1fr}

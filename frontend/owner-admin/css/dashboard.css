@@ -21,7 +21,6 @@ body{font-family:'Inter','Segoe UI',system-ui,sans-serif;background:linear-gradi
 .kpi-tax-val{font-size:17px;font-weight:800;color:#3A2830;letter-spacing:-0.01em;}
 .kpi-tax-val.kpi-tax-net{color:var(--teal-700);}
 
-/* === QUARTERLY SALES & BIR TAXATION === */
 .quarterly-year-select{padding:6px 12px;border-radius:10px;border:1px solid var(--card-border);background:#FFFFFF;color:#9A4560;font:inherit;font-size:12px;font-weight:700;cursor:pointer;}
 .quarterly-year-select:focus{outline:2px solid rgba(232,160,181,0.4);border-color:var(--sakura-400);}
 .quarterly-tax-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--card-border);border-radius:16px;overflow:hidden;background:var(--sakura-50);}
@@ -74,18 +73,15 @@ body{font-family:'Inter','Segoe UI',system-ui,sans-serif;background:linear-gradi
 .gap-8{gap:8px;}.gap-12{gap:12px;}.gap-16{gap:16px;}.flex-wrap{flex-wrap:wrap;}.flex-col{flex-direction:column;}
 .divider{height:1px;background:var(--sakura-100);margin:16px 0;}
 
-/* === SALES CHART === */
 .chart-tabs{display:flex;gap:6px;}
 .chart-tab{padding:6px 14px;border-radius:10px;font-size:12px;font-weight:600;cursor:pointer;border:1px solid var(--card-border);background:#FFFFFF;color:#9A4560;transition:all .18s;font-family:inherit;}
 .chart-tab.active{background:linear-gradient(135deg, #b6fff4 0%, #69ffe8 28%, #32d4be 52%, #0e9e8b 78%, #0b8575 100%);color:#3A2830;border-color:transparent;}
 
 .chart-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin-bottom:20px;}
 .summary-tile{padding:14px 16px;border-radius:14px;border:1px solid var(--card-border);background:var(--sakura-50);position:relative;overflow:hidden;cursor:pointer;transition:box-shadow .18s, border-color .18s;}
-/* Removed the ::before pseudo-elements that created the colored left edge stripes */
 .summary-tile:focus{outline:none;}
 .summary-tile:hover{border-color:var(--sakura-300);}
 
-/* Header row inside each tile: branch name on left, channel breakdown on right */
 .summary-header{display:flex;align-items:center;justify-content:flex-start;gap:22px;min-height:72px;}
 .summary-left{display:flex;flex-direction:column;align-items:flex-start;}
 .summary-branch{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.06em;}
@@ -97,7 +93,6 @@ body{font-family:'Inter','Segoe UI',system-ui,sans-serif;background:linear-gradi
 .summary-value{font-size:20px;font-weight:800;color:#3A2830;margin-top:6px;}
 .summary-share{font-size:11px;font-weight:600;color:var(--text-muted);margin-top:2px;}
 
-/* Active filter state for branch tile */
 .summary-tile.active-filter{box-shadow:0 0 0 2px var(--text-muted) inset; border-color:transparent;}
 .summary-tile.yashano.active-filter{box-shadow:0 0 0 2px var(--text-muted) inset;}
 
@@ -125,7 +120,6 @@ body{font-family:'Inter','Segoe UI',system-ui,sans-serif;background:linear-gradi
 .chart-tooltip{position:absolute;z-index:5;pointer-events:none;min-width:150px;padding:8px 10px;border:1px solid var(--card-border);border-radius:10px;background:#FFFFFF;box-shadow:0 8px 24px rgba(58,40,48,.12);font-size:11px;line-height:1.45;color:#5A4048;}
 .chart-tooltip strong{display:block;color:#3A2830;font-size:12px;margin-bottom:3px;}
 
-/* === VERTICAL FEEDBACK CHART === */
 .feedback-chart{display:flex;align-items:flex-end;justify-content:space-around;gap:12px;height:220px;padding:12px 8px 0;border-bottom:1px solid var(--sakura-100);position:relative;}
 .fb-col{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;height:100%;justify-content:flex-end;}
 .fb-bar{width:100%;max-width:56px;border:0;border-radius:8px 8px 0 0;transition:all .2s;position:relative;display:flex;align-items:flex-start;justify-content:center;padding-top:6px;color:#FFFFFF;font:inherit;font-size:11px;font-weight:700;cursor:pointer;}
@@ -145,7 +139,6 @@ body{font-family:'Inter','Segoe UI',system-ui,sans-serif;background:linear-gradi
 .feedback-dialog-rating{padding:2px 7px;border-radius:999px;background:var(--sakura-200);color:#9A4560;font-size:11px;font-weight:700;}
 .feedback-dialog-comment{margin-top:6px;font-size:13px;line-height:1.55;}
 
-/* === LANDING PAGE GALLERY === */
 .gallery-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;max-height:620px;overflow-y:auto;align-content:start;overscroll-behavior:contain;padding-right:6px;}
 .gallery-scroll-status{margin-top:12px;text-align:center;font-size:12px;font-weight:600;color:var(--text-muted);}
 .gallery-card{border:1px solid var(--card-border);border-radius:16px;overflow:hidden;background:#FFFFFF;}

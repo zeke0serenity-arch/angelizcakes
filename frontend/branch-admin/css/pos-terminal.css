@@ -1,6 +1,3 @@
-/* ============================================================
-   DESIGN TOKENS
-   ============================================================ */
 :root{
   --pink-50:#fcf6f7;
   --pink-100:#fff0f3;
@@ -39,9 +36,6 @@ body{
 a{text-decoration:none;color:inherit}
 button{font-family:inherit}
 
-/* ============================================================
-   HEADER
-   ============================================================ */
 .header{
   position:fixed;top:0;left:0;right:0;height:var(--header-h);
   display:flex;align-items:center;gap:18px;padding:0 28px;
@@ -73,9 +67,6 @@ button{font-family:inherit}
 .admin-role{font-size:10.5px;color:var(--muted);font-weight:500}
 .admin-profile .chev{width:14px;height:14px;color:var(--muted)}
 
-/* ============================================================
-   MAIN
-   ============================================================ */
 .main{display:flex;flex-direction:column}
 #ownerAdminViewMount .page{padding:20px clamp(14px,2vw,28px) 0;display:flex;flex-direction:column;gap:16px}
 
@@ -85,9 +76,6 @@ button{font-family:inherit}
 .date-chip{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 14px;border-radius:12px;background:#fff;border:1px solid var(--pink-150);color:var(--muted);font-size:12px;font-weight:600}
 .date-chip .ico{width:14px;height:14px;color:var(--pink-700)}
 
-/* ============================================================
-   KPI CARDS — SIMPLE
-   ============================================================ */
 .kpi-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
 .kpi-card{background:#fff;border:1px solid var(--pink-150);border-radius:16px;padding:16px;box-shadow:var(--shadow-sm);position:relative;overflow:hidden;transition:transform .22s,box-shadow .22s,border-color .22s}
 .kpi-card:hover{transform:translateY(-2px);box-shadow:var(--shadow-md);border-color:var(--pink-300)}
@@ -107,12 +95,8 @@ button{font-family:inherit}
 .kpi-value .unit{font-size:12px;font-weight:700;color:var(--muted);margin-left:4px}
 .kpi-foot{margin-top:6px;font-size:11px;color:var(--muted);font-weight:600}
 
-/* ============================================================
-   SPLIT LAYOUT
-   ============================================================ */
 .pos-layout{display:grid;grid-template-columns:1fr 380px;gap:16px;min-height:0;align-items:stretch}
 
-/* Product side */
 .product-side{background:#fff;border:1px solid var(--pink-150);border-radius:var(--radius);box-shadow:var(--shadow-sm);overflow:hidden;display:flex;flex-direction:column;max-height:calc(100vh - 280px);min-height:520px}
 .product-side-head{padding:14px 18px;border-bottom:1px solid var(--pink-150);display:flex;flex-direction:column;gap:10px;flex-shrink:0}
 .search-pos{position:relative}
@@ -150,7 +134,6 @@ button{font-family:inherit}
 .tile-name{font-size:11.5px;font-weight:800;color:var(--ink);line-height:1.25;min-height:29px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .tile-price{font-size:13px;font-weight:800;color:var(--pink-700);margin-top:auto}
 
-/* Cart side */
 .cart-side{background:#fff;border:1px solid var(--pink-150);border-radius:var(--radius);box-shadow:var(--shadow-sm);display:flex;flex-direction:column;max-height:calc(100vh - 280px);min-height:520px;overflow:hidden}
 .cart-head{padding:14px 16px;border-bottom:1px solid var(--pink-150);flex-shrink:0}
 .cart-title{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
@@ -192,7 +175,6 @@ button{font-family:inherit}
 .cart-item-remove:hover{background:#fdf0f3}
 .cart-item-remove .ico{width:14px;height:14px}
 
-/* Totals */
 .cart-totals{padding:14px 16px;border-top:1px solid var(--pink-150);background:#fff;flex-shrink:0}
 .totals-row{display:flex;justify-content:space-between;align-items:center;padding:4px 0;font-size:12.5px;font-weight:600;color:var(--ink-soft)}
 .totals-row .label{color:var(--muted)}
@@ -236,13 +218,11 @@ button{font-family:inherit}
 .receipt-email input{width:100%;height:36px;padding:0 10px;border:1px solid var(--pink-150);border-radius:9px;background:#fff;color:var(--ink);font:inherit;font-size:12px;outline:none}
 .receipt-email input:focus{border-color:var(--pink-400);box-shadow:0 0 0 3px rgba(255,143,163,.16)}
 
-/* Footer */
 .footer{margin:10px clamp(14px,2vw,28px) 0;padding:10px 0 14px;border-top:1px solid var(--pink-150);display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);font-weight:500}
 .footer-links{display:flex;gap:18px}
 .footer-links a{transition:color .2s;cursor:pointer}
 .footer-links a:hover{color:var(--pink-700)}
 
-/* Dropdowns */
 .dropdown-wrapper{position:relative}
 .dropdown-menu{position:absolute;top:calc(100% + 8px);background:#fff;border:1px solid var(--pink-150);border-radius:14px;box-shadow:0 15px 40px rgba(182,82,114,.18);padding:6px;min-width:230px;opacity:0;visibility:hidden;transform:translateY(-6px);transition:.2s;z-index:100}
 .dropdown-menu.show{opacity:1;visibility:visible;transform:translateY(0)}
@@ -253,7 +233,6 @@ button{font-family:inherit}
 .dropdown-divider{height:1px;background:var(--pink-150);margin:6px 4px}
 .dropdown-header{padding:8px 12px 6px;font-size:10px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
 
-/* Modals */
 .modal-backdrop{position:fixed;inset:0;background:rgba(61,42,48,.5);backdrop-filter:blur(2px);opacity:0;visibility:hidden;transition:.25s;z-index:210}
 .modal-backdrop.show{opacity:1;visibility:visible}
 .modal{position:fixed;top:50%;left:50%;transform:translate(-50%,-46%);width:min(560px,calc(100% - 32px));max-height:88vh;background:#fff;border-radius:18px;box-shadow:0 30px 60px rgba(0,0,0,.25);opacity:0;visibility:hidden;transition:.25s;z-index:211;display:flex;flex-direction:column;overflow:hidden}
@@ -281,7 +260,6 @@ button{font-family:inherit}
 .form-textarea{resize:vertical;min-height:70px}
 .form-select{appearance:none;background-image:url("data:image/svg+xml;charset=UTF-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23b65272' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center;background-size:14px;padding-right:34px}
 
-/* Receipt (on-screen) */
 .receipt{background:#fff;border:1px dashed var(--pink-300);border-radius:12px;padding:20px;font-family:'Courier New',monospace;font-size:12px;line-height:1.55;color:var(--ink);max-width:340px;margin:0 auto}
 .receipt-head{text-align:center;border-bottom:2px dashed var(--pink-300);padding-bottom:10px;margin-bottom:10px}
 .receipt-head .brand{font-size:15px;font-weight:800;color:var(--pink-700);letter-spacing:.05em}
@@ -292,7 +270,6 @@ button{font-family:inherit}
 .receipt-row.total-row{border-top:2px dashed var(--pink-300);padding-top:8px;margin-top:8px;font-size:14px;font-weight:800;color:var(--pink-700)}
 .receipt-footer{text-align:center;border-top:2px dashed var(--pink-300);padding-top:10px;margin-top:10px;font-size:10px;color:var(--muted);line-height:1.5}
 
-/* Toasts */
 .toast-container{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:10px;z-index:300;pointer-events:none;align-items:center}
 .toast{padding:12px 18px;background:var(--ink);color:#fff;border-radius:12px;font-size:13px;font-weight:600;box-shadow:0 10px 30px rgba(0,0,0,.2);opacity:0;transform:translateY(20px);transition:.3s;max-width:min(420px,calc(100vw - 32px));text-align:center}
 .toast.show{opacity:1;transform:translateY(0)}
@@ -300,9 +277,6 @@ button{font-family:inherit}
 .toast-error{background:#a8455f}
 .toast-info{background:var(--pink-700)}
 
-/* ============================================================
-   RESPONSIVE
-   ============================================================ */
 @media (max-width:1280px){
   .pos-layout{grid-template-columns:1fr 340px}
 }

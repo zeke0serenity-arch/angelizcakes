@@ -145,7 +145,6 @@
       if (kpiPkg) kpiPkg.innerHTML = `${bookings.length} <span class="unit">combined</span>`;
       if (kpiPkgFoot) kpiPkgFoot.textContent = `${bookings.length} branch package booking${bookings.length === 1 ? '' : 's'} recorded`;
 
-      // Reset comparison buckets
       salesData.weekly.rows.forEach(r => { r.cur = 0; r.prev = 0; });
       salesData.monthly.rows.forEach(r => { r.cur = 0; r.prev = 0; });
       salesData.yearly.rows.forEach(r => { r.cur = 0; r.prev = 0; });
@@ -231,7 +230,6 @@
         });
       });
 
-      // Stock Alerts (1 day before expiry)
       const parseLocalDateMs = raw => {
         const s = String(raw || '').slice(0, 10);
         const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
@@ -263,7 +261,6 @@
           : '<div class="alert-item"><span>All branch products are in stock.</span></div>';
       }
 
-      // Top Customers
       const topCustomers = [...customerTotals.values()].sort((a, b) => b.total - a.total).slice(0, 3);
       const custPanel = document.getElementById('topCustomerPanel');
       if (custPanel) {
@@ -278,7 +275,6 @@
         }
       }
 
-      // Top Products
       const topProducts = [...productTotals.values()].sort((a, b) => b.total - a.total).slice(0, 3);
       const prodPanel = document.getElementById('topProductPanel');
       if (prodPanel) {

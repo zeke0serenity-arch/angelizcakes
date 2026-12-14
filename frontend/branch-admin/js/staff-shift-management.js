@@ -1,9 +1,6 @@
 (function(){
   'use strict';
 
-  /* ============================================================
-     helpers
-     ============================================================ */
   const $  = (s, r=document) => r.querySelector(s);
   const $$ = (s, r=document) => Array.from(r.querySelectorAll(s));
   const esc = v => String(v==null?'':v).replace(/[&<>"']/g, c => (
@@ -35,9 +32,6 @@
     }, 3600);
   }
 
-  /* ============================================================
-     STATE
-     ============================================================ */
   let historyData = [];
   let branchStaff = [];
   let latestShiftRecord = null;
@@ -121,9 +115,6 @@
     if (viewBtn) viewBtn.disabled = false;
   }
 
-  /* ============================================================
-     RENDER HISTORY TABLE
-     ============================================================ */
   function renderHistory(errorMsg){
     const tbody = $('#historyBody');
     if (!tbody) return;
@@ -179,7 +170,6 @@
         }
       }
 
-      // Live auto-detected inventory issues
       const invItems = Array.isArray(invRes.items) ? invRes.items : [];
       const outOfStock = invItems.filter(i => Number(i.quantity || 0) <= 0).map(i => i.product?.name || i.productName || `Item #${i.productId}`);
       const lowStock = invItems.filter(i => {
@@ -204,7 +194,6 @@
         }
       }
 
-      // Auto-fill modal live metrics
       const posSum = posRes?.summary || posRes || {};
       const posTxVal = posSum.transactions ?? posRes?.todayTransactions;
       const posSalesVal = posSum.sales ?? posRes?.todaySales;
@@ -279,9 +268,6 @@
     }
   }
 
-  /* ============================================================
-     RENDER VIEW REPORT MODAL
-     ============================================================ */
   function renderViewReport(){
     if (!currentHandover) return;
     const h = currentHandover;
@@ -307,9 +293,6 @@
       '<div class="field"><label>Remarks / Other Matters</label><div style="font-weight:800;font-size:13px;line-height:1.6;">' + esc(h.remarks) + '</div></div>';
   }
 
-  /* ============================================================
-     OVERLAYS
-     ============================================================ */
   function showOverlay(sel){ const el = $(sel); if(el) el.classList.add('show'); }
   function hideOverlay(sel){ const el = $(sel); if(el) el.classList.remove('show'); }
 
@@ -331,9 +314,6 @@
     if(open.length) open[open.length - 1].classList.remove('show');
   });
 
-  /* ============================================================
-     ACTIONS
-     ============================================================ */
   $('#newHandoverBtn')?.addEventListener('click', () => {
     const staffInput = $('#hoStaff');
     if (staffInput) staffInput.value = getManagerName();
@@ -426,9 +406,6 @@
     }
   });
 
-  /* ============================================================
-     INIT
-     ============================================================ */
   window.refreshStaffShiftManagement = loadStaffShiftsFromDb;
   loadStaffShiftsFromDb();
 

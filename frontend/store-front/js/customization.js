@@ -93,7 +93,6 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
       });
       if (layerFallback.length) return layerFallback;
     }
-    // Graceful fallback to legacy layers/tiers options for Round & Heart if owner hasn't re-saved per-shape sizes yet
     if (shape === "Round" || shape === "Heart") {
       const legacyField = structure === "Tier" ? "tiers" : "layers";
       return getOptionsForFields([legacyField]);
@@ -121,10 +120,7 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
     "Details & Schedule"
   ];
 
-  // ============================================================
-  // WIZARD STATE
-  // ============================================================
-  let currentStep = 0; // 0..8
+  let currentStep = 0;
   let inSummary = false;
 
   const state = {
@@ -132,14 +128,13 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
     occasionCustom: "",
     theme: "",
     themeCustom: "",
-    structure: "", // "Layer" | "Tier"
-    shape: "", // "Round" | "Heart" | "Square" | ""
+    structure: "",
+    shape: "",
     shapeCustom: "",
-    // Step 4 — Size state
-    sizeMode: "predefined", // "predefined" | "custom_layer" | "custom_tier" | "optional_shape"
+    sizeMode: "predefined",
     useCustomSize: false,
-    predefinedSize: null, // { label, price, count } (used for Layer)
-    predefinedTiers: [null, null], // [{ label, price } | null] (used for Tier)
+    predefinedSize: null,
+    predefinedTiers: [null, null],
     customLayerDims: { length: "", width: "", height: "" },
     customTiers: [
       { length: "", width: "", height: "" },
@@ -150,25 +145,20 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
       { length: "", width: "", height: "" },
       { length: "", width: "", height: "" }
     ],
-    optionalShapeRef: null, // { file, url }
-    // Step 5 — Flavors
+    optionalShapeRef: null,
     flavorApplyAll: true,
     flavorSingle: "",
     flavorPerTier: [],
     flavorCustom: "",
-    // Step 6 — Base Frosting
     frostingApplyAll: true,
     frostingSingle: "",
     frostingPerTier: [],
     frostingCustom: "",
-    // Step 7 — Outer Finish
     outerFinish: "",
     outerFinishCustom: "",
-    // Step 8 — Add-ons (skippable)
     addOns: [],
     addOnsCustom: "",
     addOnsSkipped: false,
-    // Step 9 — Details & Schedule
     details: {
       dedication: "",
       customerName: "",
@@ -181,11 +171,11 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
       giftMessage: "",
       dateNeeded: "",
       timeNeeded: "",
-      fulfillment: "delivery", // "delivery" | "pickup"
+      fulfillment: "delivery",
       deliveryAddress: "",
       notes: ""
     },
-    referenceImages: [], // [{ file, url }]
+    referenceImages: [],
     liveShippingFee: 0
   };
 
@@ -512,9 +502,6 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
     return { customPriced, basePrice, shippingFee, promo, discountAmount, total };
   }
 
-  // ============================================================
-  // STEPPER & VALIDATION
-  // ============================================================
   function renderStepper() {
     stepper.innerHTML = STEP_LABELS.map((label, idx) => {
       const isCurrent = !inSummary && idx === currentStep;
@@ -550,7 +537,6 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
     }
     if (stepIdx === 3) {
       if (isOptionalShape()) {
-        // Custom shape fields are all optional — never block progression
         return "";
       }
       if (!state.useCustomSize) {
@@ -579,7 +565,6 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
         }
         return "";
       }
-      // Tiered custom dims
       if (!state.customTiers.length) return "Add at least one tier.";
       for (let i = 0; i < state.customTiers.length; i++) {
         const w = Number(state.customTiers[i].width);
@@ -627,7 +612,6 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
       return "";
     }
     if (stepIdx === 7) {
-      // Skippable
       return "";
     }
     if (stepIdx === 8) {
@@ -668,9 +652,6 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
     return "";
   }
 
-  // ============================================================
-  // SHARED UI BUILDERS
-  // ============================================================
   function buildOptionalInput(label, placeholder, value, onInput) {
     const wrap = document.createElement("div");
     wrap.className = "customization-wizard-custom-note";
@@ -779,9 +760,6 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
     return actions;
   }
 
-  // ============================================================
-  // STEP RENDERERS (STEPS 1–9)
-  // ============================================================
   function renderSimpleChoiceStep({ stepNum, title, subtitle, fields, selectedValue, customValue, customLabel, customPlaceholder, onSelect, onCustom }) {
     const panel = document.createElement("div");
     panel.className = "customization-step-panel";
@@ -801,7 +779,7 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "customization-wizard-option" + (selectedValue === opt.label ? " is-selected" : "");
-        btn.textContent = opt.label; // No prices on non-size steps
+        btn.textContent = opt.label;
         btn.addEventListener("click", () => {
           onSelect(opt.label);
           setStepError("");
@@ -834,7 +812,6 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
       <p class="customization-wizard-step-subtitle">Choose whether your cake is a single Layer or multi-Tier, then pick a shape or enter a custom shape.</p>
     `;
 
-    // Structure (2 choices only: Layer, Tier)
     const structBlock = document.createElement("div");
     structBlock.className = "customization-wizard-subblock";
     structBlock.innerHTML = `<div class="customization-wizard-sublabel">Cake Structure</div>`;
@@ -852,7 +829,6 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
           state.predefinedTiers = [null, null];
           state.useCustomSize = false;
           state.sizeMode = isOptionalShape() ? "optional_shape" : "predefined";
-          // Reset flavor/frosting per-tier states cleanly
           state.flavorApplyAll = true;
           state.flavorPerTier = [];
           state.frostingApplyAll = true;
@@ -866,7 +842,6 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
     structBlock.append(structGrid);
     panel.append(structBlock);
 
-    // Shape (3 fixed shapes: Round, Heart, Square)
     const shapeBlock = document.createElement("div");
     shapeBlock.className = "customization-wizard-subblock";
     shapeBlock.innerHTML = `<div class="customization-wizard-sublabel">Cake Shape</div>`;
@@ -893,7 +868,6 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
     shapeBlock.append(shapeGrid);
     panel.append(shapeBlock);
 
-    // Optional custom shape input (same as Step 1 & 2)
     panel.append(buildOptionalInput(
       "Other / custom shape (optional)",
       "e.g., Star, Number 18, Guitar, Custom silhouette…",
@@ -1064,7 +1038,6 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
         box.append(dimsRow);
       }
 
-      // Reference image (optional)
       const refField = document.createElement("div");
       refField.className = "customization-wizard-detail";
       const refLbl = document.createElement("label");
@@ -1120,7 +1093,6 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
       refField.append(refLbl, refInput, refPreview);
       box.append(refField);
 
-      // Note input field for additional info
       const noteField = document.createElement("label");
       noteField.className = "customization-wizard-detail";
       noteField.innerHTML = `<span>Additional Info / Note (optional)</span>`;
@@ -1159,7 +1131,6 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
       return;
     }
 
-    // Fixed Shape (Round / Heart / Square) flow with Custom Sizes toggle
     panel.innerHTML = `
       <p class="customization-wizard-step-eyebrow">Step 4 of 9</p>
       <h2 class="customization-wizard-step-title">${esc(state.shape)} ${esc(state.structure)} Sizes</h2>
@@ -1168,7 +1139,6 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
 
     const predefined = getPredefinedSizesFor(state.shape, state.structure);
 
-    // Custom sizes toggle button for the 3 static shapes
     panel.append(buildApplyAllToggle(
       "Custom sizes",
       state.useCustomSize,
@@ -1188,7 +1158,6 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
 
     if (!state.useCustomSize) {
       if (state.structure === "Tier") {
-        // Predefined Tier dropdown builder with Add Tier & Remove per tier, Tier 1 is bottom rule
         const preBox = document.createElement("div");
         preBox.className = "customization-wizard-custom-dims";
 
@@ -1304,7 +1273,6 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
         }
         panel.append(preBox);
       } else {
-        // Toggle OFF (Layer): show list of predefined sizes provided by Owner Admin
         const preLabel = document.createElement("div");
         preLabel.className = "customization-wizard-sublabel";
         preLabel.style.marginTop = "12px";
@@ -1347,7 +1315,6 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
         panel.append(grid);
       }
     } else {
-      // Toggle ON: show custom dimension fields
       const includeLength = isQuadShape();
       const customBox = document.createElement("div");
       customBox.className = "customization-wizard-custom-dims";
@@ -1392,7 +1359,6 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
         });
         customBox.append(row);
       } else {
-        // Tiered custom builder with Add Tier & Remove Tier, Tier 1 is bottom rule
         const head = document.createElement("div");
         head.className = "customization-wizard-dims-head";
         head.innerHTML = `
@@ -1696,7 +1662,6 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
     addInputField("Email address *", "customerEmail", "email", { placeholder: "name@example.com" });
     addInputField("Mobile number (09XXXXXXXXX) *", "contactNumber", "tel", { placeholder: "09171234567", maxLength: 16 });
 
-    // Ordering for someone else toggle
     const recToggle = buildApplyAllToggle("Ordering for someone else?", d.isForSomeoneElse, checked => {
       d.isForSomeoneElse = checked;
       renderCurrentStep();
@@ -1720,7 +1685,6 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
     grid.append(bookedHintRow);
     if (dateFieldObj?.input) window.angelizAttachBookedDateIndicator?.(dateFieldObj.input, bookedHintRow);
 
-    // Fulfillment pill cards (matches Checkout & Package Booking)
     const fulfWrap = document.createElement("div");
     fulfWrap.className = "customization-wizard-detail is-wide";
     fulfWrap.innerHTML = `<span>Delivery or pickup *</span>`;
@@ -1760,7 +1724,6 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
           getIsDelivery: () => state.details.fulfillment === "delivery",
           enforceRange: true,
           onQuote: quote => {
-            // ONLY update liveShippingFee — never hijack Step 9 into Summary!
             state.liveShippingFee = quote && quote.inRange && Number(quote.shippingFee) > 0
               ? Number(quote.shippingFee)
               : 0;
@@ -1784,7 +1747,6 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
       grid.append(pickupBox);
     }
 
-    // Reference images (up to 3, all image types, WebP optimized) — hidden for custom shape (already on Step 4)
     if (!customShapeFlow) {
       const refWrap = document.createElement("div");
       refWrap.className = "customization-wizard-detail is-wide";
@@ -1973,9 +1935,6 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
     }
   }
 
-  // ============================================================
-  // AI CAKE PREVIEW (2 selectable variations, no recreate)
-  // ============================================================
   function renderAiPreviewChoices(gridEl, noteEl, useRefWrap) {
     if (!gridEl) return;
     gridEl.replaceChildren();
@@ -2104,9 +2063,6 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
     }
   }
 
-  // ============================================================
-  // SUMMARY & BOOK ORDER
-  // ============================================================
   function buildPayloadSelections() {
     const addOnsCombined = [
       ...state.addOns,
@@ -2366,7 +2322,6 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
     });
   }
 
-  // Cleanup when leaving wizard view
   const handleViewChange = event => {
     if (event.detail?.view && event.detail.view !== "customization-wizard") {
       clearObjectUrls();

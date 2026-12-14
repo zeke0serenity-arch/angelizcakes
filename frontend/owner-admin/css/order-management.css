@@ -16,11 +16,9 @@ body{font-family:'Inter','Segoe UI',system-ui,sans-serif;background:linear-gradi
 .kpi-delta{font-size:12px;font-weight:600;margin-top:8px;}
 .kpi-delta.up{color:var(--teal-700);}
 
-/* KPI Inline Grid */
 .kpi-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 @media(max-width: 600px) { .kpi-grid { grid-template-columns: 1fr; } }
 
-/* Order Filter Toolbar */
 .order-filter-toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;}
 .order-filter-input{flex:1 1 240px;min-width:200px;height:40px;padding:0 14px;border:1px solid var(--card-border);border-radius:12px;background:#fff;color:var(--text-main);font-family:inherit;font-size:13px;}
 .order-filter-select{height:40px;padding:0 12px;border:1px solid var(--card-border);border-radius:12px;background:#fff;color:var(--text-main);font-family:inherit;font-size:13px;font-weight:600;cursor:pointer;}

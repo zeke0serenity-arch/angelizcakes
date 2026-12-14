@@ -1,5 +1,4 @@
 
-/* Sales data — weekly, monthly, yearly buckets keyed dynamically by created branch ID. */
 const _zeroArr = len => Array.from({ length: len }, () => 0);
 const salesData = {
   weekly: {
@@ -23,7 +22,7 @@ const channelLabels = {website:'Website', pos:'POS'};
 
 let dashboardBranches = [];
 let currentPeriod = 'weekly';
-let activeBranch = null; // null = show all created branches; string branch ID = filter to that branch
+let activeBranch = null;
 
 function escSalesText(value) {
   return String(value ?? '').replace(/[&<>"']/g, ch => ({
@@ -85,7 +84,6 @@ function renderSales(key){
     }
   }
 
-  /* ----- Line chart ----- */
   const svg = document.getElementById('salesLineChart');
   if (!svg) return;
 
@@ -206,7 +204,6 @@ function bindSalesChartTooltips(svg, viewWidth, viewHeight) {
 }
 
 function toggleBranch(branch){
-  // Clicking the active branch clears the filter; clicking a different one sets it.
   const branchId = String(branch);
   activeBranch = (activeBranch === branchId) ? null : branchId;
   renderSales(currentPeriod);
@@ -678,7 +675,6 @@ async function loadDashboardFromDb() {
       }
     }
 
-    // Hydrate feedback bars & modal samples from DB
     [1, 2, 3, 4, 5].forEach(r => { feedbackSamples[r] = []; });
     let ratingSum = 0;
     feedback.forEach(item => {
@@ -707,7 +703,6 @@ async function loadDashboardFromDb() {
     if (fbSub) fbSub.textContent = `Based on ${feedback.length} review${feedback.length === 1 ? '' : 's'} received`;
     if (fbAvg) fbAvg.textContent = feedback.length ? `${(ratingSum / feedback.length).toFixed(1)} / 5.0` : '0.0 / 5.0';
 
-    // Hydrate Expiring Soon table from InventoryLot
     const expBody = document.getElementById('expiringSoonRows');
     if (expBody) {
       const branchById = new Map(branches.map(b => [b.id, b.name]));
@@ -745,12 +740,10 @@ async function loadDashboardFromDb() {
       }
     }
 
-    // Hydrate Portfolio Gallery from DB (only on initial load or explicit upload/page change)
     if (portfolio !== null) {
       renderPortfolioGallery(portfolio, galleryRes.total ?? portfolio.length);
     }
 
-    // Sync salesData strictly to created branches and populate from orders/bookings
     const emptyArr = len => Array.from({ length: len }, () => 0);
     dashboardBranches = branches.map(b => ({
       id: String(b.id),

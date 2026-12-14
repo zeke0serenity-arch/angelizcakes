@@ -71,7 +71,6 @@
   let navigationQueue = Promise.resolve();
   let toastTimer;
 
-  // Keep sidebar interactions on the persistent shell while page views are replaced.
   function setStatus(message) {
     status.textContent = message;
   }

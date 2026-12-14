@@ -1,9 +1,5 @@
 "use strict";
 
-/**
- * Branch Admin-only API client & Auth Guard targeting /api/v1/admin/*.
- * Strictly separated from Storefront and Owner Admin request layers.
- */
 (function () {
   const API_BASE = "/api/v1";
   let csrfTokenCache = "";
@@ -155,7 +151,6 @@
     }
   }
 
-  // Hide portal until active admin/super_admin session is verified (prevents unauthenticated flash or Back-button rollback)
   document.documentElement.style.visibility = "hidden";
 
   function redirectToHomepage() {
@@ -219,19 +214,16 @@
     try {
       await mutateJson("POST", `${API_BASE}/auth/logout`, {});
     } catch (_err) {
-      // Proceed to clear local session state even if server already expired cookie
     }
     csrfTokenCache = "";
     authState = { authenticated: false, user: null, profile: null, branchId: null, branchName: "" };
     try {
       localStorage.removeItem("angeliz_pos_transactions");
     } catch (_err) {
-      // Ignore storage errors
     }
     redirectToHomepage();
   }
 
-  // Block browser Back-button / BFCache rollback after logout
   window.addEventListener("pageshow", async event => {
     if (event.persisted) {
       document.documentElement.style.visibility = "hidden";

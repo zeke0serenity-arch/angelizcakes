@@ -1,12 +1,10 @@
 "use strict";
 
-/* Data is supplied by the mock GET API before this script is loaded. */
 const storefront = window.storefrontData;
 if (!storefront || !Array.isArray(storefront.products) || !Array.isArray(storefront.categories)) {
   throw new Error("Storefront GET data is missing categories or products.");
 }
 
-/* Render the page's static menu, services, gallery, and business details. */
 function escapeHTML(value) {
   return String(value).replace(/[&<>"']/g, character => ({
     "&": "&amp;",
@@ -461,7 +459,6 @@ function renderHomepage() {
 if (document.getElementById("storefrontHome")) {
 renderHomepage();
 
-/* Keep the reference before-and-after comparison draggable and keyboard accessible. */
 const cakeComparison = document.getElementById("baBox");
 const cakeComparisonHandle = document.getElementById("baHandle");
 const cakeBeforeLabel = document.getElementById("baLabelL");
@@ -541,7 +538,6 @@ cakeComparisonHandle.addEventListener("keydown", event => {
 
 setCakeComparisonPosition(cakeComparisonPosition);
 
-/* Wire the horizontal rail arrows to the matching menu and service tracks. */
 document.querySelectorAll("[data-scroll-target]").forEach(button => {
   button.addEventListener("click", () => {
     const track = document.getElementById(button.dataset.scrollTarget);
@@ -553,7 +549,6 @@ document.querySelectorAll("[data-scroll-target]").forEach(button => {
   });
 });
 
-/* Move the featured images around the wheel, fading each one as it passes the focal point. */
 const heroStage = document.getElementById("ahStage");
 if (!heroStage) throw new Error("The hero carousel stage is missing.");
 
@@ -711,7 +706,6 @@ if (!reduceHeroMotion && storefront.heroSlides.length > 1) {
 }
 }
 
-/* Menu and service/package arrows reappear after five seconds without rail activity. */
 document.querySelectorAll("[data-horizontal-rail]").forEach(rail => {
   const controls = rail.querySelector("[data-rail-controls]");
   if (!controls) return;
@@ -735,7 +729,6 @@ document.querySelectorAll("[data-horizontal-rail]").forEach(rail => {
 });
 }
 
-/* Header navigation, search, favorites, and account interactions */
 window.__storefrontInteractionsLoaded = true;
 const navHeader = document.querySelector(".navbar");
 const navMenu = document.getElementById("navMenu");

@@ -2,7 +2,7 @@
   "use strict";
 
   const IMAGE_EXT_RE = /\.(apng|avif|bmp|gif|heic|heif|ico|jfif|jpe?g|png|svg|tiff?|webp)$/i;
-  const MAX_RAW_INPUT_BYTES = 25 * 1024 * 1024; // 25 MB safety cap before decoding
+  const MAX_RAW_INPUT_BYTES = 25 * 1024 * 1024;
 
   function isImageFile(file) {
     if (!file) return false;
@@ -52,7 +52,6 @@
           }
         };
       } catch (_err) {
-        // Fall back to HTMLImageElement (handles SVG and edge cases)
       }
     }
 
@@ -129,7 +128,6 @@
       let canvas = drawScaled(decoded.source, targetW, targetH);
       let encoded = await encodeCanvas(canvas, quality);
 
-      // Iteratively reduce quality / dimensions if still above maxBytes
       let attempts = 0;
       while (encoded.blob.size > maxBytes && attempts < 6) {
         attempts += 1;

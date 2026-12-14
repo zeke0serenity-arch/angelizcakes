@@ -223,7 +223,6 @@ body {
   }
 }
 
-/* Persistent sidebar styles for the shared admin shell. */
 .ac-sidebar {
   --ac-w-collapsed: var(--owner-admin-sidebar-collapsed, 64px);
   --ac-w-expanded: var(--owner-admin-sidebar-expanded, 248px);
@@ -688,7 +687,6 @@ body {
 }
 
 
-/* Owner Admin Sidebar Logout alignment */
 .ac-link.ac-logout {
   width: 100%;
   border: none;
@@ -698,9 +696,6 @@ body {
   cursor: pointer;
 }
 
-/* ============================================================
-   OWNER ADMIN SKELETON LOADING
-   ============================================================ */
 @keyframes oa-shimmer {
   0% { background-position: -200% 0; }
   100% { background-position: 200% 0; }
@@ -766,9 +761,6 @@ body {
   }
 }
 
-/* ============================================================
-   FLOATING MESSAGES & NOTIFICATIONS OVERLAYS (Owner & Branch)
-   ============================================================ */
 .owner-admin-icon-button .ac-icon-badge {
   position: absolute;
   top: -4px;
@@ -1238,7 +1230,6 @@ body {
   font-weight: 600;
 }
 
-/* Floating Notifications Popover */
 .ac-notif-popover {
   position: fixed;
   top: 72px;

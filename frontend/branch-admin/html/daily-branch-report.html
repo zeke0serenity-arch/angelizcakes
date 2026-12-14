@@ -1,8 +1,6 @@
 <main class="page daily-report-page">
-<!-- ==================== REPORT FORM ==================== -->
 <div class="report-shell">
 
-  <!-- Header -->
   <div class="report-header">
     <h1 class="report-title-main">
       <svg class="ico" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/><path d="M10 9H8"/></svg>
@@ -13,10 +11,8 @@
     </p>
   </div>
 
-  <!-- Body -->
   <form class="report-body" id="dailyReportForm">
 
-    <!-- 1. Branch Information -->
     <div class="report-section">
       <div class="section-head">
         <svg class="ico" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
@@ -40,7 +36,6 @@
       </div>
     </div>
 
-    <!-- 2. Product Inventory & Movement -->
     <div class="report-section accent-blue">
       <div class="section-head">
         <svg class="ico" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="M3.27 6.96 12 12.01l8.73-5.05"/><path d="M12 22.08V12"/></svg>
@@ -68,7 +63,6 @@
           </table>
         </div>
 
-        <!-- Live summary -->
         <div class="summary-strip">
           <div class="summary-card blue">
             <span class="sc-label">Products Tracked</span>
@@ -90,7 +84,6 @@
       </div>
     </div>
 
-    <!-- 3. Waste & Expired Report -->
     <div class="report-section accent-amber">
       <div class="section-head">
         <svg class="ico" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
@@ -123,7 +116,6 @@
       </div>
     </div>
 
-    <!-- 4. Notes -->
     <div class="report-section accent-mint">
       <div class="section-head">
         <svg class="ico" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
@@ -139,7 +131,6 @@
       </div>
     </div>
 
-    <!-- 5. Confirmation -->
     <label class="confirmation-box" for="confirmCheck">
       <input type="checkbox" id="confirmCheck" required>
       <span class="confirmation-text">
@@ -148,7 +139,6 @@
       </span>
     </label>
 
-    <!-- Footer -->
     <div class="report-footer">
       <button type="button" class="btn" id="cancelBtn">Cancel</button>
       <button type="submit" class="btn btn-primary" id="submitBtn">Submit Report</button>
@@ -157,7 +147,6 @@
   </form>
 </div>
 
-<!-- Success Overlay -->
 <div class="success-overlay" id="successOverlay">
   <div class="success-card">
     <div class="success-icon">
@@ -172,6 +161,5 @@
   </div>
 </div>
 
-<!-- Toasts -->
 <div class="toast-container" id="toastContainer"></div>
 </main>

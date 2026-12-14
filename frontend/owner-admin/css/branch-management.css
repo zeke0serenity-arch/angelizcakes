@@ -13,7 +13,6 @@ body{font-family:'Inter','Segoe UI',system-ui,sans-serif;background:linear-gradi
 .card{background:var(--card-bg);border:1px solid var(--card-border);border-radius:var(--radius);padding:22px;box-shadow:0 4px 20px rgba(212,122,151,0.06);}
 .card-title{font-size:15px;font-weight:700;color:#9A4560;margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;gap:10px;}
 
-/* KPI Grid - Separate cards, single row */
 .kpi-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;}
 @media(max-width:1000px){.kpi-grid{grid-template-columns:repeat(3,1fr);}}
 @media(max-width:768px){.kpi-grid{grid-template-columns:1fr;}}
@@ -25,7 +24,6 @@ body{font-family:'Inter','Segoe UI',system-ui,sans-serif;background:linear-gradi
 .admin-mode-tab{padding:9px 12px;border:0;border-radius:9px;background:transparent;color:var(--text-muted);font-family:inherit;font-size:12.5px;font-weight:700;cursor:pointer;transition:all .16s;}
 .admin-mode-tab.is-active{background:#FFFFFF;color:#9A4560;box-shadow:0 2px 8px rgba(154,69,96,0.12);}
 
-/* Show up to three branches at once and scroll when the list grows. */
 .branch-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;}
 .branch-grid[data-branch-count="1"]{grid-template-columns:minmax(0,1fr);}
 .branch-grid[data-branch-count="2"]{grid-template-columns:repeat(2,minmax(0,1fr));}
@@ -63,7 +61,6 @@ body{font-family:'Inter','Segoe UI',system-ui,sans-serif;background:linear-gradi
 .badge-amber{background:rgba(245,158,11,0.13);color:#B45309;border:1px solid rgba(245,158,11,0.35);}
 .badge-blue{background:#b6fff4;color:#3A2830;border:1px solid rgba(182, 255, 244,0.4);}
 
-/* === BRANCH SALES ANALYTICS & COMPARISON === */
 .chart-tabs{display:flex;gap:6px;flex-wrap:wrap;}
 .chart-tab{padding:6px 14px;border-radius:10px;font-size:12px;font-weight:600;cursor:pointer;border:1px solid var(--card-border);background:#FFFFFF;color:#9A4560;transition:all .18s;font-family:inherit;}
 .chart-tab.active{background:linear-gradient(135deg, #b6fff4 0%, #69ffe8 28%, #32d4be 52%, #0e9e8b 78%, #0b8575 100%);color:#3A2830;border-color:transparent;}
@@ -123,7 +120,6 @@ body{font-family:'Inter','Segoe UI',system-ui,sans-serif;background:linear-gradi
 .flex{display:flex;}.items-center{align-items:center;}.justify-between{justify-content:space-between;}
 .gap-8{gap:8px;}.gap-12{gap:12px;}.flex-wrap{flex-wrap:wrap;}.flex-col{flex-direction:column;}
 
-/* Modals */
 .modal-overlay{display:none;position:fixed;inset:0;background:rgba(58,40,48,0.4);backdrop-filter:blur(4px);z-index:1000;align-items:center;justify-content:center;padding:20px;}
 .modal-overlay.show{display:flex;}
 .modal{background:#FFFFFF;border-radius:20px;max-width:750px;width:100%;max-height:90vh;overflow-y:auto;box-shadow:0 20px 60px rgba(0,0,0,0.2);}
@@ -142,7 +138,6 @@ body{font-family:'Inter','Segoe UI',system-ui,sans-serif;background:linear-gradi
 .form-row{display:grid;grid-template-columns:1fr 1fr;gap:16px;}
 @media(max-width:600px){.form-row{grid-template-columns:1fr;}}
 
-/* Submitted Branch Reports Table & Details Modal */
 .sbr-ico{width:18px;height:18px;flex:0 0 auto;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;}
 .sbr-card{background:#FFFFFF;border:1px solid #f2e3e6;border-radius:18px;box-shadow:0 12px 32px rgba(182,82,114,.10);overflow:hidden;}
 .sbr-head{padding:16px 22px;background:linear-gradient(135deg,#fff0f3 0%,#f7ebf8 50%,#eaf5fc 100%);border-bottom:1px solid #f2e3e6;display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
@@ -274,7 +269,6 @@ table.sbr-data-table tfoot .sbr-cell.label{text-transform:uppercase;font-size:11
 @media(max-width:900px){.sbr-summary-grid{grid-template-columns:repeat(3,1fr);}}
 @media(max-width:640px){.sbr-summary-grid{grid-template-columns:repeat(2,1fr);}.sbr-modal{max-height:100vh;border-radius:0;width:100%;}.sbr-modal-foot{flex-direction:column;align-items:stretch;}.sbr-modal-foot-actions{flex-direction:column-reverse;}.sbr-modal-foot-actions .sbr-btn{width:100%;}}
 
-/* Legacy Report Block Styles */
 .report-block { background: #FFFFFF; border: 1px solid var(--card-border); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
 .report-block-title { font-size: 13px; font-weight: 700; color: #9A4560; margin-bottom: 12px; text-transform: uppercase; letter-spacing: 0.04em; border-bottom: 1px solid var(--sakura-100); padding-bottom: 8px; }
 .metric-row { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dashed var(--sakura-200); font-size: 13px; }
@@ -282,7 +276,6 @@ table.sbr-data-table tfoot .sbr-cell.label{text-transform:uppercase;font-size:11
 .metric-label { color: var(--text-muted); font-weight: 500; }
 .metric-value { font-weight: 700; color: #3A2830; }
 
-/* Production Status Control Toggle */
 .branch-prod-toggle-row {
   display: flex;
   align-items: center;

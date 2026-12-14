@@ -1,6 +1,4 @@
 
-  // ---------- DATA ----------
-  // Specialty offerings shown in the chart
   const channels = [
     { key:'cakes', label:'Custom Cakes', color:'#E8A0B5' },
     { key:'grazing', label:'Grazing Tables', color:'#0e9e8b' },
@@ -9,7 +7,6 @@
     { key:'bundles', label:'Food Bundles', color:'#0a6357' }
   ];
 
-  // Values per period: [custom cakes, grazing tables, pastry buffets, party packages, food bundles]
   const chartData = {
     today: [0, 0, 0, 0, 0],
     weekly: [0, 0, 0, 0, 0],
@@ -21,7 +18,6 @@
   let latestReceivedOrders = [];
   let latestReceivedBookings = [];
 
-  // KPI data per period (populated from PostgreSQL)
   const kpiData = {
     today:   { overallBeforeTax:'₱0.00', overallTaxed:'₱0.00', overallDelta:'From today\'s orders · 2% BIR tax', cakes:'₱0', cakesDelta:'Custom cake orders', packages:'₱0', packagesDelta:'Package bookings', posSales:'₱0', posSalesDelta:'Walk-in POS sales' },
     weekly:  { overallBeforeTax:'₱0.00', overallTaxed:'₱0.00', overallDelta:'Last 7 days · 2% BIR tax', cakes:'₱0', cakesDelta:'Custom cake orders', packages:'₱0', packagesDelta:'Package bookings', posSales:'₱0', posSalesDelta:'Walk-in POS sales' },
@@ -29,7 +25,6 @@
     yearly:  { overallBeforeTax:'₱0.00', overallTaxed:'₱0.00', overallDelta:'Current year · 2% BIR tax', cakes:'₱0', cakesDelta:'Custom cake orders', packages:'₱0', packagesDelta:'Package bookings', posSales:'₱0', posSalesDelta:'Walk-in POS sales' }
   };
 
-  // ---------- STATE ----------
   let reportPeriod = 'today';
 
   const _sym = () => window.angelizCurrencySymbol || '₱';
@@ -164,7 +159,6 @@
 
   document.getElementById('salesQuarterlyTaxYear')?.addEventListener('change', renderSalesQuarterlyTaxCard);
 
-  // ---------- OFFERING BAR CHART ----------
   const svg = document.getElementById('lineChart');
   const W = 800, H = 300;
   const padL = 64, padR = 24, padT = 24, padB = 44;
@@ -222,7 +216,6 @@
     return nice * mag;
   }
 
-  // ---------- PERIOD FILTER ----------
   const periodButtons = document.querySelectorAll('#periodBar .btn');
   function setPeriod(period) {
     reportPeriod = period;
@@ -403,7 +396,6 @@
     if (elPrevBar) elPrevBar.style.width = `${prev > 0 ? Math.round((prev / maxV) * 100) : 0}%`;
   }
 
-  // ---------- INIT ----------
   window.refreshOwnerSalesReports = loadSalesReportsFromDb;
   renderSalesQuarterlyTaxCard();
   setPeriod('today');

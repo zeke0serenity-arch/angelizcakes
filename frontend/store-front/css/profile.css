@@ -1,4 +1,3 @@
-/* Logged-in account actions */
 .profile-view-action,
 .profile-logout-action {
   display: flex;
@@ -68,7 +67,6 @@
   text-align: center;
 }
 
-/* Profile page fragment styles */
 .profile-fragment {
   width: min(1120px, 100%);
   margin: 0 auto;

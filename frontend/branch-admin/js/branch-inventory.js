@@ -1,9 +1,6 @@
 (function(){
   'use strict';
 
-  /* ============================================================
-     helpers
-     ============================================================ */
   const $  = (s, r=document) => r.querySelector(s);
   const $$ = (s, r=document) => Array.from(r.querySelectorAll(s));
 
@@ -64,9 +61,6 @@
   let deliverySeq = 1;
   let requestSeq = 1;
 
-  /* ============================================================
-     stock logic
-     ============================================================ */
   function totalQty(p){
     return inventoryStore.getAvailableQty(p);
   }
@@ -104,9 +98,6 @@
     return Math.max(p.reorder * 2 - onHand, p.reorder);
   }
 
-  /* ============================================================
-     render KPIs
-     ============================================================ */
   function renderKpis(){
     const units = catalog.reduce((sum, p) => sum + totalQty(p), 0);
 
@@ -134,9 +125,6 @@
       : 'Nothing expiring within 1 day';
   }
 
-  /* ============================================================
-     render product table
-     ============================================================ */
   function renderTable(){
     const term = $('#invSearch').value.toLowerCase().trim();
     const filter = $('#invFilter').value;
@@ -263,9 +251,6 @@
 
   window.refreshBranchInventory = () => Promise.all([loadInventoryFromDb(), loadBranchStockRequests()]);
 
-  /* ============================================================
-     overlays
-     ============================================================ */
   function showOverlay(sel){ const el = $(sel); if(el) el.classList.add('show'); }
   function hideOverlay(sel){ const el = $(sel); if(el) el.classList.remove('show'); }
 
@@ -287,16 +272,11 @@
     if(open.length) open[open.length - 1].classList.remove('show');
   });
 
-  /* ============================================================
-     product dropdowns
-     ============================================================ */
   function optionHtml(p, includeStockCount){
     const stockCount = includeStockCount ? ' — ' + totalQty(p) + ' in stock' : '';
     return '<option value="' + esc(p.id) + '">' + esc(p.name) + stockCount + '</option>';
   }
 
-  /* Log Delivery: previously delivered products first, then every
-     other product the owner created. */
   function fillDeliverySelect(){
     const delivered = catalog
       .filter(p => p.lastDelivery)
@@ -317,7 +297,6 @@
     $('#delProduct').innerHTML = html;
   }
 
-  /* Request Stock: products already requested before, most requested first. */
   function fillRequestSelect(){
     const counts = {};
     requests.forEach(r => { counts[r.productId] = (counts[r.productId] || 0) + 1; });
@@ -343,9 +322,6 @@
     $('#reqProduct').innerHTML = html;
   }
 
-  /* ============================================================
-     LOG DELIVERY
-     ============================================================ */
   function openDeliveryModal(){
     deliveryItems = [];
 
@@ -554,9 +530,6 @@
     }
   });
 
-  /* ============================================================
-     REQUEST STOCK
-     ============================================================ */
   function updateRequestInfo(){
     const productId = $('#reqProduct').value;
     const product = catalog.find(p => p.id === productId);
@@ -650,9 +623,6 @@
     }
   });
 
-  /* ============================================================
-     events
-     ============================================================ */
   $('#logDeliveryBtn').addEventListener('click', () => {
     activeReceivingStockReqId = null;
     openDeliveryModal();
@@ -669,9 +639,6 @@
   $('#invSearch').addEventListener('input', renderTable);
   $('#invFilter').addEventListener('change', renderTable);
 
-  /* ============================================================
-     MY STOCK REQUESTS (Branch <-> Owner round-trip)
-     ============================================================ */
   let activeReceivingStockReqId = null;
   let branchStockRequests = [];
 
@@ -762,9 +729,6 @@
     });
   }
 
-  /* ============================================================
-     init
-     ============================================================ */
   loadInventoryFromDb().then(loadBranchStockRequests);
 
 })();

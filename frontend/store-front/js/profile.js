@@ -10,7 +10,6 @@ function escapeProfileText(val) {
   return String(val ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 }
 
-/* Initialize profile forms and dashboard navigation on the standalone account page. */
 function renderProfileReviews(panel, reviews) {
   const placeholder = panel.querySelector(".profile-empty-state");
   if (placeholder) placeholder.remove();

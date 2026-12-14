@@ -20,14 +20,12 @@
 }
 .ico{width:18px;height:18px;flex-shrink:0;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 
-/* ---------- page ---------- */
 .page-main{max-width:1200px;margin:0 auto;padding:32px clamp(24px,4.5vw,72px) 64px}
 .page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;flex-wrap:wrap;margin-bottom:22px}
 .page-title{font-size:26px;font-weight:800;letter-spacing:-.5px}
 .page-sub{font-size:13px;color:var(--muted);margin-top:5px;max-width:620px;line-height:1.55}
 .top-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;position:relative}
 
-/* ---------- buttons ---------- */
 .btn-primary{
   padding:0 18px;height:44px;border-radius:12px;border:none;background:var(--grad-pink);color:#fff;
   font-size:12.5px;font-weight:800;cursor:pointer;box-shadow:0 6px 16px rgba(197,111,145,.3);
@@ -41,7 +39,6 @@
 }
 .btn-ghost:hover{background:var(--pink-50);border-color:var(--pink-300)}
 
-/* ---------- section card ---------- */
 .section-card{background:#fff;border:1px solid var(--pink-150);border-radius:16px;box-shadow:var(--shadow-sm);overflow:hidden;margin-bottom:20px}
 .section-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px;border-bottom:1px solid var(--pink-100);flex-wrap:wrap}
 .section-title{font-size:14.5px;font-weight:800;letter-spacing:-.2px;display:flex;align-items:center;gap:8px}
@@ -49,7 +46,6 @@
 .section-sub{font-size:11.5px;color:var(--muted);font-weight:600;margin-top:2px}
 .section-body{padding:18px 20px}
 
-/* ---------- tables ---------- */
 .table-wrap{width:100%;overflow-x:auto}
 .data-table{width:100%;border-collapse:separate;border-spacing:0;text-align:left;table-layout:fixed}
 .data-table th{
@@ -66,7 +62,6 @@
 .data-table td.num{text-align:right;font-variant-numeric:tabular-nums;font-weight:700;color:var(--ink)}
 .data-table th.num{text-align:right}
 
-/* ---------- status badges ---------- */
 .status-badge{padding:4px 10px;border-radius:999px;font-size:10.5px;font-weight:800;display:inline-block;white-space:nowrap}
 .badge-green{background:#b6fff4;color:#3A2830}
 .badge-amber{background:rgba(217,119,6,.14);color:#B45309}
@@ -75,7 +70,6 @@
 .badge-pink{background:rgba(234,154,178,.22);color:#9A4560}
 .badge-gray{background:rgba(138,119,128,.12);color:#6B5058}
 
-/* ---------- handover panel ---------- */
 .handover-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 .handover-box{background:var(--pink-50);border:1px solid var(--pink-150);border-radius:14px;padding:16px}
 .handover-title{font-size:12px;font-weight:800;color:var(--ink);margin-bottom:12px;display:flex;align-items:center;gap:6px}
@@ -86,7 +80,6 @@
 .handover-value{font-weight:800;color:var(--ink);font-variant-numeric:tabular-nums}
 .handover-cta{margin-top:14px;display:flex;justify-content:flex-end}
 
-/* ---------- modal ---------- */
 .modal-overlay{
   position:fixed;inset:0;background:rgba(58,40,48,.42);backdrop-filter:blur(3px);
   display:none;align-items:center;justify-content:center;padding:18px;z-index:220;
@@ -116,7 +109,6 @@
   padding:14px 22px;border-top:1px solid var(--pink-100);background:#FDFCFC;flex-shrink:0;
 }
 
-/* ---------- form ---------- */
 .field{margin-bottom:14px;min-width:0}
 .field > label{
   display:block;font-size:10.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;
@@ -139,7 +131,6 @@ textarea.inp{height:auto;min-height:78px;padding:11px 14px;resize:vertical;line-
 .inp:focus{border-color:var(--pink-400);box-shadow:0 0 0 3px rgba(234,154,178,.18)}
 .inp:read-only { background: var(--pink-50); color: var(--ink-soft); cursor: not-allowed; }
 
-/* Auto-fill block style (simulates read-only automatic data) */
 .auto-box {
   width: 100%; min-height: 44px; padding: 12px 14px; border-radius: 11px;
   border: 1px solid var(--pink-150); background: var(--pink-50); color: var(--ink-soft);
@@ -148,7 +139,6 @@ textarea.inp{height:auto;min-height:78px;padding:11px 14px;resize:vertical;line-
 
 .frow{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 
-/* ---------- toasts ---------- */
 .toast-wrap{position:fixed;right:18px;bottom:18px;z-index:1200;display:flex;flex-direction:column;gap:8px;max-width:calc(100vw - 36px)}
 .toast{
   display:flex;align-items:center;gap:9px;background:#fff;border:1px solid var(--pink-150);
@@ -161,7 +151,6 @@ textarea.inp{height:auto;min-height:78px;padding:11px 14px;resize:vertical;line-
 .toast.warn .toast-dot{background:var(--amber)}
 @keyframes slideIn{from{opacity:0;transform:translateX(14px)}}
 
-/* ---------- responsive ---------- */
 @media(max-width:900px){
   .page-title{font-size:22px}
   .handover-grid{grid-template-columns:1fr}

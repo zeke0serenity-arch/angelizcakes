@@ -415,7 +415,6 @@ JSON_FIELDS: dict[str, set[str]] = {
     "customcakerequest": {"tierDimensions", "stepNotes"},
 }
 
-# Maps model_name -> {field_name: is_optional} for Prisma Int / Int? columns
 INT_FIELDS: dict[str, dict[str, bool]] = {
     "customer": {"orderCount": False},
     "branchinventory": {"branchId": False, "productId": False, "quantity": False, "lowStockThreshold": False},
@@ -449,7 +448,6 @@ INT_LIST_FIELDS: dict[str, set[str]] = {
     "customer": {"favoriteProducts"},
 }
 
-# Maps model_name -> {field_name: is_optional} for Prisma Decimal / Decimal? columns
 DECIMAL_FIELDS: dict[str, dict[str, bool]] = {
     "customer": {"totalSpent": False},
     "branchinventory": {"price": False},
@@ -1843,7 +1841,6 @@ def receive_branch_inventory():
                 if product is None or not product.isActive:
                     raise ValueError("Select an active product")
 
-            # Enforce branch delivery cap: Branch Admins can only log up to the highest approved requested stock
             if identity.get("role") == "admin":
                 req_notifs = await transaction.notification.find_many(
                     where={
@@ -3725,7 +3722,6 @@ def create_pos_sale():
                     raise ValueError(
                         "Stock changed during checkout; refresh inventory and try again"
                     )
-                # FEFO deduction from non-expired InventoryLot rows (earliest-expiring batch first)
                 remaining_to_deduct = int(quantity)
                 today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
                 all_product_lots = await transaction.inventorylot.find_many(
@@ -4442,15 +4438,15 @@ OUT_OF_RANGE_DELIVERY_MESSAGE = (
     "or message us for special arrangements."
 )
 _DELIVERY_CORRIDOR_SPINE: list[tuple[float, float]] = [
-    (12.9742, 124.0058),  # Sorsogon City Centro
-    (12.9760, 123.8800),  # Castilla
-    (13.1483, 123.7124),  # Daraga
-    (13.139053, 123.742628),  # Legazpi City Centro (Main Branch)
-    (13.2358, 123.7764),  # Sto. Domingo / Bacacay
-    (13.3168, 123.7393),  # Malilipot
-    (13.3586, 123.7336),  # Tabaco City
-    (13.4005, 123.7042),  # Malinao
-    (13.4585, 123.6798),  # Tiwi Centro
+    (12.9742, 124.0058),
+    (12.9760, 123.8800),
+    (13.1483, 123.7124),
+    (13.139053, 123.742628),
+    (13.2358, 123.7764),
+    (13.3168, 123.7393),
+    (13.3586, 123.7336),
+    (13.4005, 123.7042),
+    (13.4585, 123.6798),
 ]
 
 
@@ -4470,7 +4466,6 @@ def _haversine_meters(lat1: float, lng1: float, lat2: float, lng2: float) -> flo
 def _point_to_segment_km(
     lat: float, lng: float, a: tuple[float, float], b: tuple[float, float]
 ) -> float:
-    # Approximate planar projection around 13.2 deg N for short corridor distances
     cos_lat = math.cos(math.radians(13.2))
     px, py = lng * 111.32 * cos_lat, lat * 110.574
     ax, ay = a[1] * 111.32 * cos_lat, a[0] * 110.574
@@ -4724,7 +4719,6 @@ def _search_addresses_osm(query: str) -> list[dict[str, Any]]:
         seen.add(key)
         results.append(item)
 
-    # 1. Photon biased to Sorsogon City Centro -> Tiwi Centro corridor
     try:
         params = urllib.parse.urlencode({
             "q": query,
@@ -4740,7 +4734,6 @@ def _search_addresses_osm(query: str) -> list[dict[str, Any]]:
     except Exception:
         logger.debug("Corridor Photon autocomplete lookup failed for %r", query)
 
-    # 2. If few results, also check broader Philippines via Nominatim so out-of-range places still give polite feedback
     if len(results) < 3:
         try:
             params = urllib.parse.urlencode({
@@ -4770,7 +4763,6 @@ def _search_addresses_osm(query: str) -> list[dict[str, Any]]:
         except Exception:
             logger.debug("Nominatim fallback lookup failed for %r", query)
 
-    # Sort in-range matches first
     results.sort(key=lambda item: (0 if item["inRange"] else 1))
     return results[:7]
 
@@ -5426,7 +5418,6 @@ def collection(resource_name: str):
                 update_lng=has_branch_lng,
             )
         if resource["model"] == "notification":
-            # Mark creator's own portal as read so branch stock requests don't self-notify
             await _ensure_notification_role_read_columns(client)
             is_owner_creator = identity.get("role") == "super_admin"
             await client.execute_raw(
@@ -5909,7 +5900,6 @@ def list_orders_and_bookings():
         if is_super_admin:
             order_where = where_branch
         else:
-            # Branch admins view all online booked cake orders plus their own branch's POS orders (view-only).
             order_where = {
                 "OR": [
                     {"branchId": branch_id},
@@ -6879,7 +6869,6 @@ DEFAULT_STOREFRONT_PACKAGES: list[dict[str, Any]] = [
 
 
 async def _ensure_default_catering_packages(client: Prisma) -> None:
-    # Auto-seeding disabled so database cleanups stay clean; packages are managed via Owner Admin.
     return None
 
 
@@ -8691,7 +8680,6 @@ def create_public_custom_cake_request():
             )
 
         raw_size_text = str(data.get("size") or "").strip()
-        # Extract the predefined size label (e.g. "Round Layer — 6\" x 4\"" -> "6\" x 4\"")
         size_label_part = raw_size_text.split("—", 1)[1].strip() if "—" in raw_size_text else raw_size_text
         is_custom_size = raw_size_text.lower().startswith("custom ")
         shape_note = ""
@@ -8717,7 +8705,6 @@ def create_public_custom_cake_request():
                 and raw_tier_dims
                 and all(isinstance(td, dict) and str(td.get("label") or "").strip() for td in raw_tier_dims)
             ):
-                # Sum server-side prices for each selected predefined tier size
                 tier_price_sum = Decimal("0.00")
                 for td in raw_tier_dims:
                     t_lbl = str(td.get("label") or "").strip()
@@ -8750,7 +8737,6 @@ def create_public_custom_cake_request():
             ),
             None,
         )
-        # Only predetermined sizes set a base price; custom sizes/shapes are confirmed by owner after submit
         record_data["sizePrice"] = predefined_base_price
         record_data["selectionBasePrice"] = predefined_base_price
         record_data["layers"] = str(data.get("layers") or "").strip() or None if is_layer_mode else None
@@ -9321,11 +9307,6 @@ def manage_branch_admins():
     return jsonify({"item": _serialize(item)}), 201
 
 
-
-# =============================================================================
-# SYSTEM SETTINGS, TRUSTED DEVICES, MFA VERIFY & LOGIN/LOGOUT SESSION AUDIT
-# =============================================================================
-
 _ALLOWED_CURRENCIES = {
     "PHP (₱)",
 }
@@ -9885,7 +9866,6 @@ def list_login_history():
     return jsonify({"items": _serialize(items)})
 
 
-
 @api.get("/public/booked-dates")
 def public_booked_dates():
     """Return counts of active upcoming scheduled orders & bookings per YYYY-MM-DD date."""
@@ -10140,7 +10120,6 @@ def send_customer_direct_message():
     except Exception:
         logger.exception("Could not send customer direct message")
         return _json_error("Could not send message", 500)
-
 
 
 @api.get("/admin/stock-requests")
