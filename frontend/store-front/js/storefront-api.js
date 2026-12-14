@@ -1152,9 +1152,8 @@
         entityId: String(entityId || "")
       });
     },
-    async generateCustomCakePreview() {
-      // Disabled while switching AI image generation provider.
-      return { disabled: true, imageDataUrl: "" };
+    generateCustomCakePreview(payload) {
+      return mutateJson("POST", `${API_BASE}/public/custom-cake-preview`, payload || {});
     },
     shippingAutocomplete(q) {
       return requestJson(`${API_BASE}/public/shipping/autocomplete?q=${encodeURIComponent(String(q || ""))}`);

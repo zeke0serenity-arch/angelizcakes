@@ -379,18 +379,6 @@
     updateShift(id, payload) {
       return mutateJson("PATCH", `${API_BASE}/admin/staff-shifts/${encodeURIComponent(id)}`, payload);
     },
-    createPackageBooking(payload) {
-      return mutateJson("POST", `${API_BASE}/public/catering-bookings`, {
-        branchId: authState.branchId || 1,
-        ...payload
-      });
-    },
-    createWalkInCakeOrder(payload) {
-      return mutateJson("POST", `${API_BASE}/admin/orders/walk-in`, {
-        branchId: authState.branchId || 1,
-        ...payload
-      });
-    },
     createOrderInquiry(payload) {
       return mutateJson("POST", `${API_BASE}/admin/inquiries`, {
         branchId: authState.branchId || undefined,

@@ -1582,94 +1582,6 @@ def public_product_image(image_id: int):
     return response
 
 
-@api.post("/admin/products/<string:sku>/images")
-def upload_product_image(sku: str):
-    permission_error = _authorize_resource(RESOURCES["inventory-lots"], write=True)
-    if permission_error:
-        return permission_error
-    identity = _current_identity()
-    branch_id = None
-    if identity["role"] == "admin":
-        try:
-            branch_id = _branch_id_for_identity(identity)
-        except ValueError as error:
-            return _json_error(str(error), 403)
-    csrf_error = _require_csrf()
-    if csrf_error:
-        return csrf_error
-    if request.content_length is not None and request.content_length > 3 * 1024 * 1024:
-        return _json_error("Product images must be no larger than 2 MB", 413)
-
-    upload = request.files.get("image")
-    if upload is None:
-        return _json_error("Choose an image to upload", 400)
-    content_type = upload.mimetype.lower()
-    allowed_types = {"image/jpeg", "image/png", "image/gif", "image/webp"}
-    if content_type not in allowed_types:
-        return _json_error("Upload a JPEG, PNG, GIF, or WebP image", 400)
-    image_bytes = upload.stream.read(2 * 1024 * 1024 + 1)
-    if not image_bytes or len(image_bytes) > 2 * 1024 * 1024:
-        return _json_error("Product images must be no larger than 2 MB", 400)
-    signature_matches = {
-        "image/jpeg": image_bytes.startswith(b"\xff\xd8\xff"),
-        "image/png": image_bytes.startswith(b"\x89PNG\r\n\x1a\n"),
-        "image/gif": image_bytes.startswith((b"GIF87a", b"GIF89a")),
-        "image/webp": image_bytes.startswith(b"RIFF") and image_bytes[8:12] == b"WEBP",
-    }
-    if not signature_matches[content_type]:
-        return _json_error("The uploaded file does not match its image type", 400)
-
-    async def create_product_image(client: Prisma):
-        product = await client.product.find_unique(
-            where={"sku": sku},
-            include={
-                "branchInventories": {"select": {"branchId": True}},
-            },
-        )
-        if product is None:
-            return "missing", None
-        if identity["role"] == "admin" and (
-            not product.branchInventories
-            or any(item.branchId != branch_id for item in product.branchInventories)
-        ):
-            return "forbidden", None
-        product_images = await _load_product_images(client, [product.id])
-        image_count = len(product_images)
-        primary_is_uploaded_image = any(
-            str(product.imageUrl or "").endswith(
-                f"/api/v1/product-images/{image['id']}/image"
-            )
-            for image in product_images
-        )
-        image_count += int(bool(product.imageUrl) and not primary_is_uploaded_image)
-        if image_count >= 5:
-            return "limit", None
-        image = await client.productimage.create(data={
-            "productId": product.id,
-            "imageData": base64.b64encode(image_bytes).decode("ascii"),
-            "contentType": content_type,
-            "sortOrder": image_count,
-        })
-        return "created", image
-
-    try:
-        status, image = _db(create_product_image)
-    except Exception:
-        logger.exception("Could not save product image for SKU %s", sku)
-        return _json_error("Could not save product image", 500)
-    if status == "missing":
-        return _json_error("Product not found", 404)
-    if status == "forbidden":
-        return _json_error("This product is not exclusive to your assigned branch", 403)
-    if status == "limit":
-        return _json_error("A product may have no more than 5 images", 400)
-    _CATALOG_CACHE.clear()
-    return jsonify({
-        "imageUrl": f"/api/v1/product-images/{image.id}/image",
-        "sortOrder": image.sortOrder,
-    }), 201
-
-
 @api.post("/admin/stock-requests")
 def create_stock_request():
     permission_error = _authorize_resource(RESOURCES["inventory-lots"], write=True)
@@ -2209,80 +2121,6 @@ def customer_custom_cake_reference_image(image_id: int):
     response.headers["Cache-Control"] = "private, no-store"
     response.headers["X-Content-Type-Options"] = "nosniff"
     return response
-
-
-@api.post("/admin/support-tickets/<string:ticket_id>/attachments")
-def upload_support_ticket_attachment(ticket_id: str):
-    resource = RESOURCES["support-attachments"]
-    permission_error = _authorize_resource(resource, write=True)
-    if permission_error:
-        return permission_error
-    csrf_error = _require_csrf()
-    if csrf_error:
-        return csrf_error
-    if request.content_length is not None and request.content_length > 5 * 1024 * 1024 + 128 * 1024:
-        return _json_error("Support attachments must be no larger than 5 MB", 413)
-
-    upload = request.files.get("file")
-    if upload is None:
-        return _json_error("Choose a file to upload", 400)
-    content_type = (upload.mimetype or "").lower()
-    allowed_types = {
-        "application/pdf",
-        "image/jpeg",
-        "image/png",
-        "image/gif",
-        "image/webp",
-    }
-    if content_type not in allowed_types:
-        return _json_error("Upload a PDF, JPEG, PNG, GIF, or WebP file", 400)
-    file_bytes = upload.stream.read(5 * 1024 * 1024 + 1)
-    if not file_bytes or len(file_bytes) > 5 * 1024 * 1024:
-        return _json_error("Support attachments must be no larger than 5 MB", 400)
-    signature_matches = {
-        "application/pdf": file_bytes.startswith(b"%PDF-"),
-        "image/jpeg": file_bytes.startswith(b"\xff\xd8\xff"),
-        "image/png": file_bytes.startswith(b"\x89PNG\r\n\x1a\n"),
-        "image/gif": file_bytes.startswith((b"GIF87a", b"GIF89a")),
-        "image/webp": file_bytes.startswith(b"RIFF") and file_bytes[8:12] == b"WEBP",
-    }
-    if not signature_matches[content_type]:
-        return _json_error("The uploaded file does not match its file type", 400)
-
-    file_name = os.path.basename((upload.filename or "").replace("\\", "/"))
-    file_name = re.sub(r"[^A-Za-z0-9._ -]", "_", file_name).strip()[:180]
-    if not file_name:
-        return _json_error("The uploaded file must have a valid file name", 400)
-    storage_key = f"support-ticket/{ticket_id}/{secrets.token_urlsafe(24)}"
-
-    async def create_attachment(client: Prisma):
-        identity = _current_identity()
-        branch_id = _branch_id_for_identity(identity) if identity else None
-        ticket_where: dict[str, Any] = {"id": ticket_id}
-        if identity and identity.get("role") == "admin":
-            ticket_where["branchId"] = branch_id
-        ticket = await client.supportticket.find_first(where=ticket_where)
-        if ticket is None:
-            return None
-        return await client.supportticketattachment.create(data={
-            "ticketId": ticket_id,
-            "fileName": file_name,
-            "storageKey": storage_key,
-            "contentType": content_type,
-            "fileData": base64.b64encode(file_bytes).decode("ascii"),
-        })
-
-    try:
-        attachment = _db(create_attachment)
-    except Exception:
-        logger.exception("Could not save an attachment for support ticket %s", ticket_id)
-        return _json_error("Could not save the support attachment", 500)
-    if attachment is None:
-        return _json_error("Support ticket not found", 404)
-    item = _serialize(attachment)
-    item["fileUrl"] = f"/api/v1/admin/support-attachments/{item['id']}/file"
-    item.pop("fileData", None)
-    return jsonify({"item": item}), 201
 
 
 @api.get("/admin/support-attachments/<int:attachment_id>/file")
@@ -2953,7 +2791,7 @@ def login():
     email = data.get("email", data.get("username"))
     password = data.get("password")
     requested_role = data.get("role")
-    if not isinstance(email, str) or not isinstance(password, str):
+    if not isinstance(email, str) or not isinstance(password, str) or not email.strip() or not password:
         return _json_error("email and password are required", 400)
     rate_error = _check_auth_rate_limit(email)
     if rate_error:
@@ -3178,9 +3016,41 @@ def logout():
 
 
 @api.get("/auth/me")
-@_authenticated()
 def current_user():
-    return jsonify({"user": _current_identity()})
+    identity = _current_identity()
+    if identity is None:
+        return jsonify({"authenticated": False, "user": None})
+    if identity.get("role") == "customer" and identity.get("id"):
+        try:
+            async def _check_active(client: Prisma):
+                return await client.customer.find_unique(
+                    where={"id": int(identity["id"])},
+                )
+            cust = _db(_check_active)
+            if cust is None or not cust.isActive or cust.isBlocked:
+                session.clear()
+                return _json_error("Your account has been suspended. Please contact the bakery.", 403)
+        except Exception:
+            logger.exception("Could not verify customer account status")
+            return _json_error("Service temporarily unavailable", 503)
+    elif identity.get("role") == "admin" and identity.get("id"):
+        try:
+            async def _check_admin_active(client: Prisma):
+                adm = await client.admin.find_unique(where={"id": int(identity["id"])})
+                if adm is None or not adm.isActive:
+                    return False
+                if adm.assignedBranchId is not None:
+                    br = await client.branch.find_unique(where={"id": int(adm.assignedBranchId)})
+                    if br is None or not br.isActive:
+                        return False
+                return True
+            if not _db(_check_admin_active):
+                session.clear()
+                return _json_error("Your branch admin account or branch is no longer active.", 401)
+        except Exception:
+            logger.exception("Could not verify admin account status")
+            return _json_error("Service temporarily unavailable", 503)
+    return jsonify({"authenticated": True, "user": identity})
 
 
 @api.get("/admin/profile")
@@ -3418,79 +3288,6 @@ class AdminAccountConflict(Exception):
     pass
 
 
-def _admin_account_response(account: Any) -> dict[str, Any]:
-    return {
-        "id": account.id,
-        "username": account.email,
-        "assignedBranchId": account.assignedBranchId,
-        "permissions": account.permissions,
-        "isActive": account.isActive,
-        "mustChangePassword": account.mustChangePassword,
-        "lastLogin": account.lastLogin,
-        "createdAt": account.createdAt,
-        "updatedAt": account.updatedAt,
-    }
-
-
-def _admin_user_payload(*, creating: bool) -> tuple[dict[str, Any] | None, Any]:
-    data = request.get_json(silent=True)
-    if not isinstance(data, dict):
-        return None, _json_error("A JSON object is required", 400)
-    allowed = {"username", "assignedBranchId", "permissions", "isActive"}
-    if creating:
-        allowed.add("password")
-    else:
-        allowed.add("password")
-    if set(data) - allowed:
-        return None, _json_error("Unsupported administrator account fields", 400)
-    username = data.get("username")
-    if creating and (
-        not isinstance(username, str)
-        or not username.strip()
-    ):
-        return None, _json_error("An administrator email is required", 400)
-    if username is not None and (
-        not isinstance(username, str)
-        or not username.strip()
-        or "@" not in username
-        or any(character.isspace() for character in username)
-    ):
-        return None, _json_error("A valid administrator email is required", 400)
-    password = data.get("password")
-    if creating and (not isinstance(password, str) or len(password) < 14):
-        return None, _json_error("Password must contain at least 14 characters", 400)
-    if password is not None and (
-        not isinstance(password, str) or len(password) < 14
-    ):
-        return None, _json_error("Password must contain at least 14 characters", 400)
-    branch_id = data.get("assignedBranchId")
-    if branch_id is not None and (
-        not isinstance(branch_id, int) or isinstance(branch_id, bool)
-    ):
-        return None, _json_error("assignedBranchId must be an integer", 400)
-    if not creating and "assignedBranchId" in data and branch_id is None:
-        return None, _json_error("An assigned branch is required", 400)
-    if creating and branch_id is None:
-        return None, _json_error("An assigned branch is required", 400)
-    permissions = data.get("permissions")
-    if permissions is not None and (
-        not isinstance(permissions, list)
-        or any(
-            not isinstance(permission, str) or permission not in ADMIN_PERMISSIONS
-            for permission in permissions
-        )
-        or len(permissions) != len(set(permissions))
-    ):
-        return None, _json_error("One or more administrator permissions are invalid", 400)
-    is_active = data.get("isActive")
-    if is_active is not None and not isinstance(is_active, bool):
-        return None, _json_error("isActive must be a boolean", 400)
-    cleaned = dict(data)
-    if username is not None:
-        cleaned["username"] = username.strip().lower()
-    return cleaned, None
-
-
 def _require_super_admin():
     identity = _current_identity()
     if identity is None:
@@ -3500,290 +3297,6 @@ def _require_super_admin():
     if identity.get("mustChangePassword"):
         return None, _json_error("Change the temporary password before continuing", 403)
     return identity, None
-
-
-@api.route("/admin/accounts", methods=["GET", "POST"])
-def admin_accounts():
-    identity, permission_error = _require_super_admin()
-    if permission_error:
-        return permission_error
-    csrf_error = _require_csrf()
-    if csrf_error:
-        return csrf_error
-
-    if request.method == "GET":
-        async def list_accounts(client: Prisma):
-            return await client.admin.find_many()
-
-        try:
-            accounts = _db(list_accounts)
-        except Exception:
-            logger.exception("Could not list administrator accounts")
-            return _json_error("Could not load administrator accounts", 500)
-        return jsonify({"items": _serialize([
-            _admin_account_response(account) for account in accounts
-        ])})
-
-    data, error = _admin_user_payload(creating=True)
-    if error:
-        return error
-
-    async def create_account(client: Prisma):
-        async with client.tx(max_wait=10_000, timeout=30_000) as transaction:
-            existing_account = await transaction.admin.find_unique(
-                where={"email": data["username"]}
-            )
-            if existing_account is not None:
-                raise AdminAccountConflict(
-                    "An administrator account with this email already exists"
-                )
-            branch = await transaction.branch.find_unique(
-                where={"id": data["assignedBranchId"]}
-            )
-            if branch is None or not branch.isActive:
-                raise ValueError("Selected branch is unavailable")
-            account = await transaction.admin.create(data={
-                "email": data["username"],
-                "password": generate_password_hash(data["password"]),
-                "permissions": data.get("permissions", []),
-                "assignedBranchId": data["assignedBranchId"],
-                "isActive": data.get("isActive", True),
-                "mustChangePassword": True,
-            })
-            await _write_audit_log(
-                transaction,
-                identity,
-                "admin_account_created",
-                "Admin",
-                account.id,
-                account.assignedBranchId,
-                {"after": _admin_account_response(account)},
-            )
-            return account
-
-    try:
-        account = _db(create_account)
-    except AdminAccountConflict as exception:
-        return _json_error(str(exception), 409)
-    except ValueError as exception:
-        return _json_error(str(exception), 400)
-    except Exception:
-        logger.exception("Could not create administrator account")
-        return _json_error("Could not create administrator account", 500)
-    return jsonify({"item": _admin_account_response(account)}), 201
-
-
-@api.route("/admin/accounts/<int:account_id>", methods=["PATCH", "DELETE"])
-def admin_account(account_id: int):
-    identity, permission_error = _require_super_admin()
-    if permission_error:
-        return permission_error
-    csrf_error = _require_csrf()
-    if csrf_error:
-        return csrf_error
-
-    data: dict[str, Any] = {}
-    if request.method == "PATCH":
-        data, error = _admin_user_payload(creating=False)
-        if error:
-            return error
-
-    async def update_account(client: Prisma):
-        async with client.tx() as transaction:
-            account = await transaction.admin.find_unique(where={"id": account_id})
-            if account is None:
-                return None
-            before = _admin_account_response(account)
-            if request.method == "DELETE":
-                await transaction.admin.delete(where={"id": account_id})
-                await _write_audit_log(
-                    transaction,
-                    identity,
-                    "admin_account_deleted",
-                    "Admin",
-                    account.id,
-                    account.assignedBranchId,
-                    {"before": before},
-                )
-                return {"deleted": True}
-
-            update_data: dict[str, Any] = {}
-            if data.get("username") and data["username"] != account.email:
-                existing_account = await transaction.admin.find_unique(
-                    where={"email": data["username"]}
-                )
-                if existing_account is not None:
-                    raise AdminAccountConflict(
-                        "An administrator account with this email already exists"
-                    )
-            for key, model_field in (
-                ("username", "email"),
-                ("permissions", "permissions"),
-                ("assignedBranchId", "assignedBranchId"),
-                ("isActive", "isActive"),
-            ):
-                if key in data:
-                    update_data[model_field] = data[key]
-            if "password" in data:
-                update_data["password"] = generate_password_hash(data["password"])
-                update_data["mustChangePassword"] = True
-            if "assignedBranchId" in update_data:
-                branch = await transaction.branch.find_unique(
-                    where={"id": update_data["assignedBranchId"]}
-                )
-                if branch is None or not branch.isActive:
-                    raise ValueError("Selected branch is unavailable")
-            updated = await transaction.admin.update(
-                where={"id": account_id},
-                data=update_data,
-            )
-            await _write_audit_log(
-                transaction,
-                identity,
-                "admin_account_updated",
-                "Admin",
-                updated.id,
-                updated.assignedBranchId,
-                {
-                    "before": before,
-                    "after": _admin_account_response(updated),
-                    "passwordReset": "password" in data,
-                },
-            )
-            return {"item": _admin_account_response(updated)}
-
-    try:
-        result = _db(update_account)
-    except AdminAccountConflict as exception:
-        return _json_error(str(exception), 409)
-    except ValueError as exception:
-        return _json_error(str(exception), 400)
-    except Exception:
-        logger.exception("Could not update administrator account %s", account_id)
-        return _json_error("Could not update administrator account", 500)
-    if result is None:
-        return _json_error("Administrator account not found", 404)
-    return jsonify(result)
-
-
-@api.post("/admin/branches/<int:branch_id>/manager-access")
-def assign_branch_manager_access(branch_id: int):
-    identity, permission_error = _require_super_admin()
-    if permission_error:
-        return permission_error
-    csrf_error = _require_csrf()
-    if csrf_error:
-        return csrf_error
-
-    data = request.get_json(silent=True)
-    if not isinstance(data, dict) or set(data) != {"staffId", "password"}:
-        return _json_error("staffId and password are required", 400)
-    staff_id = data["staffId"]
-    password = data["password"]
-    if not isinstance(staff_id, str) or not staff_id.strip():
-        return _json_error("A staff member is required", 400)
-    if not isinstance(password, str) or not 14 <= len(password) <= 128:
-        return _json_error("Temporary password must be between 14 and 128 characters", 400)
-
-    async def assign_manager(client: Prisma):
-        async with client.tx(max_wait=10_000, timeout=30_000) as transaction:
-            branch = await transaction.branch.find_unique(where={"id": branch_id})
-            if branch is None or not branch.isActive:
-                raise ValueError("Selected branch is unavailable")
-            staff = await transaction.staffmember.find_unique(where={"id": staff_id})
-            if staff is None:
-                return None, None
-            if str(staff.status or "").lower() != "active":
-                raise ValueError("Only active staff can be assigned as branch managers")
-            email = (staff.email or "").strip().lower()
-            if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
-                raise ValueError("The selected staff member must have a valid email address")
-
-            customer = await transaction.customer.find_unique(where={"email": email})
-            super_admin = await transaction.superadmin.find_unique(where={"email": email})
-            if customer is not None or super_admin is not None:
-                raise AdminAccountConflict(
-                    "This email is already used by another account role; use a different staff email"
-                )
-
-            account = await transaction.admin.find_unique(where={"email": email})
-            staff_before = {
-                "id": staff.id,
-                "branchId": staff.branchId,
-                "role": staff.role,
-                "email": staff.email,
-            }
-            updated_staff = await transaction.staffmember.update(
-                where={"id": staff_id},
-                data=_prepare_model_data("staffmember", {
-                    "branchId": branch_id,
-                    "role": "Branch Manager",
-                    "email": email,
-                }, creating=False),
-            )
-            account_data = {
-                "password": generate_password_hash(password),
-                "permissions": [
-                    "manage_orders",
-                    "manage_inventory",
-                    "view_customers",
-                    "view_reports",
-                ],
-                "assignedBranchId": branch_id,
-                "isActive": True,
-                "mustChangePassword": True,
-            }
-            if account is None:
-                account = await transaction.admin.create(data={
-                    "email": email,
-                    **account_data,
-                })
-                action = "branch_manager_account_created"
-                before = None
-            else:
-                before = _admin_account_response(account)
-                account = await transaction.admin.update(
-                    where={"id": account.id},
-                    data=account_data,
-                )
-                action = "branch_manager_account_reassigned"
-            await _write_audit_log(
-                transaction,
-                identity,
-                action,
-                "Admin",
-                account.id,
-                branch_id,
-                {
-                    "before": before,
-                    "after": _admin_account_response(account),
-                    "staffBefore": staff_before,
-                    "staffAfter": {
-                        "id": updated_staff.id,
-                        "branchId": updated_staff.branchId,
-                        "role": updated_staff.role,
-                        "email": updated_staff.email,
-                    },
-                    "passwordReset": True,
-                },
-            )
-            return updated_staff, account
-
-    try:
-        staff, account = _db(assign_manager)
-    except AdminAccountConflict as error:
-        return _json_error(str(error), 409)
-    except ValueError as error:
-        return _json_error(str(error), 400)
-    except Exception:
-        logger.exception("Could not assign a branch manager for branch %s", branch_id)
-        return _json_error("Could not assign the branch manager or create credentials", 500)
-    if staff is None or account is None:
-        return _json_error("Staff member not found", 404)
-    return jsonify({
-        "staff": _serialize(staff),
-        "account": _admin_account_response(account),
-    }), 201
 
 
 def _authorize_resource(resource: dict[str, Any], write: bool = False):
@@ -4401,11 +3914,6 @@ def get_pos_summary():
         logger.exception("Could not load POS totals for branch %s", branch_id)
         return _json_error("Could not load POS totals", 500)
     return jsonify({"summary": summary})
-
-
-@api.post("/admin/orders/walk-in")
-def create_admin_walk_in_cake_order():
-    return _json_error("Cake and package bookings are strictly for registered customer accounts on the Storefront.", 403)
 
 
 @api.get("/admin/branch-reports/summary")
@@ -6992,192 +6500,6 @@ def _send_quote_confirmation_email(
         return False
 
 
-@api.patch("/admin/orders/<int:order_id>/confirm")
-def confirm_owner_order_quote(order_id: int):
-    auth_error = _authorize_resource(RESOURCES["orders"], write=True)
-    if auth_error:
-        return auth_error
-    csrf_error = _require_csrf()
-    if csrf_error:
-        return csrf_error
-    identity = _current_identity()
-    if identity["role"] != "super_admin":
-        return _json_error("Only owner administrators can confirm order quotes", 403)
-
-    data = request.get_json(silent=True) or {}
-    if not isinstance(data, dict):
-        return _json_error("A JSON object is required", 400)
-    raw_amount = data.get("totalAmount") if "totalAmount" in data else data.get("confirmedAmount")
-    raw_base_price = data.get("basePrice")
-    raw_shipping_fee = data.get("shippingFee")
-    confirmed_amount = None
-    base_price = None
-    shipping_fee = None
-    if raw_shipping_fee not in (None, ""):
-        try:
-            shipping_fee = Decimal(str(raw_shipping_fee)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        except (TypeError, ValueError, InvalidOperation):
-            return _json_error("Shipping fee must be a valid number", 400)
-        if not shipping_fee.is_finite() or shipping_fee < 0:
-            return _json_error("Shipping fee must be zero or greater", 400)
-    if raw_base_price not in (None, ""):
-        try:
-            base_price = Decimal(str(raw_base_price)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        except (TypeError, ValueError, InvalidOperation):
-            return _json_error("Base price must be a valid number", 400)
-        if not base_price.is_finite() or base_price <= 0:
-            return _json_error("Base price must be greater than zero", 400)
-    if raw_amount not in (None, ""):
-        try:
-            confirmed_amount = Decimal(str(raw_amount)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        except (TypeError, ValueError, InvalidOperation):
-            return _json_error("Confirmed amount must be a valid number", 400)
-        if not confirmed_amount.is_finite() or confirmed_amount <= 0:
-            return _json_error("Confirmed amount must be greater than zero", 400)
-    if base_price is not None:
-        confirmed_amount = (base_price + (shipping_fee or Decimal("0.00"))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-
-    async def apply_confirm(client: Prisma):
-        existing = await client.order.find_unique(
-            where={"id": order_id},
-            include={"items": {"include": {"product": True, "customCakeRequest": True}}},
-        )
-        if existing is None:
-            return None
-        if str(existing.status or "").lower() == "cancelled":
-            raise ValueError("Cancelled orders cannot be confirmed")
-        next_status = existing.status if str(existing.status or "").lower() in {"processing", "ready", "completed"} else "confirmed"
-        update_data: dict[str, Any] = {
-            "status": next_status,
-            "updatedBy": identity.get("email"),
-        }
-        if base_price is not None:
-            active_promos = await client.promotion.find_many(where={"isActive": True})
-            promo_targets: list[str] = []
-            for it in (existing.items or []):
-                if getattr(it, "customCakeRequest", None) is not None:
-                    promo_targets.extend([
-                        str(it.customCakeRequest.occasion or "").strip(),
-                        "Custom Cake",
-                        "Custom Cakes",
-                    ])
-                if getattr(it, "product", None) is not None:
-                    promo_targets.extend([
-                        str(it.product.subCategory or "").strip(),
-                        str(it.product.category or "").strip(),
-                        str(it.product.name or "").strip(),
-                    ])
-            if not promo_targets and str(existing.orderType or "").lower() == "custom-cake":
-                promo_targets = ["Custom Cake", "Custom Cakes"]
-            promo_disc = _compute_best_promo_discount(
-                active_promos,
-                base_price,
-                promo_targets,
-                datetime.now(timezone.utc),
-            )
-            update_data["subtotal"] = base_price
-            update_data["discountAmount"] = promo_disc
-            update_data["totalAmount"] = max(
-                Decimal("0.00"),
-                (base_price - promo_disc + (shipping_fee or Decimal("0.00"))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
-            )
-        elif confirmed_amount is not None:
-            update_data["totalAmount"] = confirmed_amount
-        async with client.tx() as transaction:
-            if shipping_fee is not None:
-                custom_req_ids = [
-                    it.customCakeRequestId
-                    for it in (existing.items or [])
-                    if getattr(it, "customCakeRequestId", None) is not None
-                ]
-                for req_id in custom_req_ids:
-                    await transaction.customcakerequest.update(
-                        where={"id": req_id},
-                        data={"fulfillmentFee": shipping_fee},
-                    )
-            updated = await transaction.order.update(
-                where={"id": order_id},
-                data=update_data,
-                include={
-                    "customer": True,
-                    "branch": True,
-                    "items": {
-                        "include": {
-                            "product": True,
-                            "customCakeRequest": {"include": {"referenceImages": True}},
-                        }
-                    },
-                },
-            )
-            if existing.customerId and confirmed_amount is not None:
-                prev_total = Decimal(str(existing.totalAmount or 0))
-                next_total = Decimal(str(updated.totalAmount or 0))
-                delta = next_total - prev_total
-                if delta != Decimal("0.00"):
-                    cust = await transaction.customer.find_unique(where={"id": existing.customerId})
-                    if cust is not None:
-                        next_spent = max(Decimal("0.00"), Decimal(str(cust.totalSpent or 0)) + delta)
-                        await transaction.customer.update(
-                            where={"id": cust.id},
-                            data={"totalSpent": next_spent},
-                        )
-            await _write_audit_log(
-                transaction,
-                identity,
-                "order_quote_confirmed",
-                "Order",
-                str(order_id),
-                updated.branchId,
-                {
-                    "status": next_status,
-                    **({"basePrice": str(base_price)} if base_price is not None else {}),
-                    **({"shippingFee": str(shipping_fee)} if shipping_fee is not None else {}),
-                    "totalAmount": str(updated.totalAmount),
-                },
-            )
-        return updated
-
-    try:
-        updated_order = _db(apply_confirm)
-    except ValueError as err:
-        return _json_error(str(err), 409)
-    except Exception:
-        logger.exception("Could not confirm order %s", order_id)
-        return _json_error("Could not confirm order", 500)
-    if updated_order is None:
-        return _json_error("Order not found", 404)
-    serialized = _serialize(updated_order)
-    if isinstance(serialized.get("customer"), dict):
-        _strip_customer_secrets(serialized["customer"])
-    for it in (serialized.get("items") or []):
-        ccr = it.get("customCakeRequest") if isinstance(it, dict) else None
-        if isinstance(ccr, dict):
-            for img in (ccr.get("referenceImages") or []):
-                if isinstance(img, dict) and img.get("id"):
-                    img["imageUrl"] = f"/api/v1/admin/custom-cake-reference-images/{img['id']}/image"
-                    img.pop("imageData", None)
-    cust_email = (serialized.get("customer") or {}).get("email") if isinstance(serialized.get("customer"), dict) else None
-    cust_name = (serialized.get("customer") or {}).get("name") if isinstance(serialized.get("customer"), dict) else None
-    item_names = [
-        (it.get("product") or {}).get("name")
-        or ((it.get("customCakeRequest") or {}).get("occasion") and f"Custom Cake ({it['customCakeRequest']['occasion']})")
-        or "Custom Cake Order"
-        for it in (serialized.get("items") or [])
-    ]
-    email_sent = _send_quote_confirmation_email(
-        cust_email,
-        cust_name,
-        str(serialized.get("orderNumber") or f"ORD-{order_id}"),
-        ", ".join(item_names) or str(serialized.get("orderType") or "Cake Order"),
-        serialized.get("totalAmount"),
-        requested_date=str(serialized.get("deliveryDate") or "")[:10],
-        requested_time=str(serialized.get("deliveryTime") or ""),
-        fulfillment="Pickup" if serialized.get("isPickup") else "Delivery",
-        is_package=False,
-    )
-    return jsonify({"item": serialized, "emailSent": email_sent})
-
-
 @api.patch("/admin/bookings/<booking_id>/status")
 def update_owner_booking_status(booking_id: str):
     auth_error = _authorize_resource(RESOURCES["catering-bookings"], write=True)
@@ -8875,7 +8197,7 @@ def create_public_catering_booking():
     if set(data) - fields:
         return _json_error("Unsupported catering booking fields", 400)
     required = (
-        "branchId", "clientName", "email", "eventDate", "eventType",
+        "clientName", "email", "eventDate", "eventType",
         "packageId", "priceOptionLabel",
     )
     if any(data.get(field) in (None, "") for field in required):
@@ -8886,7 +8208,8 @@ def create_public_catering_booking():
     ):
         return _json_error("Catering booking text fields must be non-empty strings", 400)
     try:
-        branch_id = int(data["branchId"])
+        if data.get("branchId") not in (None, ""):
+            int(data["branchId"])
         event_date = datetime.combine(
             date.fromisoformat(data["eventDate"]),
             datetime.min.time(),
@@ -8897,6 +8220,10 @@ def create_public_catering_booking():
     if guest_count is not None and not 1 <= guest_count <= 10000:
         return _json_error("guestCount must be between 1 and 10000", 400)
     identity = _current_identity()
+    if not identity:
+        return _json_error("Please sign in with a registered customer account to book a package.", 401)
+    if identity.get("role") != "customer":
+        return _json_error("Package bookings are strictly for registered customer accounts.", 403)
 
     async def create_booking(client: Prisma):
         package = await client.cateringpackage.find_unique(
@@ -8930,14 +8257,7 @@ def create_public_catering_booking():
                 }
             else:
                 raise ValueError("Selected package price is unavailable")
-        branch = await client.branch.find_unique(where={"id": branch_id})
-        if branch is None or not branch.isActive:
-            raise ValueError("Selected branch is unavailable")
 
-        if not identity:
-            raise PermissionError("Please sign in with a registered customer account to book a package.")
-        if identity.get("role") != "customer":
-            raise PermissionError("Package bookings are strictly for registered customer accounts.")
         cust = await client.customer.find_unique(where={"id": identity["id"]})
         if cust is None or not cust.isActive or cust.isBlocked:
             raise PermissionError("Your customer account is not eligible to submit bookings.")

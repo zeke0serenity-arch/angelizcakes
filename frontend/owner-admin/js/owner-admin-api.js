@@ -416,9 +416,6 @@
     getInventoryLots() {
       return requestJson(`${API_BASE}/admin/inventory-lots?limit=100`);
     },
-    getAdminAccounts() {
-      return requestJson(`${API_BASE}/admin/accounts`);
-    },
     getAuditLogs() {
       return requestJson(`${API_BASE}/admin/audit-logs?limit=100`);
     },
