@@ -136,7 +136,7 @@
       ...(order.referenceNumber && order.referenceNumber !== orderNum ? [{ label: 'Reference #', value: order.referenceNumber }] : []),
       { label: 'Order Type', value: orderTypeLabel },
       { label: 'Status', value: order.productionStatus || order.status || 'Preparing' },
-      { label: 'Payment Status', value: order.paymentStatus || 'pending' },
+      { label: 'Payment Status', value: formatBranchPaymentLabel(order.paymentStatus) },
       ...(order.paymentMethod ? [{ label: 'Payment Method', value: order.paymentMethod }] : []),
       { label: 'Ordered On', value: formatDateValue(order.createdAt) }
     ]));
@@ -297,9 +297,18 @@
       }
     }
 
+    const INTERNAL_RETOUCH_KEYS = new Set([
+      'estimatedBase', 'deliveryFee', 'depositRequired', 'depositPaid', 'depositPaidAt',
+      'depositPaymentRef', 'depositSessionId', 'lastCheckoutSessionId', 'pendingPaymentStage', 'balancePaid', 'balancePaidAt',
+      'balancePaymentRef', 'balancePaymentMethod', 'priceChangeNote', 'priceConfirmed',
+      'estimatedArrivalTime', 'paymongoRef', 'paymongoCheckoutId', 'paymongoPaidAt',
+      'paymentMethod', 'cashSelectedAt', 'paymentStatus', 'cancelledByCustomer'
+    ]);
     if (order.retouches) {
       const retouchEntries = typeof order.retouches === 'object'
-        ? Object.entries(order.retouches).map(([label, value]) => ({ label, value: String(value) }))
+        ? Object.entries(order.retouches)
+            .filter(([key, value]) => !INTERNAL_RETOUCH_KEYS.has(key) && value !== null && value !== undefined && String(value).trim() !== '')
+            .map(([label, value]) => ({ label, value: String(value) }))
         : [{ label: 'Retouches', value: String(order.retouches) }];
       if (retouchEntries.length) orderDetailsSections.append(createOrderDetailCard('Cake Retouches', retouchEntries));
     }
@@ -320,21 +329,39 @@
     ]));
 
     const orderNotes = combineUniqueNotes(order.specialInstructions, order.additionalInformation);
+    const retouchesObj = order.retouches && typeof order.retouches === 'object' ? order.retouches : {};
     const derivedDeliveryFee = !order.isPickup
       ? Math.max(0, Math.round((Number(order.totalAmount || 0) - Math.max(0, Number(order.subtotal || 0) - Number(order.discountAmount || 0))) * 100) / 100)
       : 0;
-    const fulfillmentFeeNum = Number(customItem?.fulfillmentFee || 0) > 0
-      ? Number(customItem.fulfillmentFee)
-      : derivedDeliveryFee;
+    const fulfillmentFeeNum = Number(retouchesObj.deliveryFee || 0) > 0
+      ? Number(retouchesObj.deliveryFee)
+      : (Number(customItem?.fulfillmentFee || 0) > 0 ? Number(customItem.fulfillmentFee) : derivedDeliveryFee);
     const basePriceNum = Number(customItem?.selectionBasePrice ?? customItem?.sizePrice ?? 0);
-    const orderPriceNote = order.retouches && typeof order.retouches === 'object' ? String(order.retouches.priceChangeNote || '').trim() : '';
+    const estimatedBaseNum = Number(retouchesObj.estimatedBase || 0) > 0
+      ? Number(retouchesObj.estimatedBase)
+      : Math.max(0, Math.round((Number(order.subtotal || 0) - Number(order.discountAmount || 0)) * 100) / 100);
+    const orderDepositReq = Number(retouchesObj.depositRequired || 0) > 0
+      ? Number(retouchesObj.depositRequired)
+      : (estimatedBaseNum > 0 ? Math.round(estimatedBaseNum * 0.5 * 100) / 100 : 0);
+    const orderDepositPaid = Number(retouchesObj.depositPaid || 0);
+    const orderPayBucket = normalizeBranchPaymentBucket(order.paymentStatus);
+    const orderRemaining = orderPayBucket === 'paid'
+      ? 0
+      : Math.max(0, Math.round((Number(order.totalAmount || 0) - orderDepositPaid) * 100) / 100);
+    const orderPriceNote = String(retouchesObj.priceChangeNote || '').trim();
     orderDetailsSections.append(createOrderDetailCard('Pricing & Notes', [
       ...(customItem ? [{ label: 'Base Price', value: basePriceNum > 0 ? fmtMoney(basePriceNum) : '---- (Owner to quote)' }] : []),
       { label: 'Subtotal', value: fmtMoney(order.subtotal) },
       ...(Number(order.discountAmount || 0) > 0 ? [{ label: 'Discount', value: `-${fmtMoney(order.discountAmount)}` }] : []),
-      ...(fulfillmentFeeNum > 0 ? [{ label: 'Delivery Fee', value: fmtMoney(fulfillmentFeeNum) }] : []),
+      ...(fulfillmentFeeNum > 0 ? [{ label: 'Delivery Fee (excl. from 50% downpayment)', value: fmtMoney(fulfillmentFeeNum) }] : []),
       ...(Number(order.taxAmount || 0) > 0 ? [{ label: 'Tax', value: fmtMoney(order.taxAmount) }] : []),
       { label: 'Total Amount', value: fmtMoney(order.totalAmount) },
+      ...(orderDepositPaid > 0
+        ? [{ label: '50% Downpayment Paid (excl. delivery fee)', value: fmtMoney(orderDepositPaid) }]
+        : (orderDepositReq > 0 ? [{ label: '50% Downpayment Required (excl. delivery fee)', value: fmtMoney(orderDepositReq) }] : [])),
+      ...((orderDepositPaid > 0 || orderDepositReq > 0) && Number(order.totalAmount || 0) > 0
+        ? [{ label: 'Remaining Balance Due (incl. delivery fee)', value: fmtMoney(orderRemaining) }]
+        : []),
       ...(orderPriceNote ? [{ label: 'Price Change Note', value: orderPriceNote }] : []),
       { label: 'Notes', value: orderNotes || 'None' }
     ]));
@@ -394,7 +421,7 @@
       { label: 'Package', value: pkgTitle },
       ...(paxText ? [{ label: 'Pax', value: paxText }] : []),
       { label: 'Status', value: booking.bookingStatus || booking.status || 'Booking Requested' },
-      { label: 'Payment Status', value: booking.paymentStatus || 'unpaid' },
+      { label: 'Payment Status', value: formatBranchPaymentLabel(booking.paymentStatus) },
       ...(booking.paymentMethod ? [{ label: 'Payment Method', value: booking.paymentMethod }] : []),
       { label: 'Booked On', value: formatDateValue(booking.createdAt) }
     ]));
@@ -463,18 +490,35 @@
     const derivedBookingDelivery = !isBookingPickup && origPriceNum > 0 && finalBookingNum > afterDiscountNum
       ? Math.round((finalBookingNum - afterDiscountNum) * 100) / 100
       : 0;
-    const priceNoteText = booking.menu && typeof booking.menu === 'object' ? String(booking.menu.priceChangeNote || '').trim() : '';
+    const menuObj = booking.menu && typeof booking.menu === 'object' ? booking.menu : {};
+    const priceNoteText = String(menuObj.priceChangeNote || '').trim();
+    const bookingDepositPaid = Number(booking.deposit || menuObj.depositPaid || 0);
+    const bookingEstimatedBase = Number(menuObj.estimatedBase || 0) > 0
+      ? Number(menuObj.estimatedBase)
+      : afterDiscountNum;
+    const bookingDepositReq = Number(menuObj.depositRequired || 0) > 0
+      ? Number(menuObj.depositRequired)
+      : (bookingEstimatedBase > 0 ? Math.round(bookingEstimatedBase * 0.5 * 100) / 100 : 0);
+    const bookingPayBucket = normalizeBranchPaymentBucket(booking.paymentStatus);
+    const bookingRemaining = bookingPayBucket === 'paid'
+      ? 0
+      : Math.max(0, Math.round((finalBookingNum - bookingDepositPaid) * 100) / 100);
     orderDetailsSections.append(createOrderDetailCard('Pricing & Notes', [
       ...(origPriceNum > 0 ? [{ label: 'Original / Base Price', value: fmtMoney(origPriceNum) }] : []),
       ...(pkgDiscount > 0 ? [
         { label: 'Promo Discount', value: `-${fmtMoney(pkgDiscount)}` },
         { label: 'After Discount', value: fmtMoney(afterDiscountNum) }
       ] : []),
-      ...(derivedBookingDelivery > 0 ? [{ label: 'Delivery Fee', value: fmtMoney(derivedBookingDelivery) }] : []),
+      ...(derivedBookingDelivery > 0 ? [{ label: 'Delivery Fee (excl. from 50% downpayment)', value: fmtMoney(derivedBookingDelivery) }] : []),
       ...(booking.confirmedPrice != null
         ? [{ label: 'Confirmed Price', value: fmtMoney(booking.confirmedPrice) }]
         : [{ label: 'Estimated Total', value: booking.total != null && Number(booking.total) > 0 ? fmtMoney(booking.total) : 'To be confirmed' }]),
-      ...(Number(booking.deposit || 0) > 0 ? [{ label: 'Deposit', value: fmtMoney(booking.deposit) }] : []),
+      ...(bookingDepositPaid > 0
+        ? [{ label: '50% Downpayment Paid (excl. delivery fee)', value: fmtMoney(bookingDepositPaid) }]
+        : (bookingDepositReq > 0 ? [{ label: '50% Downpayment Required (excl. delivery fee)', value: fmtMoney(bookingDepositReq) }] : [])),
+      ...((bookingDepositPaid > 0 || bookingDepositReq > 0) && finalBookingNum > 0
+        ? [{ label: 'Remaining Balance Due (incl. delivery fee)', value: fmtMoney(bookingRemaining) }]
+        : []),
       ...(priceNoteText ? [{ label: 'Price Change Note', value: priceNoteText }] : []),
       { label: 'Notes', value: bookingNotes || 'None' }
     ]));
@@ -538,7 +582,27 @@
   function normalizeBranchPaymentBucket(rawPayment) {
     const val = String(rawPayment || '').trim().toLowerCase();
     if (val === 'paid' || val === 'completed' || val === 'succeeded') return 'paid';
+    if (val === 'partial_paid') return 'partial_paid';
     return 'unpaid';
+  }
+
+  function formatBranchPaymentLabel(rawPayment) {
+    const val = String(rawPayment || '').trim().toLowerCase();
+    if (val === 'paid' || val === 'completed' || val === 'succeeded') return 'Paid';
+    if (val === 'partial_paid') return 'Partial Paid';
+    if (val === 'failed') return 'Failed';
+    return 'Unpaid';
+  }
+
+  function createBranchPaymentBadge(rawPayment) {
+    const label = formatBranchPaymentLabel(rawPayment);
+    const span = document.createElement('span');
+    const cls = label === 'Partial Paid'
+      ? 'badge-amber'
+      : (label === 'Paid' ? 'badge-green' : (label === 'Failed' ? 'badge-red' : 'badge-pink'));
+    span.className = `status-badge ${cls}`;
+    span.textContent = label;
+    return span;
   }
 
   function normalizeBranchStatusBucket(rawStatus) {
@@ -653,7 +717,7 @@
             const customerName = order.customer?.name || 'Customer';
             const orderType = order.orderType || order.channel || 'Order';
             const amountText = fmtMoney(order.totalAmount);
-            const paymentText = order.paymentStatus || 'pending';
+            const paymentText = formatBranchPaymentLabel(order.paymentStatus);
             const prodStatus = order.productionStatus || order.status || 'Preparing';
             const itemSummary = (order.items || []).map(i => i.product?.name || (i.customCakeRequest ? `Custom Cake ${i.customCakeRequest.occasion || ''} ${i.customCakeRequest.theme || ''}` : 'Item')).join(', ');
             tr.dataset.type = orderType;
@@ -662,14 +726,17 @@
             tr.dataset.createdIsoDate = toBranchLocalIsoDate(order.createdAt || order.orderDate);
             tr.dataset.scheduledIsoDate = toBranchLocalIsoDate(order.deliveryDate);
             tr.dataset.isoDate = tr.dataset.createdIsoDate || tr.dataset.scheduledIsoDate;
-            tr.dataset.search = `${orderNum} ${order.referenceNumber || ''} ${customerName} ${order.customer?.email || ''} ${order.customer?.phone || ''} ${itemSummary} ${orderType} ${prodStatus} ${paymentText} ${order.isPickup ? 'pickup' : 'delivery'}`.toLowerCase();
+            tr.dataset.search = `${orderNum} ${order.referenceNumber || ''} ${customerName} ${order.customer?.email || ''} ${order.customer?.phone || ''} ${itemSummary} ${orderType} ${prodStatus} ${order.paymentStatus || ''} ${paymentText} ${order.isPickup ? 'pickup' : 'delivery'}`.toLowerCase();
 
-            [orderNum, customerName, orderType, amountText, paymentText].forEach((val, idx) => {
+            [orderNum, customerName, orderType, amountText].forEach((val, idx) => {
               const td = document.createElement('td');
               td.textContent = val;
               if (idx === 0) td.className = 'order-id-cell';
               tr.append(td);
             });
+            const payTd = document.createElement('td');
+            payTd.append(createBranchPaymentBadge(order.paymentStatus));
+            tr.append(payTd);
             const statusTd = document.createElement('td');
             const badge = document.createElement('span');
             badge.className = `status-badge ${statusBadgeClass(prodStatus)}`;
@@ -702,7 +769,7 @@
             const reqDate = fmtDate((booking.eventDate || '').slice(0, 10));
             const reqFor = [reqDate, booking.eventTime].filter(Boolean).join(' ') || 'Not provided';
             const amountText = fmtMoney(booking.confirmedPrice ?? booking.total);
-            const paymentText = booking.paymentStatus || 'unpaid';
+            const paymentText = formatBranchPaymentLabel(booking.paymentStatus);
             const bStatus = booking.bookingStatus || booking.status || 'Booking Requested';
 
             tr.dataset.booking = 'true';
@@ -712,14 +779,17 @@
             tr.dataset.createdIsoDate = toBranchLocalIsoDate(booking.createdAt);
             tr.dataset.scheduledIsoDate = toBranchLocalIsoDate(booking.eventDate);
             tr.dataset.isoDate = tr.dataset.createdIsoDate || tr.dataset.scheduledIsoDate;
-            tr.dataset.search = `${bNum} ${booking.referenceNumber || ''} ${cName} ${booking.email || ''} ${booking.phone || ''} ${pkgTitle} ${booking.eventType || ''} ${reqFor} ${bStatus} ${paymentText} ${booking.fulfillmentMethod || ''}`.toLowerCase();
+            tr.dataset.search = `${bNum} ${booking.referenceNumber || ''} ${cName} ${booking.email || ''} ${booking.phone || ''} ${pkgTitle} ${booking.eventType || ''} ${reqFor} ${bStatus} ${booking.paymentStatus || ''} ${paymentText} ${booking.fulfillmentMethod || ''}`.toLowerCase();
 
-            [bNum, cName, pkgTitle, reqFor, amountText, paymentText].forEach((val, idx) => {
+            [bNum, cName, pkgTitle, reqFor, amountText].forEach((val, idx) => {
               const td = document.createElement('td');
               td.textContent = val || '—';
               if (idx === 0) td.className = 'order-id-cell';
               tr.append(td);
             });
+            const payTd = document.createElement('td');
+            payTd.append(createBranchPaymentBadge(booking.paymentStatus));
+            tr.append(payTd);
             const statusTd = document.createElement('td');
             const badge = document.createElement('span');
             badge.className = `status-badge ${statusBadgeClass(bStatus)}`;
@@ -789,11 +859,11 @@
       }).length;
       const unpaidOrders = orders.filter(o => {
         if (String(o.status || '').trim().toLowerCase() === 'cancelled' || String(o.productionStatus || '').trim().toLowerCase() === 'cancelled') return false;
-        return normalizeBranchPaymentBucket(o.paymentStatus) === 'unpaid';
+        return normalizeBranchPaymentBucket(o.paymentStatus) !== 'paid';
       }).length;
       const unpaidBookings = bookings.filter(b => {
         if (String(b.status || '').trim().toLowerCase() === 'cancelled' || String(b.bookingStatus || '').trim().toLowerCase() === 'cancelled') return false;
-        return normalizeBranchPaymentBucket(b.paymentStatus) === 'unpaid';
+        return normalizeBranchPaymentBucket(b.paymentStatus) !== 'paid';
       }).length;
       const elAwaiting = $('#kpiAwaitingConfirmation');
       const elUnpaid = $('#kpiUnpaidService');

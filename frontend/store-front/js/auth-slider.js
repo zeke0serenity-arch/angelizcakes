@@ -109,6 +109,140 @@
   const loginHeading = document.getElementById("loginHeading");
   const authLinksRow = loginForm?.parentElement?.querySelector(".auth-links-row");
   let resetStepConfirm = false;
+  let pendingLoginPassword = "";
+  let forceChangeForm = null;
+
+  function showForceChangePasswordForm(userRole, currentTempPassword) {
+    if (!loginForm) return;
+    resetLoginMfaStep();
+    if (resetForm) resetForm.hidden = true;
+    loginForm.hidden = true;
+    if (authLinksRow) authLinksRow.hidden = true;
+    if (loginHeading) loginHeading.textContent = "CHANGE TEMPORARY PASSWORD";
+    if (loginStatus) {
+      loginStatus.textContent = "For your security, please set a new password (at least 12 characters) before accessing your admin portal.";
+    }
+
+    if (!forceChangeForm) {
+      forceChangeForm = document.createElement("form");
+      forceChangeForm.id = "forceChangePasswordForm";
+      forceChangeForm.className = loginForm.className || "auth-form";
+      forceChangeForm.innerHTML = `
+        <label class="auth-field" data-fcp-current-wrap>
+          <span>Current Temporary Password</span>
+          <input type="password" name="currentPassword" autocomplete="current-password" required placeholder="Enter temporary password">
+        </label>
+        <label class="auth-field">
+          <span>New Password (min. 12 characters)</span>
+          <input type="password" name="newPassword" autocomplete="new-password" minlength="12" maxlength="128" required placeholder="Enter a strong new password">
+        </label>
+        <label class="auth-field">
+          <span>Confirm New Password</span>
+          <input type="password" name="confirmPassword" autocomplete="new-password" minlength="12" maxlength="128" required placeholder="Re-enter your new password">
+        </label>
+        <button type="submit" class="auth-submit">UPDATE PASSWORD &amp; CONTINUE</button>
+        <div class="auth-links-row" style="margin-top:10px;justify-content:center;">
+          <a href="#" data-fcp-signout>Sign out and use another account</a>
+        </div>
+      `;
+      loginForm.insertAdjacentElement("afterend", forceChangeForm);
+
+      forceChangeForm.querySelector("[data-fcp-signout]")?.addEventListener("click", async e => {
+        e.preventDefault();
+        try {
+          const csrfToken = await getCsrfToken();
+          await fetch("/api/v1/auth/logout", {
+            method: "POST",
+            credentials: "include",
+            headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
+            body: "{}"
+          });
+        } catch (_err) {}
+        pendingLoginPassword = "";
+        forceChangeForm.hidden = true;
+        loginForm.hidden = false;
+        if (authLinksRow) authLinksRow.hidden = false;
+        if (loginHeading) loginHeading.textContent = "LOG IN";
+        if (loginStatus) loginStatus.textContent = "Signed out.";
+      });
+
+      forceChangeForm.addEventListener("submit", async e => {
+        e.preventDefault();
+        const submitBtn = forceChangeForm.querySelector('button[type="submit"]');
+        const currInput = forceChangeForm.querySelector('input[name="currentPassword"]');
+        const newInput = forceChangeForm.querySelector('input[name="newPassword"]');
+        const confInput = forceChangeForm.querySelector('input[name="confirmPassword"]');
+        const currentPassword = String(currInput?.value || pendingLoginPassword || "");
+        const newPassword = String(newInput?.value || "");
+        const confirmPassword = String(confInput?.value || "");
+
+        if (!currentPassword) {
+          if (loginStatus) loginStatus.textContent = "Please enter your current temporary password.";
+          currInput?.focus();
+          return;
+        }
+        if (newPassword.length < 12 || newPassword.length > 128) {
+          if (loginStatus) loginStatus.textContent = "New password must be between 12 and 128 characters.";
+          newInput?.focus();
+          return;
+        }
+        if (newPassword === currentPassword) {
+          if (loginStatus) loginStatus.textContent = "New password must be different from your temporary password.";
+          newInput?.focus();
+          return;
+        }
+        if (newPassword !== confirmPassword) {
+          if (loginStatus) loginStatus.textContent = "Passwords do not match.";
+          confInput?.focus();
+          return;
+        }
+
+        if (submitBtn) submitBtn.disabled = true;
+        if (banner) banner.hidden = true;
+        if (loginStatus) loginStatus.textContent = "";
+        try {
+          const csrfToken = await getCsrfToken();
+          const res = await fetch("/api/v1/auth/change-password", {
+            method: "POST",
+            credentials: "include",
+            headers: {
+              "Content-Type": "application/json",
+              "X-CSRF-Token": csrfToken
+            },
+            body: JSON.stringify({ currentPassword, newPassword })
+          });
+          const payload = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            if (loginStatus) loginStatus.textContent = payload.error || "Could not update password.";
+            return;
+          }
+          pendingLoginPassword = "";
+          const targetRole = forceChangeForm.dataset.targetRole;
+          if (targetRole === "super_admin") {
+            window.location.replace("/owner-admin/");
+          } else {
+            window.location.replace("/branch-admin/");
+          }
+        } catch (_err) {
+          showConnectionError();
+        } finally {
+          if (submitBtn) submitBtn.disabled = false;
+        }
+      });
+    }
+
+    forceChangeForm.dataset.targetRole = userRole;
+    forceChangeForm.hidden = false;
+    const currWrap = forceChangeForm.querySelector("[data-fcp-current-wrap]");
+    const currInput = forceChangeForm.querySelector('input[name="currentPassword"]');
+    const newInput = forceChangeForm.querySelector('input[name="newPassword"]');
+    const confInput = forceChangeForm.querySelector('input[name="confirmPassword"]');
+    if (currInput) currInput.value = currentTempPassword || "";
+    if (currWrap) currWrap.hidden = Boolean(currentTempPassword);
+    if (newInput) newInput.value = "";
+    if (confInput) confInput.value = "";
+    (currentTempPassword ? newInput : currInput)?.focus();
+  }
 
   function showResetPasswordForm(show) {
     if (!resetForm || !loginForm) return;
@@ -273,6 +407,8 @@
         getCsrfToken(),
         isMfaStep ? Promise.resolve(null) : readBrowserLocation()
       ]);
+      const submittedPassword = isMfaStep ? pendingLoginPassword : String(formData.get("password") || "");
+      if (!isMfaStep) pendingLoginPassword = submittedPassword;
       const res = await fetch(isMfaStep ? "/api/v1/auth/mfa/verify" : "/api/v1/auth/login", {
         method: "POST",
         credentials: "include",
@@ -284,7 +420,7 @@
           ? { code: String(mfaInput.value || "").trim() }
           : {
               email: String(formData.get("email") || "").trim(),
-              password: String(formData.get("password") || ""),
+              password: submittedPassword,
               ...(browserLocation ? { location: browserLocation } : {})
             })
       });
@@ -319,6 +455,11 @@
       }
       localStorage.removeItem("angeliz_static_customer_signed_out");
       const userRole = data.user?.role;
+      if (data.user?.mustChangePassword && (userRole === "admin" || userRole === "super_admin")) {
+        showForceChangePasswordForm(userRole, pendingLoginPassword);
+        return;
+      }
+      pendingLoginPassword = "";
       if (userRole === "super_admin") {
         window.location.replace("/owner-admin/");
       } else if (userRole === "admin") {

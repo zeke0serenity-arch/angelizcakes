@@ -2144,19 +2144,58 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
           ${d.fulfillment === "delivery" ? `<div><dt>Delivery Address</dt><dd>${esc(d.deliveryAddress)}</dd></div>` : ""}
           <div><dt>Base Price</dt><dd><strong>${esc(basePriceDisplay)}</strong></dd></div>
           ${pricing.promo && pricing.discountAmount > 0 ? `<div><dt>Discount (${esc(pricing.promo.name || pricing.promo.label || "Promotion")})</dt><dd><strong style="color:#0d7a6c;">−${esc(formatMoney(pricing.discountAmount))}</strong> (Subtotal: ${esc(formatMoney(Math.max(0, pricing.basePrice - pricing.discountAmount)))})</dd></div>` : ""}
-          <div><dt>Delivery Fee</dt><dd><strong>${esc(shippingDisplay)}</strong></dd></div>
+          <div><dt>Delivery Fee <span style="font-size:0.8em;color:#8a6b74;">(excluded from 50% downpayment)</span></dt><dd><strong>${esc(shippingDisplay)}</strong></dd></div>
           <div><dt>Estimated Total</dt><dd><strong>${!pricing.customPriced && pricing.total > 0 ? esc(formatMoney(pricing.total)) : "To be confirmed"}</strong></dd></div>
+          ${(() => {
+            const estBase = !pricing.customPriced ? Math.max(0, Math.round((pricing.basePrice - pricing.discountAmount) * 100) / 100) : 0;
+            const depNow = estBase > 0 ? Math.round(estBase * 50) / 100 : 0;
+            const remAfter = estBase > 0 ? Math.max(0, Math.round((estBase - depNow + (pricing.shippingFee || 0)) * 100) / 100) : 0;
+            if (depNow > 0) {
+              return `
+                <div><dt style="color:#9a4560;font-weight:700;">50% Downpayment Due Now (excl. delivery fee)</dt><dd><strong style="color:#9a4560;">${esc(formatMoney(depNow))}</strong></dd></div>
+                <div><dt>Estimated Remaining Balance (incl. delivery fee, due after confirmation)</dt><dd><strong>${esc(formatMoney(remAfter))}</strong>${d.fulfillment === "delivery" && !(pricing.shippingFee > 0) ? " + delivery fee" : ""}</dd></div>
+              `;
+            }
+            return `<div><dt>Downpayment Due Now</dt><dd><strong>₱0.00 (None — no fixed estimation yet)</strong></dd></div>`;
+          })()}
           ${d.isForSomeoneElse ? `<div><dt>Recipient</dt><dd>${esc([d.recipientName, d.recipientContact, d.recipientAddress].filter(Boolean).join(" · "))}</dd></div>` : ""}
           ${d.notes ? `<div><dt>Baker Notes</dt><dd>${esc(d.notes)}</dd></div>` : ""}
         </dl>
 
-        <p style="margin:12px 0 4px;font-size:0.84rem;color:#7a4e5e;font-weight:600;">Disclaimer: Custom cake prices are estimates and not fixed. Final pricing may vary based on design complexity, add-ons, and delivery fee, subject to bakery confirmation.</p>
+        ${(() => {
+          const estBase = !pricing.customPriced ? Math.max(0, Math.round((pricing.basePrice - pricing.discountAmount) * 100) / 100) : 0;
+          const depNow = estBase > 0 ? Math.round(estBase * 50) / 100 : 0;
+          if (depNow >= 20) {
+            return `
+              <div style="margin:14px 0 6px;padding:12px 14px;border-radius:12px;background:#fff8fa;border:1px solid #f0c9d4;">
+                <label for="cwDownpaymentMethod" style="display:block;font-size:0.84rem;font-weight:700;color:#5a4048;margin-bottom:6px;">Payment Method for 50% Downpayment (${esc(formatMoney(depNow))} via PayMongo) *</label>
+                <select id="cwDownpaymentMethod" style="width:100%;height:42px;padding:0 12px;border:1px solid #e4c5d0;border-radius:10px;background:#fff;color:#3a2830;font:inherit;font-size:0.9rem;">
+                  <option value="GCash">GCash</option>
+                  <option value="Maya">Maya</option>
+                  <option value="QRPh">QRPh</option>
+                  <option value="Tonik">Tonik</option>
+                  <option value="BPI">BPI</option>
+                  <option value="GoTyme">GoTyme</option>
+                  <option value="MariBank">MariBank</option>
+                  <option value="Credit or debit card">Credit or debit card</option>
+                </select>
+              </div>
+            `;
+          }
+          return "";
+        })()}
+
+        <p style="margin:12px 0 4px;font-size:0.84rem;color:#7a4e5e;font-weight:600;">Disclaimer: Custom cake prices are estimates and not fixed. Final pricing may vary based on design complexity, add-ons, and delivery fee, subject to bakery confirmation. Priced estimates require a 50% downpayment (excluding delivery fee) via PayMongo; orders without an estimation require no downpayment.</p>
         <p class="customization-wizard-detail-status" id="cwSummaryStatus" role="alert"></p>
 
         <div class="customization-wizard-actions" style="margin-top:16px;">
           <button type="button" class="customization-wizard-prev" id="cwEditBtn">Back / Edit</button>
           <button type="button" class="customization-wizard-prev" id="cwRestartBtn">Start over</button>
-          <button type="button" class="customization-wizard-next customization-next" id="cwBookBtn">Book Order</button>
+          <button type="button" class="customization-wizard-next customization-next" id="cwBookBtn">${(() => {
+            const estBase = !pricing.customPriced ? Math.max(0, Math.round((pricing.basePrice - pricing.discountAmount) * 100) / 100) : 0;
+            const depNow = estBase > 0 ? Math.round(estBase * 50) / 100 : 0;
+            return depNow >= 20 ? `Book &amp; Pay 50% Downpayment (${esc(formatMoney(depNow))})` : "Book Order";
+          })()}</button>
         </div>
       </div>
     `;
@@ -2239,6 +2278,11 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
         if (state.outerFinishCustom.trim()) stepNotes["Custom Outer Finish"] = state.outerFinishCustom.trim();
         if (state.addOnsCustom.trim()) stepNotes["Custom Add-ons"] = state.addOnsCustom.trim();
 
+        const estCakeBase = !pricing.customPriced ? Math.max(0, Math.round((pricing.basePrice - pricing.discountAmount) * 100) / 100) : 0;
+        const depositDueNow = estCakeBase > 0 ? Math.round(estCakeBase * 50) / 100 : 0;
+        const chosenCwMethod = depositDueNow >= 20
+          ? String(summary.querySelector("#cwDownpaymentMethod")?.value || "GCash")
+          : "";
         const payload = {
           type: "custom-cake",
           structureType: state.structure,
@@ -2261,7 +2305,7 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
           recipientAddress: d.isForSomeoneElse ? d.recipientAddress.trim() : "",
           giftMessage: d.isForSomeoneElse ? d.giftMessage.trim() : "",
           notes: d.notes.trim(),
-          paymentMethod: "",
+          paymentMethod: chosenCwMethod,
           referenceImages: refImagesPayload
         };
 
@@ -2271,6 +2315,20 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
 
         clearObjectUrls();
         window.__angelizGeneratedCakePreview = null;
+        if (depositDueNow >= 20 && placement?.id && window.storefrontApi?.startDownpaymentCheckout) {
+          try {
+            statusEl.textContent = `Custom cake request saved! Redirecting to PayMongo for your 50% downpayment (${formatMoney(depositDueNow)})…`;
+            const payRes = await window.storefrontApi.startDownpaymentCheckout({
+              entityType: "order",
+              entityId: placement.id,
+              paymentMethod: chosenCwMethod
+            });
+            if (payRes?.checkoutUrl) return;
+          } catch (payErr) {
+            console.error("Could not start 50% downpayment checkout.", payErr);
+            statusEl.textContent = `Request saved. ${payErr?.message || "Complete your 50% downpayment from Profile -> Active Orders."}`;
+          }
+        }
         renderReceipt(placement, pricing);
       } catch (err) {
         statusEl.textContent = err?.message || "Could not submit your custom cake request. Please try again.";

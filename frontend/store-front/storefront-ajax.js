@@ -617,6 +617,9 @@
         url.searchParams.delete("order_id");
         url.searchParams.delete("booking_id");
         url.searchParams.delete("session_id");
+        url.searchParams.delete("entityType");
+        url.searchParams.delete("entityId");
+        url.searchParams.delete("stage");
       }
       if (hash) {
         url.hash = hash.startsWith("#") ? hash : `#${hash}`;

@@ -98,36 +98,66 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
   const priceRow = price.closest(".service-package-price");
   if (priceRow) priceRow.hidden = !packageOffering.price;
   price.textContent = packageOffering.price || "Price to be confirmed";
+  const symPkg = window.angelizCurrencySymbol || "₱";
+  const fmtPkg = n => `${symPkg}${Number(n || 0).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const rawPriceMatch = String(packageOffering.price || "").match(/[\d,]+(?:\.\d{1,2})?/);
+  const rawPkgNum = rawPriceMatch ? Number(rawPriceMatch[0].replace(/,/g, "")) : NaN;
+  let pkgDiscountAmt = 0;
+  let pkgPromoLabel = "";
+  let pkgEstimatedBase = Number.isFinite(rawPkgNum) && rawPkgNum > 0 ? rawPkgNum : 0;
   const discountBreakdownEl = root.querySelector("[data-package-discount-breakdown]");
-  if (discountBreakdownEl && packageOffering.price) {
-    const pMatch = String(packageOffering.price).match(/[\d,]+(?:\.\d{1,2})?/);
-    const rawPkgNum = pMatch ? Number(pMatch[0].replace(/,/g, "")) : NaN;
-    const sym = window.angelizCurrencySymbol || "₱";
-    const fmtPkg = n => `${sym}${Number(n || 0).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  if (pkgEstimatedBase > 0) {
     const promos = Array.isArray(window.storefrontData?.promotions) ? window.storefrontData.promotions : [];
     const titleLc = String(packageOffering.title || "").trim().toLowerCase();
     const catLc = String(packageOffering.category || "").trim().toLowerCase();
-    const matchedPromo = Number.isFinite(rawPkgNum) && rawPkgNum > 0
-      ? promos.find(pr => {
-          if (!pr || pr.isActive === false) return false;
-          const applies = String(pr.appliesTo || pr.description || "").toLowerCase();
-          if (!applies || applies.includes("all")) return true;
-          return (titleLc && applies.includes(titleLc)) || (catLc && applies.includes(catLc));
-        })
-      : null;
+    const matchedPromo = promos.find(pr => {
+      if (!pr || pr.isActive === false) return false;
+      const applies = String(pr.appliesTo || pr.description || "").toLowerCase();
+      if (!applies || applies.includes("all")) return true;
+      return (titleLc && applies.includes(titleLc)) || (catLc && applies.includes(catLc));
+    });
     if (matchedPromo) {
       const dType = String(matchedPromo.discountType || "percentage").toLowerCase();
       const dVal = Number(matchedPromo.discountValue ?? matchedPromo.percent ?? 0);
-      const discAmt = dVal > 0
+      pkgDiscountAmt = dVal > 0
         ? (dType === "fixed" ? Math.min(rawPkgNum, dVal) : Math.round(rawPkgNum * (dVal / 100) * 100) / 100)
         : 0;
-      if (discAmt > 0) {
-        const netPkg = Math.max(0, Math.round((rawPkgNum - discAmt) * 100) / 100);
-        const label = matchedPromo.name || "Promotion";
-        discountBreakdownEl.hidden = false;
-        discountBreakdownEl.textContent = `Original: ${fmtPkg(rawPkgNum)} · Discount (${label}): −${fmtPkg(discAmt)} · Estimated After Discount: ${fmtPkg(netPkg)}`;
+      if (pkgDiscountAmt > 0) {
+        pkgEstimatedBase = Math.max(0, Math.round((rawPkgNum - pkgDiscountAmt) * 100) / 100);
+        pkgPromoLabel = matchedPromo.name || "Promotion";
+        if (discountBreakdownEl) {
+          discountBreakdownEl.hidden = false;
+          discountBreakdownEl.textContent = `Original: ${fmtPkg(rawPkgNum)} · Discount (${pkgPromoLabel}): −${fmtPkg(pkgDiscountAmt)} · Estimated After Discount: ${fmtPkg(pkgEstimatedBase)}`;
+        }
       }
     }
+  }
+  const pkgDepositDueNow = pkgEstimatedBase > 0 ? Math.round(pkgEstimatedBase * 50) / 100 : 0;
+  const pkgRequiresDownpayment = pkgDepositDueNow >= 20;
+  const pkgBreakdownEl = root.querySelector("[data-package-payment-breakdown]");
+  const pkgMethodWrap = root.querySelector("[data-package-downpayment-method-wrap]");
+  const pkgMethodSelect = root.querySelector("#packageDownpaymentMethod");
+  if (pkgMethodWrap) pkgMethodWrap.hidden = !pkgRequiresDownpayment;
+  if (pkgBreakdownEl) {
+    if (pkgEstimatedBase > 0) {
+      const remBase = Math.max(0, Math.round((pkgEstimatedBase - pkgDepositDueNow) * 100) / 100);
+      pkgBreakdownEl.innerHTML = [
+        pkgDiscountAmt > 0
+          ? `<div><strong>Original Package Estimate:</strong> ${fmtPkg(rawPkgNum)} · <strong>Discount (${pkgPromoLabel}):</strong> −${fmtPkg(pkgDiscountAmt)}</div>`
+          : "",
+        `<div><strong>Estimated Package Price:</strong> ${fmtPkg(pkgEstimatedBase)}</div>`,
+        `<div><strong>Delivery Fee:</strong> Calculated by distance (excluded from 50% downpayment; added to remaining balance if Delivery)</div>`,
+        `<div style="margin-top:6px;padding-top:6px;border-top:1px dashed #f0c9d4;color:#9a4560;"><strong>50% Downpayment Due Now (excl. delivery fee):</strong> ${fmtPkg(pkgDepositDueNow)}</div>`,
+        `<div><strong>Estimated Remaining Balance (due after owner confirmation):</strong> ${fmtPkg(remBase)} + applicable delivery fee</div>`
+      ].filter(Boolean).join("");
+    } else {
+      pkgBreakdownEl.innerHTML = `<div><strong>Downpayment Due Now:</strong> ₱0.00 (None — no fixed estimation yet; full payment is unlocked after bakery quote confirmation)</div>`;
+    }
+  }
+  if (placeOrderButton) {
+    placeOrderButton.textContent = pkgRequiresDownpayment
+      ? `Book & Pay 50% Downpayment (${fmtPkg(pkgDepositDueNow)})`
+      : "Book Package";
   }
   const storageKey = `angeliz_service_package_${packageOffering.id}`;
   const mainBranchInfo = window.angelizGetMainBranchInfo?.() || {};
@@ -393,6 +423,10 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
           orderValues.paymentStatus = "unpaid";
           orderValues.packagePrice = bookingOnly ? "" : packageOffering.price || "";
           orderValues.total = bookingOnly ? "Price to be confirmed" : packageOffering.price || "Price to be confirmed";
+          const chosenPkgMethod = pkgRequiresDownpayment
+            ? String(pkgMethodSelect?.value || "GCash")
+            : "";
+          if (chosenPkgMethod) orderValues.paymentMethod = chosenPkgMethod;
           Promise.resolve(onOrderPlaced?.({
             packageOffering,
             pax: packageOffering.pax || "",
@@ -415,7 +449,23 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
             unselectedInclusions: [],
             order: orderValues,
             placedAt
-          })).then(placement => {
+          })).then(async placement => {
+            if (pkgRequiresDownpayment && placement?.id && window.storefrontApi?.startDownpaymentCheckout) {
+              try {
+                status.classList.remove("is-error");
+                status.textContent = `Package booking ${placement.orderNumber || ""} created! Redirecting to PayMongo for your 50% downpayment (${fmtPkg(pkgDepositDueNow)})…`;
+                const payRes = await window.storefrontApi.startDownpaymentCheckout({
+                  entityType: "booking",
+                  entityId: placement.id,
+                  paymentMethod: chosenPkgMethod
+                });
+                if (payRes?.checkoutUrl) return;
+              } catch (payErr) {
+                console.error("Could not start 50% downpayment checkout.", payErr);
+                status.classList.add("is-error");
+                status.textContent = `Booking saved (${placement.orderNumber || ""}). ${payErr?.message || "Pay your 50% downpayment in Profile -> Active Orders."}`;
+              }
+            }
             receiptOrder.textContent = placement?.orderNumber || "Pending confirmation";
             receiptReference.textContent = placement?.referenceNumber || "Pending confirmation";
             receiptDate.textContent = new Intl.DateTimeFormat("en-PH", {

@@ -7,13 +7,14 @@ import os
 import re
 import secrets
 import time
+from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any
 from urllib.parse import urlsplit
 
 import requests
 from flask import Blueprint, current_app, jsonify, request, session
-from prisma import Prisma
+from prisma import Json, Prisma
 
 
 PAYMONGO_PAYMENT_INTENTS_URL = "https://api.paymongo.com/v1/payment_intents"
@@ -224,7 +225,7 @@ async def _mark_order_paid(
         where={
             "id": order.id,
             "customerId": authenticated_customer_id,
-            "paymentStatus": {"in": ["unpaid", "pending", "failed"]},
+            "paymentStatus": {"in": ["unpaid", "pending", "failed", "partial_paid"]},
             "status": {"not": "cancelled"},
         },
         data={"paymentStatus": "completed"},
@@ -398,6 +399,139 @@ def _is_duplicate_webhook_event(event: Any) -> bool:
     return False
 
 
+def _is_order_confirmed(order: Any) -> bool:
+    st = str(getattr(order, "status", "") or "").strip().lower()
+    prod_st = str(getattr(order, "productionStatus", "") or "").strip().lower()
+    if st == "cancelled" or prod_st == "cancelled":
+        return False
+    return st in {"confirmed", "processing", "ready", "completed"} or prod_st in {
+        "confirmed", "preparing", "baking", "decorating", "ready", "completed"
+    }
+
+
+def _is_booking_confirmed(booking: Any) -> bool:
+    st = str(getattr(booking, "status", "") or "").strip().lower()
+    b_stage = str(getattr(booking, "bookingStatus", "") or "").strip().lower()
+    if st == "cancelled" or b_stage == "cancelled":
+        return False
+    if booking.confirmedPrice is not None and Decimal(str(booking.confirmedPrice)) > 0:
+        return True
+    return b_stage in {"confirmed", "preparing", "ready", "completed"} and booking.total is not None and Decimal(str(booking.total)) > 0
+
+
+def _order_payment_breakdown(order: Any) -> dict[str, Decimal]:
+    ret = order.retouches if isinstance(getattr(order, "retouches", None), dict) else {}
+    subtotal = Decimal(str(getattr(order, "subtotal", 0) or 0)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    discount = Decimal(str(getattr(order, "discountAmount", 0) or 0)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    estimated_base = max(Decimal("0.00"), (subtotal - discount).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+    raw_dep_req = ret.get("depositRequired")
+    if raw_dep_req not in (None, ""):
+        try:
+            deposit_required = max(Decimal("0.00"), Decimal(str(raw_dep_req)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+        except (InvalidOperation, ValueError, TypeError):
+            deposit_required = (estimated_base * Decimal("0.50")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    else:
+        deposit_required = (estimated_base * Decimal("0.50")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) if estimated_base > 0 else Decimal("0.00")
+    try:
+        deposit_paid = max(Decimal("0.00"), Decimal(str(ret.get("depositPaid") or 0)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+    except (InvalidOperation, ValueError, TypeError):
+        deposit_paid = Decimal("0.00")
+    total_amount = Decimal(str(getattr(order, "totalAmount", 0) or 0)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    remaining = max(Decimal("0.00"), (total_amount - deposit_paid).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+    return {
+        "estimated_base": estimated_base,
+        "deposit_required": deposit_required,
+        "deposit_paid": deposit_paid,
+        "total_amount": total_amount,
+        "remaining": remaining,
+    }
+
+
+def _booking_payment_breakdown(booking: Any) -> dict[str, Decimal]:
+    menu = booking.menu if isinstance(getattr(booking, "menu", None), dict) else {}
+    raw_est_val = menu.get("estimatedBase") if menu.get("estimatedBase") not in (None, "") else getattr(booking, "total", 0)
+    try:
+        estimated_base = max(Decimal("0.00"), Decimal(str(raw_est_val or 0)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+    except (InvalidOperation, ValueError, TypeError):
+        estimated_base = Decimal("0.00")
+    raw_dep_req = menu.get("depositRequired")
+    if raw_dep_req not in (None, ""):
+        try:
+            deposit_required = max(Decimal("0.00"), Decimal(str(raw_dep_req)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+        except (InvalidOperation, ValueError, TypeError):
+            deposit_required = (estimated_base * Decimal("0.50")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    else:
+        deposit_required = (estimated_base * Decimal("0.50")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) if estimated_base > 0 else Decimal("0.00")
+    try:
+        dep_col = max(Decimal("0.00"), Decimal(str(getattr(booking, "deposit", 0) or 0)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+    except (InvalidOperation, ValueError, TypeError):
+        dep_col = Decimal("0.00")
+    try:
+        dep_menu = max(Decimal("0.00"), Decimal(str(menu.get("depositPaid") or 0)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+    except (InvalidOperation, ValueError, TypeError):
+        dep_menu = Decimal("0.00")
+    deposit_paid = max(dep_col, dep_menu)
+    eff_total_raw = booking.confirmedPrice if booking.confirmedPrice is not None else (booking.total or 0)
+    try:
+        total_amount = max(Decimal("0.00"), Decimal(str(eff_total_raw or 0)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+    except (InvalidOperation, ValueError, TypeError):
+        total_amount = Decimal("0.00")
+    remaining = max(Decimal("0.00"), (total_amount - deposit_paid).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+    return {
+        "estimated_base": estimated_base,
+        "deposit_required": deposit_required,
+        "deposit_paid": deposit_paid,
+        "total_amount": total_amount,
+        "remaining": remaining,
+    }
+
+
+def _resolve_payment_stage_and_amount(
+    entity_type: str,
+    record: Any,
+    requested_stage: str = "",
+) -> tuple[str, Decimal, int]:
+    pay_st = str(getattr(record, "paymentStatus", "") or "").strip().lower()
+    if pay_st in {"paid", "completed"}:
+        return "paid", Decimal("0.00"), 0
+
+    req_stage = str(requested_stage or "").strip().lower()
+    if entity_type == "booking":
+        if str(getattr(record, "status", "") or "").strip().lower() == "cancelled":
+            raise ValueError("Cancelled bookings cannot be paid")
+        info = _booking_payment_breakdown(record)
+        confirmed = _is_booking_confirmed(record)
+    else:
+        st = str(getattr(record, "status", "") or "").strip().lower()
+        prod_st = str(getattr(record, "productionStatus", "") or "").strip().lower()
+        if st == "cancelled" or prod_st == "cancelled":
+            raise ValueError("Cancelled orders cannot be paid")
+        info = _order_payment_breakdown(record)
+        confirmed = _is_order_confirmed(record)
+
+    already_partial = pay_st == "partial_paid" or info["deposit_paid"] > 0
+
+    if req_stage == "deposit" or (not confirmed and not already_partial and info["deposit_required"] > 0):
+        if info["deposit_required"] <= 0:
+            raise ValueError("This order has no price estimation yet and does not require a 50% downpayment")
+        if already_partial:
+            raise ValueError("The 50% downpayment has already been paid. Wait for bakery confirmation to pay the remaining balance.")
+        amt = info["deposit_required"]
+        return "deposit", amt, int((amt * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+    if not confirmed:
+        raise ValueError(
+            "A quote must be confirmed by the bakery before paying the remaining balance"
+            if already_partial
+            else "This order must be confirmed by the bakery before payment"
+        )
+    amt = info["remaining"] if already_partial else info["total_amount"]
+    if not amt.is_finite() or amt <= 0:
+        raise ValueError("Order total must be confirmed before payment")
+    stage = "balance" if already_partial else "full"
+    return stage, amt, int((amt * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+
 def _validate_order_payable(order: Any) -> None:
     st = str(getattr(order, "status", "") or "").strip().lower()
     prod_st = str(getattr(order, "productionStatus", "") or "").strip().lower()
@@ -408,21 +542,26 @@ def _validate_order_payable(order: Any) -> None:
 
 
 def _expected_booking_amount_centavos(booking: Any) -> int:
-    b_stage = str(getattr(booking, "bookingStatus", "") or "").strip().lower()
-    if booking.confirmedPrice is not None and Decimal(str(booking.confirmedPrice)) > 0:
-        amount = Decimal(str(booking.confirmedPrice))
-    elif b_stage in {"confirmed", "preparing", "ready"} and booking.total is not None and Decimal(str(booking.total)) > 0:
-        amount = Decimal(str(booking.total))
-    else:
-        raise ValueError("A quote must be confirmed by the bakery before payment")
-    return int((amount * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    _, _, centavos = _resolve_payment_stage_and_amount("booking", booking, "")
+    return centavos
 
 
 def _expected_order_amount_centavos(order: Any) -> int:
-    amount = Decimal(str(order.totalAmount or 0))
-    if not amount.is_finite() or amount <= 0:
-        raise ValueError("Order total must be confirmed before payment")
-    return int((amount * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    _, _, centavos = _resolve_payment_stage_and_amount("order", order, "")
+    return centavos
+
+
+def _expected_amount_for_stage_centavos(entity_type: str, record: Any, stage: str) -> int:
+    info = _booking_payment_breakdown(record) if entity_type == "booking" else _order_payment_breakdown(record)
+    if stage == "deposit":
+        amt = info["deposit_required"]
+    elif stage == "balance":
+        amt = info["remaining"]
+    else:
+        amt = info["remaining"] if info["deposit_paid"] > 0 else info["total_amount"]
+    if amt <= 0:
+        raise ValueError("Payment amount could not be verified")
+    return int((amt * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
 
 async def _fetch_and_verify_paymongo_ref(
@@ -432,8 +571,8 @@ async def _fetch_and_verify_paymongo_ref(
     expected_customer_id: int | None,
     mode: str,
     headers: dict[str, str],
-) -> tuple[bool, dict[str, Any], str | None]:
-    """Fetch a checkout session or payment intent from PayMongo and verify amount, currency, and metadata."""
+) -> tuple[bool, dict[str, Any], str | None, str, Decimal]:
+    """Fetch a checkout session or payment intent from PayMongo and verify amount, currency, stage, and metadata."""
     url = (
         f"{PAYMONGO_CHECKOUT_SESSIONS_URL}/{ref_id}"
         if ref_id.startswith("cs_")
@@ -452,13 +591,30 @@ async def _fetch_and_verify_paymongo_ref(
     ]
     any_paid = pi_status == "succeeded" or bool(paid_payments)
     if not any_paid:
-        return False, attrs, None
+        return False, attrs, None, "", Decimal("0.00")
 
-    expected_centavos = (
-        _expected_booking_amount_centavos(record)
+    metadata = attrs.get("metadata") if isinstance(attrs.get("metadata"), dict) else {}
+    stored_blob = (
+        (record.menu if isinstance(getattr(record, "menu", None), dict) else {})
         if entity_type == "booking"
-        else _expected_order_amount_centavos(record)
+        else (record.retouches if isinstance(getattr(record, "retouches", None), dict) else {})
     )
+    known_deposit_refs = {
+        str(stored_blob.get("depositPaymentRef") or "").strip(),
+        str(stored_blob.get("depositSessionId") or "").strip(),
+    } - {""}
+    if ref_id in known_deposit_refs:
+        payment_stage = "deposit"
+    else:
+        payment_stage = str(
+            metadata.get("payment_stage")
+            or stored_blob.get("pendingPaymentStage")
+            or ("balance" if str(getattr(record, "paymentStatus", "") or "").strip().lower() == "partial_paid" else "full")
+        ).strip().lower()
+    if payment_stage not in {"deposit", "balance", "full"}:
+        payment_stage = "full"
+
+    expected_centavos = _expected_amount_for_stage_centavos(entity_type, record, payment_stage)
 
     verified_amount = None
     verified_currency = None
@@ -485,9 +641,8 @@ async def _fetch_and_verify_paymongo_ref(
     if str(verified_currency or "").upper() != "PHP":
         raise ValueError("PayMongo payment currency does not match PHP")
     if verified_amount is None or int(verified_amount) < expected_centavos:
-        raise ValueError("PayMongo paid amount does not cover the order or booking total")
+        raise ValueError("PayMongo paid amount does not cover the required payment amount")
 
-    metadata = attrs.get("metadata") if isinstance(attrs.get("metadata"), dict) else {}
     if metadata:
         meta_mode = str(metadata.get("payment_mode") or "").strip().lower()
         if meta_mode and meta_mode != mode:
@@ -502,7 +657,191 @@ async def _fetch_and_verify_paymongo_ref(
         if expected_customer_id is not None and meta_customer_id and meta_customer_id != str(expected_customer_id):
             raise ValueError("PayMongo payment metadata customer mismatch")
 
-    return True, attrs, provider_payment_id
+    verified_decimal = (Decimal(int(verified_amount)) / Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return True, attrs, provider_payment_id, payment_stage, verified_decimal
+
+
+async def _apply_verified_payment_to_record(
+    db: Prisma,
+    entity_type: str,
+    record: Any,
+    ref_id: str,
+    mode: str,
+    provider_payment_id: str | None,
+    payment_stage: str,
+    verified_decimal: Decimal,
+    event_type: str | None = None,
+) -> dict[str, Any]:
+    now_iso = datetime.now(timezone.utc).isoformat()
+    if entity_type == "booking":
+        cur_menu = dict(record.menu) if isinstance(getattr(record, "menu", None), dict) else {}
+        known_dep_refs = {
+            str(cur_menu.get("depositPaymentRef") or "").strip(),
+            str(cur_menu.get("depositSessionId") or "").strip(),
+        } - {""}
+        if payment_stage != "deposit" and ref_id in known_dep_refs:
+            eff_total = Decimal(str(record.confirmedPrice if record.confirmedPrice is not None else (record.total or 0)))
+            dep_now = _booking_payment_breakdown(record)["deposit_paid"]
+            rem = max(Decimal("0.00"), (eff_total - dep_now).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+            return {
+                "paid": True,
+                "paymentStatus": "partial_paid",
+                "paymentStage": "deposit",
+                "depositPaid": float(dep_now),
+                "remainingBalance": float(rem),
+            }
+        cur_menu.pop("pendingPaymentStage", None)
+        if payment_stage == "deposit":
+            was_already_partial = str(record.paymentStatus or "").strip().lower() in {"partial_paid", "paid"}
+            new_deposit = max(Decimal(str(getattr(record, "deposit", 0) or 0)), verified_decimal).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            cur_menu["depositPaid"] = str(new_deposit)
+            cur_menu["depositPaidAt"] = cur_menu.get("depositPaidAt") or now_iso
+            cur_menu["depositPaymentRef"] = ref_id
+            if cur_menu.get("lastCheckoutSessionId"):
+                cur_menu["depositSessionId"] = cur_menu["lastCheckoutSessionId"]
+            await db.cateringbooking.update(
+                where={"id": record.id},
+                data={
+                    "deposit": new_deposit,
+                    "paymentStatus": "partial_paid",
+                    "menu": Json(cur_menu),
+                },
+            )
+            if not was_already_partial:
+                await _create_payment_notification(
+                    db,
+                    branch_id=getattr(record, "branchId", None),
+                    title="50% Downpayment Received",
+                    message=f"50% downpayment (₱{new_deposit:,.2f}) received for package booking {record.bookingNumber or record.id} ({record.clientName or 'Customer'}).",
+                )
+            eff_total = Decimal(str(record.confirmedPrice if record.confirmedPrice is not None else (record.total or 0)))
+            rem = max(Decimal("0.00"), (eff_total - new_deposit).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+            return {
+                "paid": True,
+                "paymentStatus": "partial_paid",
+                "paymentStage": "deposit",
+                "depositPaid": float(new_deposit),
+                "remainingBalance": float(rem),
+            }
+
+        cur_menu["balancePaid"] = str(verified_decimal)
+        cur_menu["balancePaidAt"] = now_iso
+        cur_menu["balancePaymentRef"] = ref_id
+        updated_count = await db.cateringbooking.update_many(
+            where={
+                "id": record.id,
+                "paymentStatus": {"not": "paid"},
+                "status": {"not": "cancelled"},
+            },
+            data={
+                "paymentStatus": "paid",
+                "menu": Json(cur_menu),
+                "status": "confirmed" if str(record.status or "").strip().lower() == "pending" else record.status,
+                "bookingStatus": "Confirmed" if str(record.bookingStatus or "").strip().lower() in {"", "booking requested", "pending"} else record.bookingStatus,
+            },
+        )
+        if updated_count > 0:
+            await _create_payment_notification(
+                db,
+                branch_id=getattr(record, "branchId", None),
+                title="Booking Payment Completed",
+                message=f"Full payment completed for package booking {record.bookingNumber or record.id} ({record.clientName or 'Customer'}).",
+            )
+        return {"paid": True, "paymentStatus": "paid", "paymentStage": payment_stage, "remainingBalance": 0.0}
+
+    cur_ret = dict(record.retouches) if isinstance(getattr(record, "retouches", None), dict) else {}
+    known_ord_dep_refs = {
+        str(cur_ret.get("depositPaymentRef") or "").strip(),
+        str(cur_ret.get("depositSessionId") or "").strip(),
+    } - {""}
+    if payment_stage != "deposit" and ref_id in known_ord_dep_refs:
+        dep_now = _order_payment_breakdown(record)["deposit_paid"]
+        rem = max(Decimal("0.00"), (Decimal(str(record.totalAmount or 0)) - dep_now).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+        return {
+            "paid": True,
+            "paymentStatus": "partial_paid",
+            "paymentStage": "deposit",
+            "depositPaid": float(dep_now),
+            "remainingBalance": float(rem),
+        }
+    cur_ret.pop("pendingPaymentStage", None)
+    attempt_create: dict[str, Any] = {
+        "order": {"connect": {"id": record.id}},
+        "environment": mode,
+        "paymentIntentId": ref_id,
+        "providerPaymentId": provider_payment_id,
+        "status": "succeeded",
+        "amount": verified_decimal,
+        "currency": "PHP",
+        "paymentMethod": record.paymentMethod,
+    }
+    attempt_update: dict[str, Any] = {
+        "environment": mode,
+        "providerPaymentId": provider_payment_id,
+        "status": "succeeded",
+        "amount": verified_decimal,
+    }
+    if event_type:
+        attempt_create["lastEventType"] = event_type
+        attempt_update["lastEventType"] = event_type
+
+    if payment_stage == "deposit":
+        was_already_partial = str(record.paymentStatus or "").strip().lower() in {"partial_paid", "paid", "completed"}
+        prev_dep = Decimal(str(cur_ret.get("depositPaid") or 0))
+        new_deposit = max(prev_dep, verified_decimal).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        cur_ret["depositPaid"] = str(new_deposit)
+        cur_ret["depositPaidAt"] = cur_ret.get("depositPaidAt") or now_iso
+        cur_ret["depositPaymentRef"] = ref_id
+        if cur_ret.get("lastCheckoutSessionId"):
+            cur_ret["depositSessionId"] = cur_ret["lastCheckoutSessionId"]
+        await db.order.update(
+            where={"id": record.id},
+            data={
+                "paymentStatus": "partial_paid",
+                "retouches": Json(cur_ret),
+            },
+        )
+        await db.paymentattempt.upsert(
+            where={"paymentIntentId": ref_id},
+            data={"create": attempt_create, "update": attempt_update},
+        )
+        if not was_already_partial:
+            await _create_payment_notification(
+                db,
+                branch_id=getattr(record, "branchId", None),
+                title="50% Downpayment Received",
+                message=f"50% downpayment (₱{new_deposit:,.2f}) received for order {record.orderNumber or record.id}.",
+            )
+        rem = max(Decimal("0.00"), (Decimal(str(record.totalAmount or 0)) - new_deposit).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+        return {
+            "paid": True,
+            "paymentStatus": "partial_paid",
+            "paymentStage": "deposit",
+            "depositPaid": float(new_deposit),
+            "remainingBalance": float(rem),
+        }
+
+    was_already_paid = str(record.paymentStatus or "").strip().lower() in {"paid", "completed"}
+    cur_ret["balancePaid"] = str(verified_decimal)
+    cur_ret["balancePaidAt"] = now_iso
+    cur_ret["balancePaymentRef"] = ref_id
+    await db.order.update(
+        where={"id": record.id},
+        data={"retouches": Json(cur_ret)},
+    )
+    await _mark_order_paid(db, record, record.customerId)
+    await db.paymentattempt.upsert(
+        where={"paymentIntentId": ref_id},
+        data={"create": attempt_create, "update": attempt_update},
+    )
+    if not was_already_paid:
+        await _create_payment_notification(
+            db,
+            branch_id=getattr(record, "branchId", None),
+            title="Order Payment Completed",
+            message=f"Full payment completed for order {record.orderNumber or record.id}.",
+        )
+    return {"paid": True, "paymentStatus": "paid", "paymentStage": payment_stage, "remainingBalance": 0.0}
 
 
 async def _handle_payment_webhook(
@@ -557,7 +896,7 @@ async def _handle_payment_webhook(
                 return {"received": True, "processed": False, "reason": "Booking is cancelled"}
             if event_type in {"payment.paid", "checkout_session.payment.paid"}:
                 verify_ref = booking.paymentIntentId or lookup_ids[0]
-                is_paid, _, _ = await _fetch_and_verify_paymongo_ref(
+                is_paid, _, provider_payment_id, pay_stage, verified_dec = await _fetch_and_verify_paymongo_ref(
                     verify_ref,
                     "booking",
                     booking,
@@ -567,25 +906,9 @@ async def _handle_payment_webhook(
                 )
                 if not is_paid:
                     raise RuntimeError("PayMongo webhook reported paid but API verification did not confirm payment")
-                updated_count = await db.cateringbooking.update_many(
-                    where={
-                        "id": booking.id,
-                        "paymentStatus": {"not": "paid"},
-                        "status": {"not": "cancelled"},
-                    },
-                    data={
-                        "paymentStatus": "paid",
-                        "status": "confirmed" if str(booking.status or "").strip().lower() == "pending" else booking.status,
-                        "bookingStatus": "Confirmed" if str(booking.bookingStatus or "").strip().lower() in {"", "booking requested", "pending"} else booking.bookingStatus,
-                    },
+                await _apply_verified_payment_to_record(
+                    db, "booking", booking, verify_ref, mode, provider_payment_id, pay_stage, verified_dec, event_type=event_type
                 )
-                if updated_count > 0:
-                    await _create_payment_notification(
-                        db,
-                        branch_id=getattr(booking, "branchId", None),
-                        title="Booking Payment Received",
-                        message=f"Payment received for package booking {booking.bookingNumber or booking.id} ({booking.clientName or 'Customer'}).",
-                    )
             elif event_type == "payment.failed":
                 await db.cateringbooking.update_many(
                     where={
@@ -607,113 +930,37 @@ async def _handle_payment_webhook(
         if str(order.status or "").strip().lower() == "cancelled":
             return {"received": True, "processed": False, "reason": "Order is cancelled"}
 
-        verify_intent_id = payment_intent_id or order.paymentIntentId
-        if verify_intent_id and verify_intent_id.startswith("cs_"):
-            if event_type in {"payment.paid", "checkout_session.payment.paid"}:
-                is_paid, attrs, provider_payment_id = await _fetch_and_verify_paymongo_ref(
-                    verify_intent_id,
-                    "order",
-                    order,
-                    order.customerId,
-                    mode,
-                    _paymongo_headers(mode),
-                )
-                if not is_paid:
-                    raise RuntimeError("PayMongo webhook reported paid for checkout session not confirmed paid")
-                was_already_paid = str(order.paymentStatus or "").strip().lower() in {"paid", "completed"}
-                await _mark_order_paid(db, order, order.customerId)
-                await db.paymentattempt.upsert(
-                    where={"paymentIntentId": verify_intent_id},
-                    data={
-                        "create": {
-                            "order": {"connect": {"id": order.id}},
-                            "environment": mode,
-                            "paymentIntentId": verify_intent_id,
-                            "providerPaymentId": provider_payment_id,
-                            "status": "succeeded",
-                            "amount": order.totalAmount,
-                            "currency": "PHP",
-                            "paymentMethod": order.paymentMethod,
-                            "lastWebhookEvent": event_type,
-                        },
-                        "update": {
-                            "environment": mode,
-                            "providerPaymentId": provider_payment_id,
-                            "status": "succeeded",
-                            "lastWebhookEvent": event_type,
-                        },
-                    },
-                )
-                if not was_already_paid:
-                    await _create_payment_notification(
-                        db,
-                        branch_id=getattr(order, "branchId", None),
-                        title="Order Payment Received",
-                        message=f"Payment received for order {order.orderNumber or order.id}.",
-                    )
-            elif event_type == "payment.failed":
-                await db.order.update_many(
-                    where={
-                        "id": order.id,
-                        "paymentStatus": {"in": ["pending", "unpaid"]},
-                        "status": {"not": "cancelled"},
-                    },
-                    data={"paymentStatus": "failed"},
-                )
-            return {
-                "received": True,
-                "processed": True,
-                "order_id": order.id,
-                "event_type": event_type,
-            }
-
-        payment_intent, attributes = await _get_verified_payment_intent(
-            verify_intent_id,
-            order,
-            order.customerId,
-            mode,
-            _paymongo_headers(mode),
-        )
-        intent_status = attributes.get("status")
-
+        verify_intent_id = order.paymentIntentId or payment_intent_id or checkout_session_id
         if event_type in {"payment.paid", "checkout_session.payment.paid"}:
-            if intent_status != "succeeded":
-                raise RuntimeError(
-                    "PayMongo sent payment.paid for an intent not marked succeeded"
-                )
-            was_already_paid = str(order.paymentStatus or "").strip().lower() in {"paid", "completed"}
-            await _mark_order_paid(db, order, order.customerId)
-            if not was_already_paid:
-                await _create_payment_notification(
-                    db,
-                    branch_id=getattr(order, "branchId", None),
-                    title="Order Payment Received",
-                    message=f"Payment received for order {order.orderNumber or order.id}.",
-                )
-        elif event_type == "payment.failed" and intent_status != "succeeded":
+            if not verify_intent_id:
+                raise ValueError("Order webhook is missing a verifiable PayMongo reference")
+            is_paid, _, provider_payment_id, pay_stage, verified_dec = await _fetch_and_verify_paymongo_ref(
+                verify_intent_id,
+                "order",
+                order,
+                order.customerId,
+                mode,
+                _paymongo_headers(mode),
+            )
+            if not is_paid:
+                raise RuntimeError("PayMongo webhook reported paid but API verification did not confirm payment")
+            await _apply_verified_payment_to_record(
+                db, "order", order, verify_intent_id, mode, provider_payment_id, pay_stage, verified_dec, event_type=event_type
+            )
+        elif event_type == "payment.failed":
             await db.order.update_many(
                 where={
                     "id": order.id,
-                    "paymentIntentId": verify_intent_id,
                     "paymentStatus": {"in": ["pending", "unpaid"]},
                     "status": {"not": "cancelled"},
                 },
                 data={"paymentStatus": "failed"},
             )
-        await _persist_payment_state(
-            db,
-            order,
-            payment_intent,
-            attributes,
-            mode,
-            event_type,
-        )
-
         return {
             "received": True,
             "processed": True,
-            "payment_intent_id": payment_intent.get("id"),
-            "payment_intent_status": intent_status,
+            "order_id": order.id,
+            "event_type": event_type,
         }
 
     return await handle_with_client(await _get_payment_db_client())
@@ -881,6 +1128,9 @@ def customer_paymongo_checkout():
     payment_method = str(data.get("paymentMethod") or "").strip()[:64]
     if not payment_method:
         return jsonify({"error": "Please choose a payment method"}), 400
+    requested_stage = str(data.get("paymentStage") or "").strip().lower()
+    if requested_stage and requested_stage not in {"deposit", "balance", "full"}:
+        return jsonify({"error": "paymentStage must be deposit, balance, or full"}), 400
     return_url = str(data.get("returnUrl") or "").strip()
     if return_url and not _is_allowed_return_url(return_url):
         return jsonify({"error": "returnUrl must use this site's origin"}), 400
@@ -897,22 +1147,20 @@ def customer_paymongo_checkout():
                 )
                 if booking is None:
                     raise ValueError("Booking not found")
-                if str(booking.status or "").strip().lower() == "cancelled":
-                    raise ValueError("Cancelled bookings cannot be paid")
-                if str(booking.paymentStatus or "").strip().lower() == "paid":
+                stage, _, _ = _resolve_payment_stage_and_amount("booking", booking, requested_stage)
+                if stage == "paid":
                     return {"alreadyPaid": True, "paymentStatus": "paid"}
-                _expected_booking_amount_centavos(booking)
-                updated_count = await db.cateringbooking.update_many(
-                    where={
-                        "id": booking.id,
-                        "paymentStatus": {"not": "paid"},
-                        "status": {"not": "cancelled"},
-                    },
-                    data={"paymentMethod": payment_method, "paymentStatus": "pending"},
+                if stage == "deposit":
+                    raise ValueError("The 50% downpayment must be paid online via PayMongo.")
+                cur_status = str(booking.paymentStatus or "").strip().lower()
+                next_status = "partial_paid" if cur_status == "partial_paid" else "pending"
+                cur_menu = dict(booking.menu) if isinstance(getattr(booking, "menu", None), dict) else {}
+                cur_menu["balancePaymentMethod"] = payment_method
+                await db.cateringbooking.update(
+                    where={"id": booking.id},
+                    data={"paymentMethod": payment_method, "paymentStatus": next_status, "menu": Json(cur_menu)},
                 )
-                if updated_count == 0:
-                    return {"alreadyPaid": True, "paymentStatus": "paid"}
-                return {"cashSelected": True, "paymentMethod": payment_method, "paymentStatus": "pending"}
+                return {"cashSelected": True, "paymentMethod": payment_method, "paymentStatus": next_status}
             if not str(entity_id).isdecimal():
                 raise ValueError("Invalid order ID")
             order = await db.order.find_first(
@@ -920,20 +1168,20 @@ def customer_paymongo_checkout():
             )
             if order is None:
                 raise ValueError("Order not found")
-            _validate_order_payable(order)
-            if str(order.paymentStatus or "").strip().lower() in {"paid", "completed"}:
+            stage, _, _ = _resolve_payment_stage_and_amount("order", order, requested_stage)
+            if stage == "paid":
                 return {"alreadyPaid": True, "paymentStatus": str(order.paymentStatus)}
-            updated_count = await db.order.update_many(
-                where={
-                    "id": order.id,
-                    "paymentStatus": {"notIn": ["paid", "completed"]},
-                    "status": {"not": "cancelled"},
-                },
-                data={"paymentMethod": payment_method, "paymentStatus": "pending"},
+            if stage == "deposit":
+                raise ValueError("The 50% downpayment must be paid online via PayMongo.")
+            cur_status = str(order.paymentStatus or "").strip().lower()
+            next_status = "partial_paid" if cur_status == "partial_paid" else "pending"
+            cur_ret = dict(order.retouches) if isinstance(getattr(order, "retouches", None), dict) else {}
+            cur_ret["balancePaymentMethod"] = payment_method
+            await db.order.update(
+                where={"id": order.id},
+                data={"paymentMethod": payment_method, "paymentStatus": next_status, "retouches": Json(cur_ret)},
             )
-            if updated_count == 0:
-                return {"alreadyPaid": True, "paymentStatus": "completed"}
-            return {"cashSelected": True, "paymentMethod": payment_method, "paymentStatus": "pending"}
+            return {"cashSelected": True, "paymentMethod": payment_method, "paymentStatus": next_status}
 
         try:
             res = _run_shared_db(record_cash)
@@ -955,17 +1203,21 @@ def customer_paymongo_checkout():
             )
             if booking is None:
                 raise ValueError("Booking not found")
-            if str(booking.status or "").strip().lower() == "cancelled":
-                raise ValueError("Cancelled bookings cannot be paid")
-            amount_centavos = _expected_booking_amount_centavos(booking)
-            if str(booking.paymentStatus or "").strip().lower() == "paid":
+            payment_stage, amount_dec, amount_centavos = _resolve_payment_stage_and_amount("booking", booking, requested_stage)
+            if payment_stage == "paid":
                 return {"alreadyPaid": True}
-            item_name = f"Angeliz Cakes Booking {booking.bookingNumber or booking.id}"
-            description = f"Payment for booking {booking.bookingNumber or booking.id}"
+            stage_label = (
+                "50% Downpayment (excl. delivery fee)"
+                if payment_stage == "deposit"
+                else ("Remaining Balance" if payment_stage == "balance" else "Full Payment")
+            )
+            item_name = f"{stage_label} — Angeliz Cakes Booking {booking.bookingNumber or booking.id}"
+            description = f"{stage_label} for booking {booking.bookingNumber or booking.id}"
             billing_name = booking.clientName or "Customer"
             billing_email = booking.email or identity.get("email") or ""
             billing_phone = booking.phone or ""
             meta_id = str(booking.id)
+            record_ref = booking
         else:
             if not str(entity_id).isdecimal():
                 raise ValueError("Invalid order ID")
@@ -975,16 +1227,21 @@ def customer_paymongo_checkout():
             )
             if order is None:
                 raise ValueError("Order not found")
-            _validate_order_payable(order)
-            if str(order.paymentStatus or "").strip().lower() in {"paid", "completed"}:
+            payment_stage, amount_dec, amount_centavos = _resolve_payment_stage_and_amount("order", order, requested_stage)
+            if payment_stage == "paid":
                 return {"alreadyPaid": True}
-            amount_centavos = _expected_order_amount_centavos(order)
-            item_name = f"Angeliz Cakes Order {order.orderNumber or order.id}"
-            description = f"Payment for order {order.orderNumber or order.id}"
+            stage_label = (
+                "50% Downpayment (excl. delivery fee)"
+                if payment_stage == "deposit"
+                else ("Remaining Balance" if payment_stage == "balance" else "Full Payment")
+            )
+            item_name = f"{stage_label} — Angeliz Cakes Order {order.orderNumber or order.id}"
+            description = f"{stage_label} for order {order.orderNumber or order.id}"
             billing_name = (order.customer.name if order.customer else None) or "Customer"
             billing_email = (order.customer.email if order.customer else None) or identity.get("email") or ""
             billing_phone = (order.customer.phone if order.customer else None) or ""
             meta_id = str(order.id)
+            record_ref = order
 
         headers = _paymongo_headers(mode)
 
@@ -993,8 +1250,8 @@ def customer_paymongo_checkout():
 
         base_return = return_url or f"{request.url_root.rstrip('/')}/store-front/"
         sep = "&" if "?" in base_return else "?"
-        success_url = f"{base_return}{sep}paymongo=success&entityType={entity_type}&entityId={meta_id}#profile"
-        cancel_url = f"{base_return}{sep}paymongo=cancelled&entityType={entity_type}&entityId={meta_id}#profile"
+        success_url = f"{base_return}{sep}paymongo=success&entityType={entity_type}&entityId={meta_id}&stage={payment_stage}#profile"
+        cancel_url = f"{base_return}{sep}paymongo=cancelled&entityType={entity_type}&entityId={meta_id}&stage={payment_stage}#profile"
 
         method_types = _paymongo_method_types_for(payment_method)
         billing = {"name": billing_name, "email": billing_email}
@@ -1027,6 +1284,7 @@ def customer_paymongo_checkout():
                             **({"order_id": meta_id} if entity_type == "order" else {}),
                             "customer_id": str(identity["id"]),
                             "payment_mode": mode,
+                            "payment_stage": payment_stage,
                         },
                     }
                 }
@@ -1061,7 +1319,14 @@ def customer_paymongo_checkout():
         if not checkout_url or not stored_ref_id:
             raise ValueError("PayMongo did not return a checkout URL")
 
+        cur_pay_status = str(getattr(record_ref, "paymentStatus", "") or "").strip().lower()
+        preserved_status = "partial_paid" if cur_pay_status == "partial_paid" else "pending"
+
         if entity_type == "booking":
+            cur_menu = dict(record_ref.menu) if isinstance(getattr(record_ref, "menu", None), dict) else {}
+            cur_menu["pendingPaymentStage"] = payment_stage
+            if session_id:
+                cur_menu["lastCheckoutSessionId"] = session_id
             updated_count = await db.cateringbooking.update_many(
                 where={
                     "id": str(entity_id),
@@ -1072,12 +1337,17 @@ def customer_paymongo_checkout():
                     "paymentIntentId": stored_ref_id,
                     "paymentEnvironment": mode,
                     "paymentMethod": payment_method,
-                    "paymentStatus": "pending",
+                    "paymentStatus": preserved_status,
+                    "menu": Json(cur_menu),
                 },
             )
             if updated_count == 0:
                 return {"alreadyPaid": True}
         else:
+            cur_ret = dict(record_ref.retouches) if isinstance(getattr(record_ref, "retouches", None), dict) else {}
+            cur_ret["pendingPaymentStage"] = payment_stage
+            if session_id:
+                cur_ret["lastCheckoutSessionId"] = session_id
             updated_count = await db.order.update_many(
                 where={
                     "id": int(entity_id),
@@ -1088,7 +1358,8 @@ def customer_paymongo_checkout():
                     "paymentIntentId": stored_ref_id,
                     "paymentEnvironment": mode,
                     "paymentMethod": payment_method,
-                    "paymentStatus": "pending",
+                    "paymentStatus": preserved_status,
+                    "retouches": Json(cur_ret),
                 },
             )
             if updated_count == 0:
@@ -1098,6 +1369,8 @@ def customer_paymongo_checkout():
             "checkoutUrl": checkout_url,
             "sessionId": session_id,
             "paymentIntentId": stored_ref_id,
+            "paymentStage": payment_stage,
+            "amount": float(amount_dec),
             "environment": mode,
         }
 
@@ -1164,8 +1437,27 @@ def customer_paymongo_verify():
         if not ref_id:
             return {"paid": False, "paymentStatus": str(record.paymentStatus or "unpaid")}
 
+        stored_blob = (
+            (record.menu if isinstance(getattr(record, "menu", None), dict) else {})
+            if entity_type == "booking"
+            else (record.retouches if isinstance(getattr(record, "retouches", None), dict) else {})
+        )
+        known_dep_refs = {
+            str(stored_blob.get("depositPaymentRef") or "").strip(),
+            str(stored_blob.get("depositSessionId") or "").strip(),
+        } - {""}
+        if ref_id in known_dep_refs and str(record.paymentStatus or "").strip().lower() == "partial_paid":
+            bd = _booking_payment_breakdown(record) if entity_type == "booking" else _order_payment_breakdown(record)
+            return {
+                "paid": True,
+                "paymentStatus": "partial_paid",
+                "paymentStage": "deposit",
+                "depositPaid": float(bd["deposit_paid"]),
+                "remainingBalance": float(bd["remaining"]),
+            }
+
         headers = _paymongo_headers(mode)
-        any_paid, _, provider_payment_id = await _fetch_and_verify_paymongo_ref(
+        any_paid, _, provider_payment_id, pay_stage, verified_dec = await _fetch_and_verify_paymongo_ref(
             ref_id,
             entity_type,
             record,
@@ -1174,57 +1466,9 @@ def customer_paymongo_verify():
             headers,
         )
         if any_paid:
-            if entity_type == "booking":
-                updated_count = await db.cateringbooking.update_many(
-                    where={
-                        "id": record.id,
-                        "paymentStatus": {"not": "paid"},
-                        "status": {"not": "cancelled"},
-                    },
-                    data={
-                        "paymentStatus": "paid",
-                        "status": "confirmed" if str(record.status or "").strip().lower() == "pending" else record.status,
-                        "bookingStatus": "Confirmed" if str(record.bookingStatus or "").strip().lower() in {"", "booking requested", "pending"} else record.bookingStatus,
-                    },
-                )
-                if updated_count > 0:
-                    await _create_payment_notification(
-                        db,
-                        branch_id=getattr(record, "branchId", None),
-                        title="Booking Payment Received",
-                        message=f"Payment received for package booking {record.bookingNumber or record.id} ({record.clientName or 'Customer'}).",
-                    )
-            else:
-                was_already_paid = str(record.paymentStatus or "").strip().lower() in {"paid", "completed"}
-                await _mark_order_paid(db, record, identity["id"])
-                await db.paymentattempt.upsert(
-                    where={"paymentIntentId": ref_id},
-                    data={
-                        "create": {
-                            "order": {"connect": {"id": record.id}},
-                            "environment": mode,
-                            "paymentIntentId": ref_id,
-                            "providerPaymentId": provider_payment_id,
-                            "status": "succeeded",
-                            "amount": record.totalAmount,
-                            "currency": "PHP",
-                            "paymentMethod": record.paymentMethod,
-                        },
-                        "update": {
-                            "environment": mode,
-                            "providerPaymentId": provider_payment_id,
-                            "status": "succeeded",
-                        },
-                    },
-                )
-                if not was_already_paid:
-                    await _create_payment_notification(
-                        db,
-                        branch_id=getattr(record, "branchId", None),
-                        title="Order Payment Received",
-                        message=f"Payment received for order {record.orderNumber or record.id}.",
-                    )
-            return {"paid": True, "paymentStatus": "paid"}
+            return await _apply_verified_payment_to_record(
+                db, entity_type, record, ref_id, mode, provider_payment_id, pay_stage, verified_dec
+            )
         return {"paid": False, "paymentStatus": str(record.paymentStatus or "pending")}
 
     try:

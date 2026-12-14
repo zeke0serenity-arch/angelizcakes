@@ -26,8 +26,10 @@
         <div data-checkout-original-row hidden><dt>Original Price</dt><dd data-checkout-original-price></dd></div>
         <div data-checkout-discount-row hidden><dt data-checkout-discount-label>Discount</dt><dd data-checkout-discount></dd></div>
         <div><dt data-checkout-price-label>Price</dt><dd data-checkout-price></dd></div>
-        <div><dt>Delivery Fee</dt><dd data-checkout-shipping></dd></div>
-        <div class="checkout-grand-total"><dt>Total</dt><dd data-checkout-total></dd></div>
+        <div><dt>Delivery Fee <span style="font-size:0.75em;font-weight:500;color:#8a6b74;">(excluded from 50% downpayment)</span></dt><dd data-checkout-shipping></dd></div>
+        <div class="checkout-grand-total"><dt>Estimated Total</dt><dd data-checkout-total></dd></div>
+        <div data-checkout-deposit-row style="margin-top:8px;padding-top:8px;border-top:1px dashed #f0c9d4;color:#9a4560;font-weight:700;"><dt>50% Downpayment Due Now <span style="font-size:0.75em;font-weight:500;color:#8a6b74;">(excl. delivery fee)</span></dt><dd data-checkout-deposit></dd></div>
+        <div data-checkout-balance-row style="color:#5a4048;"><dt>Remaining Balance <span style="font-size:0.75em;font-weight:500;color:#8a6b74;">(incl. delivery fee, due after confirmation)</span></dt><dd data-checkout-balance></dd></div>
       </dl>
       <p class="checkout-price-disclaimer" data-checkout-disclaimer style="margin:10px 0 0;font-size:0.8rem;color:#7a4e5e;line-height:1.45;"></p>
       <p class="checkout-price-note" data-checkout-price-note></p>
@@ -128,7 +130,20 @@
     </section>
 
     <div class="checkout-submit-area">
-      <p class="checkout-estimated-note" style="margin:0 0 8px;font-size:0.84rem;color:#7a4e5e;font-weight:600;">Note: All prices shown are estimated and subject to final confirmation.</p>
+      <div class="checkout-field" data-checkout-downpayment-method-wrap style="margin-bottom:12px;text-align:left;" hidden>
+        <label for="checkoutDownpaymentMethod" style="display:block;font-size:0.84rem;font-weight:700;color:#5a4048;margin-bottom:4px;">Payment Method for 50% Downpayment (PayMongo) <span aria-hidden="true">*</span></label>
+        <select id="checkoutDownpaymentMethod" name="downpaymentMethod" style="width:100%;height:42px;padding:0 12px;border:1px solid #e4c5d0;border-radius:10px;background:#fff;color:#3a2830;font:inherit;font-size:0.9rem;">
+          <option value="GCash">GCash</option>
+          <option value="Maya">Maya</option>
+          <option value="QRPh">QRPh</option>
+          <option value="Tonik">Tonik</option>
+          <option value="BPI">BPI</option>
+          <option value="GoTyme">GoTyme</option>
+          <option value="MariBank">MariBank</option>
+          <option value="Credit or debit card">Credit or debit card</option>
+        </select>
+      </div>
+      <p class="checkout-estimated-note" style="margin:0 0 8px;font-size:0.84rem;color:#7a4e5e;font-weight:600;">Note: All prices shown are estimated and subject to final confirmation. Priced orders require a 50% downpayment (excluding delivery fee) via PayMongo.</p>
       <p class="checkout-submit-note" data-checkout-price-note></p>
       <p class="legal-inline-note">By booking this order, you agree to our <a href="/shared/legal/terms-and-conditions.html" target="_blank" rel="noopener">Terms &amp; Conditions</a> and <a href="/shared/legal/privacy-policy.html" target="_blank" rel="noopener">Privacy Policy</a>.</p>
       <button class="checkout-submit-button" type="button">

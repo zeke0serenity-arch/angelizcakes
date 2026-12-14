@@ -3036,17 +3036,34 @@ def current_user():
             async def _check_admin_active(client: Prisma):
                 adm = await client.admin.find_unique(where={"id": int(identity["id"])})
                 if adm is None or not adm.isActive:
-                    return False
+                    return None
                 if adm.assignedBranchId is not None:
                     br = await client.branch.find_unique(where={"id": int(adm.assignedBranchId)})
                     if br is None or not br.isActive:
-                        return False
-                return True
-            if not _db(_check_admin_active):
+                        return None
+                return adm
+            adm = _db(_check_admin_active)
+            if adm is None:
                 session.clear()
                 return _json_error("Your branch admin account or branch is no longer active.", 401)
+            identity["mustChangePassword"] = bool(adm.mustChangePassword)
+            identity["branchId"] = adm.assignedBranchId
+            session["identity"] = identity
         except Exception:
             logger.exception("Could not verify admin account status")
+            return _json_error("Service temporarily unavailable", 503)
+    elif identity.get("role") == "super_admin" and identity.get("id"):
+        try:
+            async def _check_superadmin_active(client: Prisma):
+                return await client.superadmin.find_unique(where={"id": int(identity["id"])})
+            sa = _db(_check_superadmin_active)
+            if sa is None or not getattr(sa, "isActive", True):
+                session.clear()
+                return _json_error("Administrator account is no longer active.", 401)
+            identity["mustChangePassword"] = bool(sa.mustChangePassword)
+            session["identity"] = identity
+        except Exception:
+            logger.exception("Could not verify super admin account status")
             return _json_error("Service temporarily unavailable", 503)
     return jsonify({"authenticated": True, "user": identity})
 
@@ -3132,10 +3149,12 @@ def change_password():
         return _json_error("A JSON object is required", 400)
     current_password = data.get("currentPassword")
     new_password = data.get("newPassword")
-    if not isinstance(current_password, str) or not isinstance(new_password, str):
+    if not isinstance(current_password, str) or not isinstance(new_password, str) or not current_password:
         return _json_error("Current and new passwords are required", 400)
-    if len(new_password) < 14:
-        return _json_error("New password must contain at least 14 characters", 400)
+    if not 12 <= len(new_password) <= 128:
+        return _json_error("New password must be between 12 and 128 characters", 400)
+    if new_password == current_password:
+        return _json_error("New password must be different from your temporary password", 400)
     identity = _current_identity()
     model_name = {
         "customer": "customer",
@@ -3164,6 +3183,16 @@ def change_password():
                 ),
             },
         )
+        if identity["role"] in {"admin", "super_admin"}:
+            await _write_audit_log(
+                client,
+                identity,
+                "password_changed",
+                "Admin" if identity["role"] == "admin" else "SuperAdmin",
+                str(identity["id"]),
+                identity.get("branchId"),
+                {"email": identity.get("email"), "forcedTemporaryPasswordChange": bool(identity.get("mustChangePassword"))},
+            )
         return account
 
     try:
@@ -3175,7 +3204,7 @@ def change_password():
         return _json_error("Could not update password", 500)
     identity["mustChangePassword"] = False
     session["identity"] = identity
-    return jsonify({"status": "password_updated"})
+    return jsonify({"status": "password_updated", "user": identity})
 
 
 @api.route("/admin/branch-context", methods=["GET", "POST"])
@@ -6212,7 +6241,7 @@ def update_owner_order_status(order_id: int):
                 update_payload["productionStatus"] = "Confirmed"
             new_status = "confirmed"
 
-        if price_change_note is not None or eta_text is not None:
+        if price_change_note is not None or eta_text is not None or "isPickup" in data or parsed_shipping_fee is not None:
             merged_retouches = dict(existing.retouches) if isinstance(existing.retouches, dict) else {}
             if price_change_note is not None:
                 if price_change_note:
@@ -6224,12 +6253,32 @@ def update_owner_order_status(order_id: int):
                     merged_retouches["estimatedArrivalTime"] = eta_text
                 else:
                     merged_retouches.pop("estimatedArrivalTime", None)
+            if "isPickup" in data or parsed_shipping_fee is not None:
+                merged_retouches["deliveryFee"] = str(effective_ship)
             update_payload["retouches"] = Json(merged_retouches)
 
+        existing_retouches_cash = existing.retouches if isinstance(existing.retouches, dict) else {}
+        try:
+            existing_deposit_paid = Decimal(str(existing_retouches_cash.get("depositPaid") or 0))
+        except Exception:
+            existing_deposit_paid = Decimal("0.00")
+        effective_new_total = Decimal(str(update_payload.get("totalAmount") if "totalAmount" in update_payload else (existing.totalAmount or 0)))
+        if (
+            existing_deposit_paid > 0
+            and effective_new_total > 0
+            and existing_deposit_paid >= effective_new_total
+            and str(existing.paymentStatus or "").strip().lower() == "partial_paid"
+            and new_status != "cancelled"
+        ):
+            update_payload["paymentStatus"] = "completed"
+        has_cash_balance_method = bool(
+            re.search(r"\bcash\b", str(existing.paymentMethod or ""), re.IGNORECASE)
+            or re.search(r"\bcash\b", str(existing_retouches_cash.get("balancePaymentMethod") or ""), re.IGNORECASE)
+        )
         if (
             new_status == "completed"
-            and bool(re.search(r"\bcash\b", str(existing.paymentMethod or ""), re.IGNORECASE))
-            and str(existing.paymentStatus or "").strip().lower() in {"", "pending", "unpaid"}
+            and has_cash_balance_method
+            and str(existing.paymentStatus or "").strip().lower() in {"", "pending", "unpaid", "partial_paid"}
         ):
             update_payload["paymentStatus"] = "completed"
         async with client.tx() as transaction:
@@ -6360,6 +6409,7 @@ def update_owner_order_status(order_id: int):
         )
     email_sent = False
     if quote_confirmed_now:
+        ret_obj = serialized.get("retouches") if isinstance(serialized.get("retouches"), dict) else {}
         email_sent = _send_quote_confirmation_email(
             recipient_email,
             recipient_name,
@@ -6369,6 +6419,8 @@ def update_owner_order_status(order_id: int):
             requested_date=str(serialized.get("deliveryDate") or "")[:10],
             requested_time=str(serialized.get("deliveryTime") or ""),
             fulfillment="Pickup" if serialized.get("isPickup") else "Delivery",
+            deposit_paid=ret_obj.get("depositPaid"),
+            delivery_fee=ret_obj.get("deliveryFee"),
             is_package=False,
         )
     return jsonify({"item": serialized, "readyEmailSent": ready_email_sent, "emailSent": email_sent})
@@ -6442,6 +6494,8 @@ def _send_quote_confirmation_email(
     requested_date: str = "",
     requested_time: str = "",
     fulfillment: str = "",
+    deposit_paid: Any = None,
+    delivery_fee: Any = None,
     is_package: bool = False,
 ) -> bool:
     email = str(recipient_email or "").strip()
@@ -6451,23 +6505,45 @@ def _send_quote_confirmation_email(
         amt_num = float(confirmed_amount or 0)
         amt_text = f"PHP {amt_num:,.2f}"
     except (TypeError, ValueError):
+        amt_num = 0.0
         amt_text = str(confirmed_amount or "")
+    try:
+        dep_num = max(0.0, float(deposit_paid or 0))
+    except (TypeError, ValueError):
+        dep_num = 0.0
+    try:
+        deliv_num = max(0.0, float(delivery_fee or 0))
+    except (TypeError, ValueError):
+        deliv_num = 0.0
+    rem_num = max(0.0, round(amt_num - dep_num, 2))
     kind_label = "Package Booking" if is_package else "Cake Order"
     greeting_name = str(customer_name or "Valued Customer").strip() or "Valued Customer"
     schedule_parts = [p for p in [requested_date, requested_time] if p]
     schedule_line = f"\nRequested Schedule: {' · '.join(schedule_parts)}" if schedule_parts else ""
     fulfillment_line = f"\nFulfillment: {fulfillment}" if fulfillment else ""
+    delivery_line = f"\nDelivery Fee (included in final total, excluded from 50% downpayment): PHP {deliv_num:,.2f}" if deliv_num > 0 else ""
+    balance_lines = (
+        f"\n50% Downpayment Paid: -PHP {dep_num:,.2f}\nRemaining Balance Due: PHP {rem_num:,.2f}"
+        if dep_num > 0
+        else ""
+    )
+    next_step_text = (
+        f"Please sign in to your Angeliz Cakes account, open your Profile -> Active Orders, and click 'Pay Remaining Balance (PHP {rem_num:,.2f})' to complete your payment."
+        if dep_num > 0 and rem_num > 0
+        else "Please sign in to your Angeliz Cakes account, open your Profile -> Active Orders, and click 'Pay now' to choose your preferred payment method and complete your payment."
+    )
     subject = f"Angeliz Cakes — Your {kind_label} ({ref_number}) Quote is Confirmed!"
     body = (
         f"Hi {greeting_name},\n\n"
         f"Great news! Your {kind_label.lower()} with Angeliz Cakes has been reviewed and confirmed by our bakery.\n\n"
         f"Booking Reference: {ref_number}\n"
         f"Item / Package: {item_label}\n"
-        f"Confirmed Final Price: {amt_text}"
+        f"Confirmed Final Total: {amt_text}"
+        f"{delivery_line}"
+        f"{balance_lines}"
         f"{schedule_line}"
         f"{fulfillment_line}\n\n"
-        "Next Step:\n"
-        "Please sign in to your Angeliz Cakes account, open your Profile -> Active Orders, and click 'Pay now' to choose your preferred payment method and complete your payment.\n\n"
+        f"Next Step:\n{next_step_text}\n\n"
         "Thank you for choosing Angeliz Cakes!\n"
         "— Angeliz Cakes Team"
     )
@@ -6603,10 +6679,35 @@ def update_owner_booking_status(booking_id: str):
 
         next_status_lc = str(update_payload.get("status") or prev_status).strip().lower()
         next_bstatus_lc = str(update_payload.get("bookingStatus") or prev_bstatus).strip().lower()
+        existing_menu_cash = existing.menu if isinstance(existing.menu, dict) else {}
+        try:
+            booking_dep_paid = max(
+                Decimal(str(existing.deposit or 0)),
+                Decimal(str(existing_menu_cash.get("depositPaid") or 0)),
+            )
+        except Exception:
+            booking_dep_paid = Decimal("0.00")
+        eff_booking_total = Decimal(str(
+            update_payload.get("confirmedPrice")
+            if update_payload.get("confirmedPrice") is not None
+            else (existing.confirmedPrice if existing.confirmedPrice is not None else (existing.total or 0))
+        ))
+        if (
+            booking_dep_paid > 0
+            and eff_booking_total > 0
+            and booking_dep_paid >= eff_booking_total
+            and str(existing.paymentStatus or "").strip().lower() == "partial_paid"
+            and next_status_lc != "cancelled"
+        ):
+            update_payload["paymentStatus"] = "paid"
+        has_booking_cash_method = bool(
+            re.search(r"\bcash\b", str(existing.paymentMethod or ""), re.IGNORECASE)
+            or re.search(r"\bcash\b", str(existing_menu_cash.get("balancePaymentMethod") or ""), re.IGNORECASE)
+        )
         if (
             (next_status_lc == "completed" or next_bstatus_lc == "completed")
-            and bool(re.search(r"\bcash\b", str(existing.paymentMethod or ""), re.IGNORECASE))
-            and str(existing.paymentStatus or "").strip().lower() in {"", "pending", "unpaid"}
+            and has_booking_cash_method
+            and str(existing.paymentStatus or "").strip().lower() in {"", "pending", "unpaid", "partial_paid"}
         ):
             update_payload["paymentStatus"] = "paid"
         async with client.tx() as transaction:
@@ -6678,6 +6779,8 @@ def update_owner_booking_status(booking_id: str):
         )
     email_sent = False
     if price_confirmed_now:
+        b_menu = serialized.get("menu") if isinstance(serialized.get("menu"), dict) else {}
+        b_dep_paid = serialized.get("deposit") if float(serialized.get("deposit") or 0) > 0 else b_menu.get("depositPaid")
         email_sent = _send_quote_confirmation_email(
             serialized.get("email") or cust.get("email"),
             serialized.get("clientName") or cust.get("name"),
@@ -6687,6 +6790,7 @@ def update_owner_booking_status(booking_id: str):
             requested_date=str(serialized.get("eventDate") or "")[:10],
             requested_time=str(serialized.get("eventTime") or ""),
             fulfillment=str(serialized.get("fulfillmentMethod") or ""),
+            deposit_paid=b_dep_paid,
             is_package=True,
         )
     return jsonify({"item": serialized, "readyEmailSent": ready_email_sent, "emailSent": email_sent})
@@ -7917,9 +8021,25 @@ def create_customer_order():
                 now_utc,
             )
             discount_total += item_disc
+        estimated_base = max(
+            Decimal("0.00"),
+            (subtotal - discount_total).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+        )
+        deposit_required = (
+            (estimated_base * Decimal("0.50")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            if estimated_base > 0
+            else Decimal("0.00")
+        )
+        retouches_payload = dict(data.get("retouches")) if isinstance(data.get("retouches"), dict) else {}
+        retouches_payload.update({
+            "estimatedBase": str(estimated_base),
+            "deliveryFee": str(delivery_fee),
+            "depositRequired": str(deposit_required),
+            "depositPaid": "0.00",
+        })
         final_total = max(
             Decimal("0.00"),
-            (subtotal - discount_total + delivery_fee).quantize(
+            (estimated_base + delivery_fee).quantize(
                 Decimal("0.01"), rounding=ROUND_HALF_UP
             ),
         )
@@ -7952,7 +8072,7 @@ def create_customer_order():
             "paymentMethod": normalized_payment_method,
             "specialInstructions": _clean_optional_str(data.get("specialInstructions")),
             "additionalInformation": _clean_optional_str(data.get("additionalInformation")),
-            "retouches": data.get("retouches") if isinstance(data.get("retouches"), dict) else None,
+            "retouches": retouches_payload,
             "channel": "web",
         }
         async with client.tx(max_wait=10_000, timeout=30_000) as transaction:
@@ -8270,6 +8390,11 @@ def create_public_catering_booking():
             else Decimal("0.00")
         )
         final_total = max(Decimal("0.00"), (raw_total - discount_amt).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+        deposit_required = (
+            (final_total * Decimal("0.50")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            if final_total > 0
+            else Decimal("0.00")
+        )
         payment_method_val = str(data.get("paymentMethod") or "").strip()[:64] or None
         is_for_someone_else = bool(data.get("isForSomeoneElse", False))
 
@@ -8296,6 +8421,9 @@ def create_public_catering_booking():
                 "priceOption": selected_option,
                 "originalTotal": str(raw_total),
                 "discountAmount": str(discount_amt),
+                "estimatedBase": str(final_total),
+                "depositRequired": str(deposit_required),
+                "depositPaid": "0.00",
             },
         }
         for field in (
@@ -8831,9 +8959,18 @@ def create_public_custom_cake_request():
                     [str(data.get("occasion") or "").strip(), "Custom Cake", "Custom Cakes"],
                     now_utc,
                 ) if base_for_promo > 0 else Decimal("0.00")
+                estimated_base = max(
+                    Decimal("0.00"),
+                    (base_for_promo - discount_amount).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+                )
+                deposit_required = (
+                    (estimated_base * Decimal("0.50")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                    if estimated_base > 0
+                    else Decimal("0.00")
+                )
                 total = max(
                     Decimal("0.00"),
-                    (base_for_promo - discount_amount + record_data["fulfillmentFee"]).quantize(
+                    (estimated_base + record_data["fulfillmentFee"]).quantize(
                         Decimal("0.01"), rounding=ROUND_HALF_UP
                     ),
                 )
@@ -8860,6 +8997,12 @@ def create_public_custom_cake_request():
                     "paymentStatus": "unpaid",
                     "paymentMethod": payment_method,
                     "specialInstructions": data.get("notes"),
+                    "retouches": {
+                        "estimatedBase": str(estimated_base),
+                        "deliveryFee": str(record_data["fulfillmentFee"]),
+                        "depositRequired": str(deposit_required),
+                        "depositPaid": "0.00",
+                    },
                     "channel": "web",
                 }
                 order = await transaction.order.create(data=_prepare_model_data(

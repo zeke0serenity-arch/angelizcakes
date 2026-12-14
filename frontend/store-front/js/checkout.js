@@ -45,6 +45,13 @@ window.initializeCheckoutFragment = function initializeCheckoutFragment(root, pr
   const discountEl = root.querySelector("[data-checkout-discount]");
   const priceLabelEl = root.querySelector("[data-checkout-price-label]");
   const disclaimerEl = root.querySelector("[data-checkout-disclaimer]");
+  const depositRow = root.querySelector("[data-checkout-deposit-row]");
+  const depositEl = root.querySelector("[data-checkout-deposit]");
+  const balanceRow = root.querySelector("[data-checkout-balance-row]");
+  const balanceEl = root.querySelector("[data-checkout-balance]");
+  const downpaymentMethodWrap = root.querySelector("[data-checkout-downpayment-method-wrap]");
+  const downpaymentMethodSelect = root.querySelector("#checkoutDownpaymentMethod");
+  const placeOrderBtnLabel = placeOrderButton?.querySelector("span");
   if (
     !form || !productImage || !deliveryAddressField || !pickupLocationField
     || !deliveryAddress || !recipientToggle || !recipientToggleGroup || !recipientFields
@@ -100,7 +107,9 @@ window.initializeCheckoutFragment = function initializeCheckoutFragment(root, pr
       }
     }
   }
-  const hasPrice = Number.isFinite(priceValue) && priceValue >= 0;
+  const hasPrice = Number.isFinite(priceValue) && priceValue > 0;
+  const depositAmount = hasPrice ? Math.round(priceValue * 0.5 * 100) / 100 : 0;
+  const needsDownpayment = depositAmount >= 20;
   const isValidEmail = value => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value);
   const isValidPhone = value => /^09[0-9]{9}$/.test(value);
 
@@ -197,6 +206,9 @@ window.initializeCheckoutFragment = function initializeCheckoutFragment(root, pr
     const extraInfoRaw = form.elements.additionalInformation.value.trim();
     const combinedAdditionalInfo = [extraInfoRaw, shippingSummaryNote].filter(Boolean).join(" | ");
     try {
+      const chosenDownpaymentMethod = needsDownpayment
+        ? (downpaymentMethodSelect?.value || "GCash")
+        : "";
       const placement = await options.onPlaceOrder?.({
         product,
         customerName: form.elements.customerName.value.trim(),
@@ -214,10 +226,30 @@ window.initializeCheckoutFragment = function initializeCheckoutFragment(root, pr
           ? Number(activeShippingQuote.shippingFee || 0)
           : 0,
         deliveryAddress: deliveryAddress.value.trim(),
-        paymentMethod: "",
+        paymentMethod: chosenDownpaymentMethod,
         orderTotal: orderTotal.textContent.trim(),
         additionalInformation: combinedAdditionalInfo
       });
+      const createdId = placement?.id || placement?.item?.id;
+      if (needsDownpayment && createdId && window.storefrontApi?.startDownpaymentCheckout) {
+        if (placeOrderBtnLabel) {
+          placeOrderBtnLabel.textContent = "Redirecting to PayMongo...";
+        }
+        try {
+          const payRes = await window.storefrontApi.startDownpaymentCheckout({
+            entityType: "order",
+            entityId: createdId,
+            paymentMethod: chosenDownpaymentMethod
+          });
+          if (payRes?.checkoutUrl) return;
+        } catch (payErr) {
+          console.error("Could not start PayMongo 50% downpayment checkout.", payErr);
+          const noteEl = receipt.querySelector(".checkout-receipt-note");
+          if (noteEl) {
+            noteEl.textContent = `Your booking was saved, but PayMongo checkout could not open right now (${payErr?.message || "please try again"}). Please open Profile → Orders to pay your 50% downpayment (${formatPrice(depositAmount)}).`;
+          }
+        }
+      }
       receiptOrder.textContent = placement?.orderNumber || "Pending confirmation";
       receiptReference.textContent = placement?.referenceNumber || "Pending confirmation";
       receiptDate.textContent = new Intl.DateTimeFormat("en-PH", {
@@ -236,6 +268,7 @@ window.initializeCheckoutFragment = function initializeCheckoutFragment(root, pr
     } catch (error) {
       console.error("Could not save order to the database.", error);
       placeOrderButton.disabled = false;
+      renderShippingAndTotal();
       const errText = error?.message || "Order could not be saved. Please try again.";
       root.querySelectorAll("[data-checkout-price-note]").forEach(el => {
         el.textContent = errText;
@@ -246,13 +279,12 @@ window.initializeCheckoutFragment = function initializeCheckoutFragment(root, pr
 
   function renderShippingAndTotal() {
     const isPickup = form.elements.fulfillment.value === "pickup";
+    let fee = 0;
     if (isPickup) {
       shippingTotal.textContent = "₱0.00 (Branch Pick-up)";
       orderTotal.textContent = !hasPrice ? "To be confirmed" : formatPrice(priceValue);
-      return;
-    }
-    if (activeShippingQuote && activeShippingQuote.inRange) {
-      const fee = Number(activeShippingQuote.shippingFee || 0);
+    } else if (activeShippingQuote && activeShippingQuote.inRange) {
+      fee = Number(activeShippingQuote.shippingFee || 0);
       const km = Number(activeShippingQuote.distanceKm || 0).toFixed(2);
       shippingTotal.textContent = `${formatPrice(fee)} (${km} km)`;
       orderTotal.textContent = !hasPrice ? "To be confirmed" : formatPrice(priceValue + fee);
@@ -262,6 +294,23 @@ window.initializeCheckoutFragment = function initializeCheckoutFragment(root, pr
     } else {
       shippingTotal.textContent = "₱29/km (enter address)";
       orderTotal.textContent = !hasPrice ? "To be confirmed" : formatPrice(priceValue);
+    }
+    if (depositRow) depositRow.hidden = !needsDownpayment;
+    if (balanceRow) balanceRow.hidden = !needsDownpayment;
+    if (downpaymentMethodWrap) downpaymentMethodWrap.hidden = !needsDownpayment;
+    if (needsDownpayment) {
+      const remaining = Math.max(0, Math.round(((priceValue - depositAmount) + fee) * 100) / 100);
+      if (depositEl) depositEl.textContent = formatPrice(depositAmount);
+      if (balanceEl) {
+        balanceEl.textContent = !isPickup && !(activeShippingQuote && activeShippingQuote.inRange)
+          ? `${formatPrice(remaining)} + delivery fee`
+          : formatPrice(remaining);
+      }
+      if (placeOrderBtnLabel) {
+        placeOrderBtnLabel.textContent = `Book & Pay 50% Downpayment (${formatPrice(depositAmount)})`;
+      }
+    } else if (placeOrderBtnLabel) {
+      placeOrderBtnLabel.textContent = "Book Order";
     }
   }
 

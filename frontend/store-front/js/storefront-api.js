@@ -488,6 +488,28 @@
   function mapOrder(order) {
     const firstItem = Array.isArray(order.items) && order.items.length ? order.items[0] : null;
     const status = String(order.status || "pending").toLowerCase();
+    const ret = order.retouches && typeof order.retouches === "object" ? order.retouches : {};
+    const subtotalNum = Number(order.subtotal ?? 0) || 0;
+    const discountNum = Number(order.discountAmount ?? 0) || 0;
+    const totalNum = Number(order.totalAmount ?? order.subtotal ?? 0) || 0;
+    const estimatedBaseNum = ret.estimatedBase != null
+      ? Number(ret.estimatedBase) || 0
+      : Math.max(0, Math.round((subtotalNum - discountNum) * 100) / 100);
+    const deliveryFeeNum = order.isPickup
+      ? 0
+      : (Number(firstItem?.customCakeRequest?.fulfillmentFee || 0) > 0
+          ? Number(firstItem.customCakeRequest.fulfillmentFee)
+          : (ret.deliveryFee != null
+              ? Number(ret.deliveryFee) || 0
+              : Math.max(0, Math.round((totalNum - estimatedBaseNum) * 100) / 100)));
+    const depositRequiredNum = ret.depositRequired != null
+      ? Number(ret.depositRequired) || 0
+      : (estimatedBaseNum > 0 ? Math.round(estimatedBaseNum * 50) / 100 : 0);
+    const depositPaidNum = Number(ret.depositPaid || 0) || 0;
+    const payStLc = String(order.paymentStatus || "pending").trim().toLowerCase();
+    const remainingBalanceNum = (payStLc === "paid" || payStLc === "completed")
+      ? 0
+      : Math.max(0, Math.round((totalNum - depositPaidNum) * 100) / 100);
     return {
       id: order.id,
       orderNumber: order.orderNumber || `ORD-${order.id}`,
@@ -510,8 +532,16 @@
       giftMessage: order.giftMessage || "",
       dedication: firstItem?.customCakeRequest?.dedication || "",
       additionalInformation: order.additionalInformation || "",
-      estimatedArrivalTime: (order.retouches && typeof order.retouches === "object" ? order.retouches.estimatedArrivalTime : "") || "",
-      priceChangeNote: (order.retouches && typeof order.retouches === "object" ? order.retouches.priceChangeNote : "") || "",
+      estimatedArrivalTime: ret.estimatedArrivalTime || "",
+      priceChangeNote: ret.priceChangeNote || "",
+      balancePaymentMethod: ret.balancePaymentMethod || "",
+      subtotalAmount: subtotalNum,
+      discountAmount: discountNum,
+      estimatedBase: estimatedBaseNum,
+      deliveryFee: deliveryFeeNum,
+      depositRequired: depositRequiredNum,
+      depositPaid: depositPaidNum,
+      remainingBalance: remainingBalanceNum,
       notes: firstItem?.customCakeRequest?.notes || order.specialInstructions || "",
       selections: firstItem?.customCakeRequest ? [
         { label: "Occasion", value: firstItem.customCakeRequest.occasion || "" },
@@ -523,8 +553,8 @@
         { label: "Base Frosting", value: firstItem.customCakeRequest.baseFrosting || firstItem.customCakeRequest.frosting || "" },
         { label: "Outer Finish", value: firstItem.customCakeRequest.outerFinish || "" }
       ].filter(s => s.value) : undefined,
-      total: formatPhp(order.totalAmount ?? order.subtotal ?? 0),
-      totalAmount: Number(order.totalAmount ?? order.subtotal ?? 0),
+      total: formatPhp(totalNum),
+      totalAmount: totalNum,
       customerEmail: order.customer?.email || window.angelizAuthenticatedCustomer?.email || "",
       customerName: order.customer?.name || window.angelizAuthenticatedCustomer?.name || "",
       productId: firstItem?.product?.sku || (firstItem?.productId ? String(firstItem.productId) : ""),
@@ -731,6 +761,25 @@
       const mappedBookings = (data.bookings || []).map(b => {
         const bStatus = String(b.status || "pending").toLowerCase();
         const confirmed = b.confirmedPrice != null ? Number(b.confirmedPrice) : null;
+        const bMenu = b.menu && typeof b.menu === "object" ? b.menu : {};
+        const origTotalNum = Number(bMenu.originalTotal ?? b.total ?? 0) || 0;
+        const discNum = Number(bMenu.discountAmount || 0) || 0;
+        const estBaseNum = bMenu.estimatedBase != null
+          ? Number(bMenu.estimatedBase) || 0
+          : Math.max(0, Math.round((Number(b.total || 0)) * 100) / 100);
+        const effTotalNum = confirmed ?? (Number(b.total || 0) || 0);
+        const isPickupBooking = String(b.fulfillmentMethod || "").trim().toLowerCase() === "pickup";
+        const delivFeeNum = !isPickupBooking && estBaseNum > 0 && effTotalNum > estBaseNum
+          ? Math.round((effTotalNum - estBaseNum) * 100) / 100
+          : 0;
+        const depReqNum = bMenu.depositRequired != null
+          ? Number(bMenu.depositRequired) || 0
+          : (estBaseNum > 0 ? Math.round(estBaseNum * 50) / 100 : 0);
+        const depPaidNum = Math.max(Number(b.deposit || 0) || 0, Number(bMenu.depositPaid || 0) || 0);
+        const payStLc = String(b.paymentStatus || "unpaid").trim().toLowerCase();
+        const remBalNum = (payStLc === "paid" || payStLc === "completed")
+          ? 0
+          : Math.max(0, Math.round((effTotalNum - depPaidNum) * 100) / 100);
         return {
           id: b.id,
           orderNumber: b.bookingNumber || `PKG-${b.id}`,
@@ -753,8 +802,16 @@
           recipientAddress: b.recipientAddress || "",
           giftMessage: b.giftMessage || "",
           additionalInformation: b.additionalInformation || "",
-          estimatedArrivalTime: (b.menu && typeof b.menu === "object" ? b.menu.estimatedArrivalTime : "") || "",
-          priceChangeNote: (b.menu && typeof b.menu === "object" ? b.menu.priceChangeNote : "") || "",
+          estimatedArrivalTime: bMenu.estimatedArrivalTime || "",
+          priceChangeNote: bMenu.priceChangeNote || "",
+          balancePaymentMethod: bMenu.balancePaymentMethod || "",
+          subtotalAmount: origTotalNum,
+          discountAmount: discNum,
+          estimatedBase: estBaseNum,
+          deliveryFee: delivFeeNum,
+          depositRequired: depReqNum,
+          depositPaid: depPaidNum,
+          remainingBalance: remBalNum,
           inclusions: Array.isArray(b.inclusions) ? b.inclusions : [],
           customerName: b.clientName || user.name || "",
           customerEmail: b.email || user.email || "",
@@ -765,7 +822,7 @@
           priceStatus: b.priceStatus || (confirmed != null ? "confirmed" : ""),
           confirmedPrice: confirmed != null ? formatPhp(confirmed) : "",
           total: confirmed != null ? formatPhp(confirmed) : (b.total != null ? formatPhp(b.total) : "Price to be confirmed"),
-          numericTotal: confirmed ?? Number(b.total || 0),
+          numericTotal: effTotalNum,
           notes: b.notes || "",
           items: []
         };
@@ -1082,6 +1139,7 @@
         entityType: isBooking ? "booking" : "order",
         entityId,
         paymentMethod: payload.paymentMethod,
+        ...(payload.paymentStage ? { paymentStage: payload.paymentStage } : {}),
         returnUrl: `${window.location.origin}/store-front/`
       });
       return res;
@@ -1169,6 +1227,26 @@
         entityType: String(entityType || "order"),
         entityId: String(entityId || "")
       });
+    },
+    async startDownpaymentCheckout({ entityType, entityId, paymentMethod }) {
+      const res = await mutateJson("POST", `${API_BASE}/customer/paymongo/checkout`, {
+        entityType: String(entityType || "order"),
+        entityId,
+        paymentMethod: String(paymentMethod || "GCash"),
+        paymentStage: "deposit",
+        returnUrl: `${window.location.origin}/store-front/`
+      });
+      if (res && res.checkoutUrl) {
+        let parsed = null;
+        try { parsed = new URL(String(res.checkoutUrl)); } catch { parsed = null; }
+        const host = parsed ? parsed.hostname.toLowerCase() : "";
+        const allowed = parsed
+          && parsed.protocol === "https:"
+          && (host === "paymongo.com" || host.endsWith(".paymongo.com") || host === "pm.link" || host.endsWith(".pm.link"));
+        if (!allowed) throw new Error("Received an invalid PayMongo checkout URL.");
+        window.location.href = parsed.toString();
+      }
+      return res;
     },
     generateCustomCakePreview(payload) {
       return mutateJson("POST", `${API_BASE}/public/custom-cake-preview`, payload || {});

@@ -380,7 +380,7 @@
       ...(isPosOrder ? [{ label: "Branch", value: order.branch?.name || `Branch #${order.branchId}` }] : []),
       { label: "Order Type", value: orderTypeLabel },
       { label: "Status", value: order.productionStatus || order.status || "Preparing" },
-      { label: "Payment Status", value: order.paymentStatus || "pending" },
+      { label: "Payment Status", value: formatPaymentStatusLabel(order.paymentStatus) },
       ...(order.paymentMethod ? [{ label: "Payment Method", value: order.paymentMethod }] : []),
       { label: "Ordered On", value: formatDateValue(order.createdAt) }
     ]));
@@ -542,9 +542,18 @@
       }
     }
 
+    const INTERNAL_RETOUCH_KEYS = new Set([
+      "estimatedBase", "deliveryFee", "depositRequired", "depositPaid", "depositPaidAt",
+      "depositPaymentRef", "depositSessionId", "lastCheckoutSessionId", "pendingPaymentStage", "balancePaid", "balancePaidAt",
+      "balancePaymentRef", "balancePaymentMethod", "priceChangeNote", "priceConfirmed",
+      "estimatedArrivalTime", "paymongoRef", "paymongoCheckoutId", "paymongoPaidAt",
+      "paymentMethod", "cashSelectedAt", "paymentStatus", "cancelledByCustomer"
+    ]);
     if (order.retouches) {
       const retouchEntries = typeof order.retouches === "object"
-        ? Object.entries(order.retouches).map(([label, value]) => ({ label, value: String(value) }))
+        ? Object.entries(order.retouches)
+            .filter(([key, value]) => !INTERNAL_RETOUCH_KEYS.has(key) && value !== null && value !== undefined && String(value).trim() !== "")
+            .map(([label, value]) => ({ label, value: String(value) }))
         : [{ label: "Retouches", value: String(order.retouches) }];
       if (retouchEntries.length) details.append(createOrderCard("Cake Retouches", retouchEntries));
     }
@@ -565,20 +574,38 @@
     ]));
 
     const orderNotes = combineUniqueNotes(order.specialInstructions, order.additionalInformation);
+    const retouchesObj = order.retouches && typeof order.retouches === "object" ? order.retouches : {};
     const derivedDeliveryFee = !order.isPickup
       ? Math.max(0, Math.round((Number(order.totalAmount || 0) - Math.max(0, Number(order.subtotal || 0) - Number(order.discountAmount || 0))) * 100) / 100)
       : 0;
-    const fulfillmentFeeNum = Number(customItem?.fulfillmentFee || 0) > 0
-      ? Number(customItem.fulfillmentFee)
-      : derivedDeliveryFee;
+    const fulfillmentFeeNum = Number(retouchesObj.deliveryFee || 0) > 0
+      ? Number(retouchesObj.deliveryFee)
+      : (Number(customItem?.fulfillmentFee || 0) > 0 ? Number(customItem.fulfillmentFee) : derivedDeliveryFee);
     const basePriceNum = Number(customItem?.selectionBasePrice ?? customItem?.sizePrice ?? 0);
+    const estimatedBaseNum = Number(retouchesObj.estimatedBase || 0) > 0
+      ? Number(retouchesObj.estimatedBase)
+      : Math.max(0, Math.round((Number(order.subtotal || 0) - Number(order.discountAmount || 0)) * 100) / 100);
+    const orderDepositReq = Number(retouchesObj.depositRequired || 0) > 0
+      ? Number(retouchesObj.depositRequired)
+      : (estimatedBaseNum > 0 ? Math.round(estimatedBaseNum * 0.5 * 100) / 100 : 0);
+    const orderDepositPaid = Number(retouchesObj.depositPaid || 0);
+    const orderPayBucket = normalizePaymentBucket(order.paymentStatus);
+    const orderRemaining = orderPayBucket === "paid"
+      ? 0
+      : Math.max(0, Math.round((Number(order.totalAmount || 0) - orderDepositPaid) * 100) / 100);
     details.append(createOrderCard("Pricing & Notes", [
       ...(customItem ? [{ label: "Base Price", value: basePriceNum > 0 ? formatMoney(basePriceNum) : "---- (Owner to quote)" }] : []),
       { label: "Subtotal", value: formatMoney(order.subtotal) },
       ...(Number(order.discountAmount || 0) > 0 ? [{ label: "Discount", value: `-${formatMoney(order.discountAmount)}` }] : []),
-      ...(fulfillmentFeeNum > 0 ? [{ label: "Delivery Fee", value: formatMoney(fulfillmentFeeNum) }] : []),
+      ...(fulfillmentFeeNum > 0 ? [{ label: "Delivery Fee (excl. from 50% downpayment)", value: formatMoney(fulfillmentFeeNum) }] : []),
       ...(Number(order.taxAmount || 0) > 0 ? [{ label: "Tax", value: formatMoney(order.taxAmount) }] : []),
       { label: "Total Amount", value: formatMoney(order.totalAmount) },
+      ...(orderDepositPaid > 0
+        ? [{ label: "50% Downpayment Paid (excl. delivery fee)", value: formatMoney(orderDepositPaid) }]
+        : (orderDepositReq > 0 ? [{ label: "50% Downpayment Required (excl. delivery fee)", value: formatMoney(orderDepositReq) }] : [])),
+      ...((orderDepositPaid > 0 || orderDepositReq > 0) && Number(order.totalAmount || 0) > 0
+        ? [{ label: "Remaining Balance Due (incl. delivery fee)", value: formatMoney(orderRemaining) }]
+        : []),
       { label: "Notes", value: orderNotes || "None" }
     ]));
   }
@@ -679,7 +706,7 @@
       { label: "Package", value: pkgTitle },
       ...(paxText ? [{ label: "Pax", value: paxText }] : []),
       { label: "Status", value: booking.bookingStatus || booking.status || "Booking Requested" },
-      { label: "Payment Status", value: booking.paymentStatus || "unpaid" },
+      { label: "Payment Status", value: formatPaymentStatusLabel(booking.paymentStatus) },
       ...(booking.paymentMethod ? [{ label: "Payment Method", value: booking.paymentMethod }] : []),
       { label: "Booked On", value: formatDateValue(booking.createdAt) }
     ]));
@@ -749,17 +776,34 @@
       ? Math.round((finalBookingNum - afterDiscountNum) * 100) / 100
       : 0;
     const priceNoteText = booking.menu && typeof booking.menu === "object" ? String(booking.menu.priceChangeNote || "").trim() : "";
+    const menuObj = booking.menu && typeof booking.menu === "object" ? booking.menu : {};
+    const bookingDepositPaid = Number(booking.deposit || menuObj.depositPaid || 0);
+    const bookingEstimatedBase = Number(menuObj.estimatedBase || 0) > 0
+      ? Number(menuObj.estimatedBase)
+      : afterDiscountNum;
+    const bookingDepositReq = Number(menuObj.depositRequired || 0) > 0
+      ? Number(menuObj.depositRequired)
+      : (bookingEstimatedBase > 0 ? Math.round(bookingEstimatedBase * 0.5 * 100) / 100 : 0);
+    const bookingPayBucket = normalizePaymentBucket(booking.paymentStatus);
+    const bookingRemaining = bookingPayBucket === "paid"
+      ? 0
+      : Math.max(0, Math.round((finalBookingNum - bookingDepositPaid) * 100) / 100);
     details.append(createOrderCard("Pricing & Notes", [
       ...(origPriceNum > 0 ? [{ label: "Original / Base Price", value: formatMoney(origPriceNum) }] : []),
       ...(pkgDiscount > 0 ? [
         { label: "Promo Discount", value: `-${formatMoney(pkgDiscount)}` },
         { label: "After Discount", value: formatMoney(afterDiscountNum) }
       ] : []),
-      ...(derivedBookingDelivery > 0 ? [{ label: "Delivery Fee", value: formatMoney(derivedBookingDelivery) }] : []),
+      ...(derivedBookingDelivery > 0 ? [{ label: "Delivery Fee (excl. from 50% downpayment)", value: formatMoney(derivedBookingDelivery) }] : []),
       ...(booking.confirmedPrice != null
         ? [{ label: "Confirmed Price", value: formatMoney(booking.confirmedPrice) }]
         : [{ label: "Estimated Total", value: booking.total != null && Number(booking.total) > 0 ? formatMoney(booking.total) : "To be confirmed" }]),
-      ...(Number(booking.deposit || 0) > 0 ? [{ label: "Deposit", value: formatMoney(booking.deposit) }] : []),
+      ...(bookingDepositPaid > 0
+        ? [{ label: "50% Downpayment Paid (excl. delivery fee)", value: formatMoney(bookingDepositPaid) }]
+        : (bookingDepositReq > 0 ? [{ label: "50% Downpayment Required (excl. delivery fee)", value: formatMoney(bookingDepositReq) }] : [])),
+      ...((bookingDepositPaid > 0 || bookingDepositReq > 0) && finalBookingNum > 0
+        ? [{ label: "Remaining Balance Due (incl. delivery fee)", value: formatMoney(bookingRemaining) }]
+        : []),
       ...(priceNoteText ? [{ label: "Price Change Note", value: priceNoteText }] : []),
       { label: "Notes", value: bookingNotes || "None" }
     ]));
@@ -795,7 +839,27 @@
   function normalizePaymentBucket(rawPayment) {
     const p = String(rawPayment || "").trim().toLowerCase();
     if (p === "paid" || p === "completed" || p === "succeeded") return "paid";
+    if (p === "partial_paid") return "partial_paid";
     return "unpaid";
+  }
+
+  function formatPaymentStatusLabel(rawPayment) {
+    const p = String(rawPayment || "").trim().toLowerCase();
+    if (p === "paid" || p === "completed" || p === "succeeded") return "Paid";
+    if (p === "partial_paid") return "Partial Paid";
+    if (p === "failed") return "Failed";
+    return "Unpaid";
+  }
+
+  function createPaymentBadge(rawPayment) {
+    const label = formatPaymentStatusLabel(rawPayment);
+    const span = document.createElement("span");
+    const cls = label === "Partial Paid"
+      ? "badge-amber"
+      : (label === "Paid" ? "badge-teal" : (label === "Failed" ? "badge-red" : "badge-pink"));
+    span.className = `badge ${cls}`;
+    span.textContent = label;
+    return span;
   }
 
   function renderBackendTables() {
@@ -827,13 +891,16 @@
         row.dataset.createdIsoDate = toOwnerLocalIsoDate(order.createdAt || order.orderDate);
         row.dataset.scheduledIsoDate = toOwnerLocalIsoDate(order.deliveryDate);
         row.dataset.isoDate = row.dataset.createdIsoDate || row.dataset.scheduledIsoDate;
-        row.dataset.search = `${orderNum} ${order.referenceNumber || ""} ${customerName} ${order.customer?.email || ""} ${order.customer?.phone || ""} ${itemSummary} ${typeLabel} ${prodStatus} ${order.paymentStatus || ""} ${order.isPickup ? "pickup" : "delivery"}`.toLowerCase();
-        [orderNum, customerName, typeLabel, formatMoney(order.totalAmount), order.paymentStatus || "pending"].forEach((val, idx) => {
+        row.dataset.search = `${orderNum} ${order.referenceNumber || ""} ${customerName} ${order.customer?.email || ""} ${order.customer?.phone || ""} ${itemSummary} ${typeLabel} ${prodStatus} ${order.paymentStatus || ""} ${formatPaymentStatusLabel(order.paymentStatus)} ${order.isPickup ? "pickup" : "delivery"}`.toLowerCase();
+        [orderNum, customerName, typeLabel, formatMoney(order.totalAmount)].forEach((val, idx) => {
           const cell = document.createElement("td");
           cell.textContent = val;
           if (idx === 0) cell.className = "strong";
           row.append(cell);
         });
+        const payCell = document.createElement("td");
+        payCell.append(createPaymentBadge(order.paymentStatus));
+        row.append(payCell);
         const statusCell = document.createElement("td");
         const badge = document.createElement("span");
         badge.className = `badge ${getStatusStyle(prodStatus)}`;
@@ -870,20 +937,22 @@
         row.dataset.createdIsoDate = toOwnerLocalIsoDate(booking.createdAt);
         row.dataset.scheduledIsoDate = toOwnerLocalIsoDate(booking.eventDate);
         row.dataset.isoDate = row.dataset.createdIsoDate || row.dataset.scheduledIsoDate;
-        row.dataset.search = `${bookingNum} ${booking.referenceNumber || ""} ${bCustomer} ${booking.email || ""} ${booking.phone || ""} ${pkgTitle} ${booking.eventType || ""} ${reqFor || ""} ${bStatus} ${booking.paymentStatus || ""} ${booking.fulfillmentMethod || ""}`.toLowerCase();
+        row.dataset.search = `${bookingNum} ${booking.referenceNumber || ""} ${bCustomer} ${booking.email || ""} ${booking.phone || ""} ${pkgTitle} ${booking.eventType || ""} ${reqFor || ""} ${bStatus} ${booking.paymentStatus || ""} ${formatPaymentStatusLabel(booking.paymentStatus)} ${booking.fulfillmentMethod || ""}`.toLowerCase();
         [
           bookingNum,
           booking.clientName || booking.customer?.name || "Customer",
           pkgTitle,
           reqFor || "Not provided",
-          formatMoney(booking.confirmedPrice ?? booking.total),
-          booking.paymentStatus || "unpaid"
+          formatMoney(booking.confirmedPrice ?? booking.total)
         ].forEach((val, idx) => {
           const cell = document.createElement("td");
           cell.textContent = val;
           if (idx === 0) cell.className = "strong";
           row.append(cell);
         });
+        const payCell = document.createElement("td");
+        payCell.append(createPaymentBadge(booking.paymentStatus));
+        row.append(payCell);
         const statusCell = document.createElement("td");
         const badge = document.createElement("span");
         badge.className = `badge ${bStatus === "Cancelled" ? "badge-red" : bStatus === "Confirmed" || bStatus === "Completed" ? "badge-teal" : "badge-amber"}`;
@@ -1343,11 +1412,11 @@
 
     const unpaidOrders = cakeOrdersList.filter(o => {
       if (String(o.status || '').trim().toLowerCase() === 'cancelled' || String(o.productionStatus || '').trim().toLowerCase() === 'cancelled') return false;
-      return normalizePaymentBucket(o.paymentStatus) === 'unpaid';
+      return normalizePaymentBucket(o.paymentStatus) !== 'paid';
     }).length;
     const unpaidBookings = backendBookings.filter(b => {
       if (String(b.status || '').trim().toLowerCase() === 'cancelled' || String(b.bookingStatus || '').trim().toLowerCase() === 'cancelled') return false;
-      return normalizePaymentBucket(b.paymentStatus) === 'unpaid';
+      return normalizePaymentBucket(b.paymentStatus) !== 'paid';
     }).length;
 
     if (kpiAwaitingConfirmation) kpiAwaitingConfirmation.textContent = String(awaitingOrders + awaitingBookings);

@@ -160,6 +160,16 @@
         authState.authenticated = false;
         return false;
       }
+      if (me.user?.mustChangePassword) {
+        authState = {
+          authenticated: true,
+          user: me.user,
+          profile: me.user,
+          branches: [],
+          activeBranchId: null
+        };
+        return true;
+      }
       const [profileRes, ctxRes] = await Promise.all([
         requestJson(`${API_BASE}/admin/profile`, { cache: "no-store" }).catch(() => ({})),
         requestJson(`${API_BASE}/admin/branch-context`, { cache: "no-store" }).catch(() => ({}))
@@ -187,6 +197,95 @@
     document.dispatchEvent(new CustomEvent("angeliz:system-settings-updated", { detail: settings }));
   }
 
+  function showForcePasswordChangeModal() {
+    return new Promise(resolve => {
+      document.getElementById("forcePasswordChangeOverlay")?.remove();
+      const overlay = document.createElement("div");
+      overlay.id = "forcePasswordChangeOverlay";
+      overlay.setAttribute("role", "dialog");
+      overlay.setAttribute("aria-modal", "true");
+      overlay.setAttribute("aria-labelledby", "forcePwdTitle");
+      overlay.style.cssText = [
+        "position:fixed", "inset:0", "z-index:99999",
+        "background:rgba(58,40,48,0.68)", "backdrop-filter:blur(6px)",
+        "display:flex", "align-items:center", "justify-content:center", "padding:20px"
+      ].join(";");
+      overlay.innerHTML = `
+        <div style="width:100%;max-width:440px;background:#fff;border:1px solid #f5d5de;border-radius:20px;padding:28px;box-shadow:0 24px 64px rgba(58,40,48,0.28);font-family:'Inter','Segoe UI',system-ui,sans-serif;color:#3a2830;">
+          <h2 id="forcePwdTitle" style="margin:0 0 8px;font-size:20px;font-weight:800;color:#9a4560;">Change Temporary Password</h2>
+          <p style="margin:0 0 18px;font-size:13px;line-height:1.5;color:#6b5058;">
+            Your administrator account requires a password update (at least 12 characters) before continuing.
+          </p>
+          <form id="forcePwdForm" novalidate>
+            <label style="display:block;margin-bottom:12px;font-size:12px;font-weight:700;color:#6b5058;">
+              Current Temporary Password
+              <input id="forcePwdCurrent" type="password" autocomplete="current-password" required style="margin-top:6px;width:100%;height:42px;padding:0 12px;border:1px solid #e4c5d0;border-radius:10px;font:inherit;font-size:13.5px;color:#3a2830;box-sizing:border-box;">
+            </label>
+            <label style="display:block;margin-bottom:12px;font-size:12px;font-weight:700;color:#6b5058;">
+              New Password (min. 12 characters)
+              <input id="forcePwdNew" type="password" autocomplete="new-password" minlength="12" maxlength="128" required style="margin-top:6px;width:100%;height:42px;padding:0 12px;border:1px solid #e4c5d0;border-radius:10px;font:inherit;font-size:13.5px;color:#3a2830;box-sizing:border-box;">
+            </label>
+            <label style="display:block;margin-bottom:14px;font-size:12px;font-weight:700;color:#6b5058;">
+              Confirm New Password
+              <input id="forcePwdConfirm" type="password" autocomplete="new-password" minlength="12" maxlength="128" required style="margin-top:6px;width:100%;height:42px;padding:0 12px;border:1px solid #e4c5d0;border-radius:10px;font:inherit;font-size:13.5px;color:#3a2830;box-sizing:border-box;">
+            </label>
+            <p id="forcePwdError" role="alert" style="margin:0 0 12px;min-height:18px;font-size:12.5px;font-weight:600;color:#a61d24;"></p>
+            <div style="display:flex;gap:10px;justify-content:flex-end;">
+              <button type="button" id="forcePwdLogoutBtn" style="height:40px;padding:0 16px;border-radius:10px;border:1px solid #e4c5d0;background:#fff;color:#9a4560;font:inherit;font-size:13px;font-weight:700;cursor:pointer;">Sign Out</button>
+              <button type="submit" id="forcePwdSubmitBtn" style="height:40px;padding:0 18px;border-radius:10px;border:none;background:linear-gradient(135deg,#b6fff4,#32d4be,#0e9e8b);color:#3a2830;font:inherit;font-size:13px;font-weight:800;cursor:pointer;">Update Password</button>
+            </div>
+          </form>
+        </div>
+      `;
+      document.body.appendChild(overlay);
+      const currEl = overlay.querySelector("#forcePwdCurrent");
+      const newEl = overlay.querySelector("#forcePwdNew");
+      const confEl = overlay.querySelector("#forcePwdConfirm");
+      const errEl = overlay.querySelector("#forcePwdError");
+      const submitBtn = overlay.querySelector("#forcePwdSubmitBtn");
+      overlay.querySelector("#forcePwdLogoutBtn")?.addEventListener("click", () => logout());
+      currEl?.focus();
+
+      overlay.querySelector("#forcePwdForm")?.addEventListener("submit", async e => {
+        e.preventDefault();
+        const currentPassword = String(currEl?.value || "");
+        const newPassword = String(newEl?.value || "");
+        const confirmPassword = String(confEl?.value || "");
+        if (!currentPassword) {
+          errEl.textContent = "Please enter your current temporary password.";
+          currEl?.focus();
+          return;
+        }
+        if (newPassword.length < 12 || newPassword.length > 128) {
+          errEl.textContent = "New password must be between 12 and 128 characters.";
+          newEl?.focus();
+          return;
+        }
+        if (newPassword === currentPassword) {
+          errEl.textContent = "New password must be different from your temporary password.";
+          newEl?.focus();
+          return;
+        }
+        if (newPassword !== confirmPassword) {
+          errEl.textContent = "Passwords do not match.";
+          confEl?.focus();
+          return;
+        }
+        errEl.textContent = "";
+        submitBtn.disabled = true;
+        try {
+          await mutateJson("POST", `${API_BASE}/auth/change-password`, { currentPassword, newPassword });
+          overlay.remove();
+          await refreshSession();
+          resolve();
+        } catch (err) {
+          errEl.textContent = err?.message || "Could not update password.";
+          submitBtn.disabled = false;
+        }
+      });
+    });
+  }
+
   async function ensureAuthenticated() {
     const ok = await refreshSession();
     if (!ok) {
@@ -194,6 +293,9 @@
       return new Promise(() => {});
     }
     document.documentElement.style.visibility = "";
+    if (authState.user?.mustChangePassword) {
+      await showForcePasswordChangeModal();
+    }
     requestJson(`${API_BASE}/system-settings`, { cache: "no-store" })
       .then(res => applySystemSettings(res.settings))
       .catch(() => {});
@@ -246,6 +348,9 @@
     ensureAuthenticated,
     refreshSession,
     logout,
+    changePassword(currentPassword, newPassword) {
+      return mutateJson("POST", `${API_BASE}/auth/change-password`, { currentPassword, newPassword });
+    },
     applySystemSettings,
     getBranches() {
       return requestJson(`${API_BASE}/admin/branch-management?limit=100`);

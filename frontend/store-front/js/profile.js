@@ -146,6 +146,25 @@ function renderProfileOrders(panel, orders, actions = {}) {
     const status = document.createElement("span");
     status.className = `profile-order-status is-${String(productionStatus).toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
     status.textContent = productionStatus;
+    const payStatusRawLc = String(order.paymentStatus || "").trim().toLowerCase();
+    const payTagLabel = ({
+      "paid": "Paid",
+      "completed": "Paid",
+      "paid-preview": "Paid",
+      "partial_paid": "Partial Paid",
+      "pending": "Unpaid",
+      "pending-preview": "Unpaid",
+      "unpaid": "Unpaid",
+      "unpaid-preview": "Unpaid",
+      "unpaid-booking": "Unpaid",
+      "failed": "Payment Failed"
+    }[payStatusRawLc] || (payStatusRawLc ? payStatusRawLc : "Unpaid"));
+    const payTagClass = payTagLabel === "Partial Paid"
+      ? "is-partial-paid"
+      : (payTagLabel === "Paid" ? "is-paid" : (payTagLabel === "Payment Failed" ? "is-failed" : "is-unpaid"));
+    const payTag = document.createElement("span");
+    payTag.className = `profile-payment-tag ${payTagClass}`;
+    payTag.textContent = payTagLabel;
     if (itemImage) {
       const photo = document.createElement("img");
       photo.className = "profile-order-photo";
@@ -161,7 +180,24 @@ function renderProfileOrders(panel, orders, actions = {}) {
       summary.append(photoPlaceholder);
     }
     summary.append(orderNumber, title, total, reference);
-    if (actions.showStatus || actions.onReceived) summary.append(status);
+    const statusGroup = document.createElement("div");
+    statusGroup.className = "profile-order-status-group";
+    statusGroup.append(payTag);
+    if (actions.showStatus || actions.onReceived) statusGroup.append(status);
+    summary.append(statusGroup);
+
+    const fmtPhp = val => `₱${Number(val || 0).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const subtotalAmount = Number(order.subtotalAmount || 0);
+    const discountAmount = Number(order.discountAmount || 0);
+    const deliveryFee = Number(order.deliveryFee || 0);
+    const depositRequired = Number(order.depositRequired || 0);
+    const depositPaid = Number(order.depositPaid || 0);
+    const numericPayableRaw = order.bookingOnly
+      ? Number(order.numericTotal || 0)
+      : Number(order.totalAmount || 0);
+    const remainingBalance = order.remainingBalance != null
+      ? Number(order.remainingBalance)
+      : (payStatusRawLc === "paid" || payStatusRawLc === "completed" ? 0 : Math.max(0, numericPayableRaw - depositPaid));
 
     const details = document.createElement("details");
     details.className = "profile-order-dropdown";
@@ -170,23 +206,22 @@ function renderProfileOrders(panel, orders, actions = {}) {
     const detailList = document.createElement("dl");
     const fields = [
       ["Production status", productionStatus],
-      ["Payment status", ({
-        "pending-preview": "Pending",
-        "paid-preview": "Paid",
-        "unpaid-preview": "Unpaid",
-        "unpaid-booking": "Unpaid",
-        "pending": "Pending",
-        "paid": "Paid",
-        "completed": "Paid",
-        "unpaid": "Unpaid",
-        "failed": "Payment Failed"
-      }[String(order.paymentStatus || "").trim().toLowerCase()] || order.paymentStatus)],
+      ["Payment status", payTagLabel],
       ["Date placed", order.createdAt ? new Date(order.createdAt).toLocaleString() : ""],
       ["Requested for", order.requestedFor || [purchase.deliveryDate, purchase.deliveryTime].filter(Boolean).join(" · ")],
       ...(order.estimatedArrivalTime ? [["Estimated arrival (ETA)", order.estimatedArrivalTime]] : []),
       ["Fulfillment", purchase.fulfillment],
       ["Payment method", purchase.paymentMethod],
-      ["Price", order.total || purchase.total || purchase.orderTotal],
+      ...(subtotalAmount > 0 ? [["Base / Subtotal", fmtPhp(subtotalAmount)]] : []),
+      ...(discountAmount > 0 ? [["Promo discount", `−${fmtPhp(discountAmount)}`]] : []),
+      ...(deliveryFee > 0 ? [["Delivery fee (excl. from 50% downpayment)", fmtPhp(deliveryFee)]] : []),
+      ["Total", order.total || purchase.total || purchase.orderTotal],
+      ...(depositPaid > 0
+        ? [["50% Downpayment paid (excl. delivery fee)", fmtPhp(depositPaid)]]
+        : (depositRequired > 0 ? [["50% Downpayment required (excl. delivery fee)", fmtPhp(depositRequired)]] : [])),
+      ...((depositPaid > 0 || depositRequired > 0) && numericPayableRaw > 0
+        ? [["Remaining balance (incl. delivery fee)", fmtPhp(remainingBalance)]]
+        : []),
       ...(order.priceChangeNote ? [["Price change note", order.priceChangeNote]] : []),
       ["Recipient", purchase.recipientName],
       ["Recipient contact", purchase.recipientContact],
@@ -254,36 +289,99 @@ function renderProfileOrders(panel, orders, actions = {}) {
 
     const orderStatusLc = String(order.status || "").trim().toLowerCase();
     const prodStatusLc = String(order.productionStatus || "").trim().toLowerCase();
-    const payStatusLc = String(order.paymentStatus || "").trim().toLowerCase();
+    const payStatusLc = payStatusRawLc;
     const isPaid = payStatusLc === "paid" || payStatusLc === "completed";
-    const isCashSelected = /\bcash\b/i.test(String(order.paymentMethod || ""));
+    const isPartialPaid = payStatusLc === "partial_paid";
+    const isCashSelected = isPartialPaid
+      ? /\bcash\b/i.test(String(order.balancePaymentMethod || ""))
+      : /\bcash\b/i.test(String(order.paymentMethod || ""));
     const isCancelled = orderStatusLc === "cancelled" || prodStatusLc === "cancelled";
     const isReady = orderStatusLc === "ready" || prodStatusLc === "ready";
     const isCompleted = Boolean(order.received) || orderStatusLc === "completed" || prodStatusLc === "completed";
     const isInProgressOrReady = ["confirmed", "processing", "ready", "completed"].includes(orderStatusLc)
       || ["confirmed", "baking", "decorating", "ready", "completed"].includes(prodStatusLc);
-    const numericPayable = order.bookingOnly
-      ? Number(order.numericTotal || 0)
-      : Number(order.totalAmount || 0);
+    const numericPayable = numericPayableRaw;
     const isOrderConfirmed = order.bookingOnly
-      ? (Boolean(order.confirmedPrice) || (isReady && numericPayable > 0))
+      ? (Boolean(order.confirmedPrice) || (isInProgressOrReady && numericPayable > 0))
       : (isInProgressOrReady && numericPayable > 0);
-    const payableAmountText = order.bookingOnly
-      ? (order.confirmedPrice || (numericPayable > 0 ? order.total : ""))
-      : (numericPayable > 0 ? order.total : "");
-    const canPayBooking = Boolean(actions.onPayBooking)
-      && isOrderConfirmed
-      && Boolean(payableAmountText)
+
+    if (depositPaid > 0 || depositRequired > 0 || deliveryFee > 0) {
+      const breakdownStrip = document.createElement("div");
+      breakdownStrip.className = "profile-payment-breakdown";
+      const rows = [];
+      if (subtotalAmount > 0 && (discountAmount > 0 || deliveryFee > 0 || depositRequired > 0)) {
+        rows.push(`<span>Base: <strong>${escapeProfileText(fmtPhp(subtotalAmount))}</strong></span>`);
+      }
+      if (discountAmount > 0) {
+        rows.push(`<span>Discount: <strong>−${escapeProfileText(fmtPhp(discountAmount))}</strong></span>`);
+      }
+      if (deliveryFee > 0) {
+        rows.push(`<span>Delivery Fee <em>(excl. from 50% downpayment)</em>: <strong>${escapeProfileText(fmtPhp(deliveryFee))}</strong></span>`);
+      }
+      if (depositPaid > 0) {
+        rows.push(`<span class="is-paid-accent">50% Downpayment Paid: <strong>${escapeProfileText(fmtPhp(depositPaid))}</strong></span>`);
+        if (!isPaid && remainingBalance > 0) {
+          rows.push(`<span class="is-balance-accent">Remaining Balance (incl. delivery fee): <strong>${escapeProfileText(fmtPhp(remainingBalance))}</strong></span>`);
+        }
+      } else if (depositRequired >= 20 && !isPaid && !isCancelled && !isCompleted) {
+        rows.push(`<span class="is-balance-accent">50% Downpayment Required (excl. delivery fee): <strong>${escapeProfileText(fmtPhp(depositRequired))}</strong></span>`);
+      }
+      if (isPartialPaid && !isOrderConfirmed && !isCancelled && !isCompleted) {
+        rows.push(`<span class="profile-partial-wait">Awaiting bakery confirmation before remaining balance unlocks.</span>`);
+      }
+      if (rows.length) {
+        breakdownStrip.innerHTML = rows.join("");
+        card.append(breakdownStrip);
+      }
+    }
+
+    const canPayDeposit = Boolean(actions.onPayBooking)
       && !isPaid
+      && !isPartialPaid
+      && !isOrderConfirmed
+      && !isCancelled
+      && !isCompleted
+      && depositRequired >= 20;
+    const canPayBalance = Boolean(actions.onPayBooking)
+      && isPartialPaid
+      && isOrderConfirmed
+      && remainingBalance > 0
       && !isCashSelected
       && !isCancelled
       && !isCompleted;
+    const canPayFull = Boolean(actions.onPayBooking)
+      && !isPartialPaid
+      && !isPaid
+      && isOrderConfirmed
+      && numericPayable > 0
+      && !isCashSelected
+      && !isCancelled
+      && !isCompleted;
+    const activePaymentStage = canPayDeposit ? "deposit" : (canPayBalance ? "balance" : (canPayFull ? "full" : ""));
+    const activePaymentAmount = activePaymentStage === "deposit"
+      ? depositRequired
+      : (activePaymentStage === "balance" ? remainingBalance : numericPayable);
+    const payableAmountText = activePaymentAmount > 0 ? fmtPhp(activePaymentAmount) : "";
+    const canPayBooking = Boolean(activePaymentStage && payableAmountText);
     if (canPayBooking) {
       const paymentDialog = document.createElement("dialog");
       paymentDialog.className = "profile-order-dialog profile-booking-payment-dialog";
       const paymentForm = document.createElement("form");
       paymentForm.className = "profile-order-feedback";
-      paymentForm.innerHTML = `<div class="profile-order-dialog-header"><h3>Pay order · ${escapeProfileText(payableAmountText)}</h3><button type="button" data-close-payment>Cancel</button></div><label>Choose payment method <select name="paymentMethod" required><option value="">Choose a method</option><option>GCash</option><option>Maya</option><option>QRPh</option><option>Tonik</option><option>BPI</option><option>GoTyme</option><option>MariBank</option><option>Credit or debit card</option><option>Cash on pickup / delivery</option></select></label><button type="submit">Pay now</button><p role="status" aria-live="polite"></p>`;
+      const dialogHeading = activePaymentStage === "deposit"
+        ? `Pay 50% Downpayment · ${escapeProfileText(payableAmountText)}`
+        : (activePaymentStage === "balance"
+          ? `Pay Remaining Balance · ${escapeProfileText(payableAmountText)}`
+          : `Pay order · ${escapeProfileText(payableAmountText)}`);
+      const stageNote = activePaymentStage === "deposit"
+        ? `<p style="margin:0;font-size:0.82rem;color:#7a4e5e;">50% downpayment of estimated order base (excludes delivery fee). Online payment via PayMongo is required.</p>`
+        : (activePaymentStage === "balance"
+          ? `<p style="margin:0;font-size:0.82rem;color:#7a4e5e;">Includes remaining 50% order balance${deliveryFee > 0 ? ` + ${escapeProfileText(fmtPhp(deliveryFee))} delivery fee` : ""} after your ${escapeProfileText(fmtPhp(depositPaid))} downpayment.</p>`
+          : "");
+      const cashOptionHtml = activePaymentStage === "deposit"
+        ? ""
+        : "<option>Cash on pickup / delivery</option>";
+      paymentForm.innerHTML = `<div class="profile-order-dialog-header"><h3>${dialogHeading}</h3><button type="button" data-close-payment>Cancel</button></div>${stageNote}<label>Choose payment method <select name="paymentMethod" required><option value="">Choose a method</option><option>GCash</option><option>Maya</option><option>QRPh</option><option>Tonik</option><option>BPI</option><option>GoTyme</option><option>MariBank</option><option>Credit or debit card</option>${cashOptionHtml}</select></label><button type="submit">${activePaymentStage === "deposit" ? "Pay 50% Downpayment" : (activePaymentStage === "balance" ? "Pay Remaining Balance" : "Pay now")}</button><p role="status" aria-live="polite"></p>`;
       paymentForm.querySelector("[data-close-payment]").addEventListener("click", () => paymentDialog.close());
       paymentDialog.addEventListener("click", e => { if (e.target === paymentDialog) paymentDialog.close(); });
       paymentForm.addEventListener("submit", event => {
@@ -292,7 +390,7 @@ function renderProfileOrders(panel, orders, actions = {}) {
         const submit = paymentForm.querySelector('button[type="submit"]');
         const message = paymentForm.querySelector('[role="status"]');
         submit.disabled = true;
-        actions.onPayBooking(order, new FormData(paymentForm).get("paymentMethod"))
+        actions.onPayBooking(order, new FormData(paymentForm).get("paymentMethod"), activePaymentStage)
           .then(async paidOrder => {
             if (paidOrder && paidOrder.checkoutUrl) {
               let parsedCheckoutUrl = null;
@@ -326,7 +424,11 @@ function renderProfileOrders(panel, orders, actions = {}) {
       const paymentButton = document.createElement("button");
       paymentButton.type = "button";
       paymentButton.className = "profile-order-pay";
-      paymentButton.textContent = `Pay now · ${payableAmountText}`;
+      paymentButton.textContent = activePaymentStage === "deposit"
+        ? `Pay 50% Downpayment · ${payableAmountText}`
+        : (activePaymentStage === "balance"
+          ? `Pay Remaining Balance · ${payableAmountText}`
+          : `Pay now · ${payableAmountText}`);
       paymentButton.addEventListener("click", () => {
         paymentForm.reset();
         const stEl = paymentForm.querySelector('[role="status"]');
@@ -340,7 +442,7 @@ function renderProfileOrders(panel, orders, actions = {}) {
 
     const canMarkReceived = Boolean(actions.onReceived)
       && !canPayBooking
-      && (isPaid || isCashSelected)
+      && isPaid
       && !order.received
       && isReady;
     const canLeaveHistoryReview = !canMarkReceived
@@ -782,22 +884,49 @@ window.initializeProfileFragment = async function initializeProfileFragment(root
     const cleanUrl = `${window.location.pathname}${window.location.hash || "#profile"}`;
     window.history.replaceState({}, "", cleanUrl);
   };
+  const showPaymongoOrderBanner = (text, tone = "info") => {
+    if (status) status.textContent = text;
+    const activeOrdersPanel = root.querySelector('[data-profile-panel="active-orders"]');
+    if (!activeOrdersPanel) return;
+    let banner = activeOrdersPanel.querySelector("[data-paymongo-status-banner]");
+    if (!banner) {
+      banner = document.createElement("div");
+      banner.dataset.paymongoStatusBanner = "";
+      banner.setAttribute("role", "status");
+      banner.setAttribute("aria-live", "polite");
+      activeOrdersPanel.prepend(banner);
+    }
+    const isSuccess = tone === "success";
+    const isWarn = tone === "warn";
+    banner.style.cssText = [
+      "margin:0 0 14px", "padding:11px 14px", "border-radius:12px", "font-size:13px", "font-weight:700",
+      isSuccess
+        ? "background:#ecfdf5;border:1px solid #6ee7b7;color:#065f46;"
+        : (isWarn ? "background:#fef3c7;border:1px solid #f59e0b;color:#92400e;" : "background:#fff8fa;border:1px solid #f0c9d4;color:#7a4e5e;")
+    ].join(";");
+    banner.textContent = text;
+  };
   let paymongoVerifyPromise = Promise.resolve();
   if (paymongoStatus === "success" && paymongoEntityType && paymongoEntityId) {
+    selectProfileTab("active-orders");
+    showPaymongoOrderBanner("Verifying your PayMongo payment…", "info");
     paymongoVerifyPromise = window.storefrontApi.verifyPaymongoReturn(paymongoEntityType, paymongoEntityId)
       .then(res => {
-        if (res?.paid) {
-          status.textContent = "Thank you! Your payment has been confirmed.";
+        if (res?.paymentStatus === "partial_paid" || res?.paymentStage === "deposit") {
+          showPaymongoOrderBanner("50% downpayment confirmed! Status: Partial Paid. Your remaining balance will unlock once the bakery confirms your order.", "warn");
+        } else if (res?.paid) {
+          showPaymongoOrderBanner("Thank you! Your full payment has been confirmed.", "success");
         } else {
-          status.textContent = "Your payment is still processing. Please refresh in a moment to see the updated status.";
+          showPaymongoOrderBanner("Your payment is still processing. Please refresh in a moment to see the updated status.", "info");
         }
       })
       .catch(() => {
-        status.textContent = "We could not verify your payment right away. Please refresh in a moment.";
+        showPaymongoOrderBanner("We could not verify your payment right away. Please refresh in a moment.", "warn");
       })
       .finally(clearPaymongoQuery);
   } else if (paymongoStatus === "cancelled") {
-    status.textContent = "Payment was cancelled. You can retry anytime from your Active Orders.";
+    selectProfileTab("active-orders");
+    showPaymongoOrderBanner("Payment was cancelled. You can retry anytime from your Active Orders.", "warn");
     clearPaymongoQuery();
   }
 
@@ -852,11 +981,12 @@ window.initializeProfileFragment = async function initializeProfileFragment(root
     }, { once: true });
     const orderActions = {
       showStatus: true,
-      onPayBooking: (order, paymentMethod) => window.storefrontApi.post("/api/storefront/orders/payment", {
+      onPayBooking: (order, paymentMethod, paymentStage) => window.storefrontApi.post("/api/storefront/orders/payment", {
         orderId: order.id,
         bookingOnly: Boolean(order.bookingOnly),
         type: order.type,
-        paymentMethod
+        paymentMethod,
+        ...(paymentStage ? { paymentStage } : {})
       }),
       onReceived: order => window.storefrontApi.post("/api/storefront/orders/received", {
         orderId: order.id,
