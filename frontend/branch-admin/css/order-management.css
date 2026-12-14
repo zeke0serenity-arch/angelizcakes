@@ -83,7 +83,9 @@ body{
   background:#fff;border:1px solid var(--pink-150);border-radius:20px;padding:22px;
   box-shadow:0 4px 20px rgba(212,122,151,.06);margin-bottom:24px;
 }
-.orders-list-title{font-size:15px;font-weight:700;color:var(--pink-700);margin-bottom:16px}
+.orders-list-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.orders-list-title{font-size:15px;font-weight:700;color:var(--pink-700);margin-bottom:0}
+.orders-list-sub{font-size:12px;font-weight:500;color:var(--muted)}
 .table-container{overflow-x:auto}
 .data-table{width:100%;min-width:620px;border-collapse:collapse;text-align:left;table-layout:auto}
 .data-table th{

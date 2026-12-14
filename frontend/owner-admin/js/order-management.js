@@ -821,13 +821,14 @@
         const customerName = order.customer?.name || "Customer";
         const typeLabel = order.orderType || order.channel || "Order";
         const prodStatus = order.productionStatus || order.status || "Preparing";
+        const itemSummary = (order.items || []).map(i => i.product?.name || (i.customCakeRequest ? `Custom Cake ${i.customCakeRequest.occasion || ""} ${i.customCakeRequest.theme || ""}` : "")).filter(Boolean).join(" ");
         row.dataset.type = typeLabel;
         row.dataset.status = prodStatus;
         row.dataset.paymentStatus = normalizePaymentBucket(order.paymentStatus);
         row.dataset.createdIsoDate = toOwnerLocalIsoDate(order.createdAt || order.orderDate);
-      row.dataset.scheduledIsoDate = toOwnerLocalIsoDate(order.deliveryDate);
-      row.dataset.isoDate = row.dataset.createdIsoDate || row.dataset.scheduledIsoDate;
-        row.dataset.search = `${orderNum} ${customerName} ${typeLabel} ${prodStatus} ${order.paymentStatus || ""}`.toLowerCase();
+        row.dataset.scheduledIsoDate = toOwnerLocalIsoDate(order.deliveryDate);
+        row.dataset.isoDate = row.dataset.createdIsoDate || row.dataset.scheduledIsoDate;
+        row.dataset.search = `${orderNum} ${order.referenceNumber || ""} ${customerName} ${order.customer?.email || ""} ${order.customer?.phone || ""} ${itemSummary} ${typeLabel} ${prodStatus} ${order.paymentStatus || ""} ${order.isPickup ? "pickup" : "delivery"}`.toLowerCase();
         [orderNum, customerName, typeLabel, formatMoney(order.totalAmount), order.paymentStatus || "pending"].forEach((val, idx) => {
           const cell = document.createElement("td");
           cell.textContent = val;
@@ -868,9 +869,9 @@
         row.dataset.status = bStatus;
         row.dataset.paymentStatus = normalizePaymentBucket(booking.paymentStatus);
         row.dataset.createdIsoDate = toOwnerLocalIsoDate(booking.createdAt);
-      row.dataset.scheduledIsoDate = toOwnerLocalIsoDate(booking.eventDate);
-      row.dataset.isoDate = row.dataset.createdIsoDate || row.dataset.scheduledIsoDate;
-        row.dataset.search = `${bookingNum} ${bCustomer} ${pkgTitle} ${bStatus} ${booking.paymentStatus || ""}`.toLowerCase();
+        row.dataset.scheduledIsoDate = toOwnerLocalIsoDate(booking.eventDate);
+        row.dataset.isoDate = row.dataset.createdIsoDate || row.dataset.scheduledIsoDate;
+        row.dataset.search = `${bookingNum} ${booking.referenceNumber || ""} ${bCustomer} ${booking.email || ""} ${booking.phone || ""} ${pkgTitle} ${booking.eventType || ""} ${reqFor || ""} ${bStatus} ${booking.paymentStatus || ""} ${booking.fulfillmentMethod || ""}`.toLowerCase();
         [
           bookingNum,
           booking.clientName || booking.customer?.name || "Customer",
@@ -979,13 +980,50 @@
     return true;
   }
 
+  const OWNER_ORDER_FILTERS_KEY = "angeliz_owner_order_filters";
+  let persistedPosBranchId = "";
+
+  function restoreOwnerOrderFilters() {
+    try {
+      const raw = sessionStorage.getItem(OWNER_ORDER_FILTERS_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw) || {};
+      const searchEl = document.getElementById("ownerOrdSearch");
+      const periodEl = document.getElementById("ownerOrdPeriod");
+      const paymentEl = document.getElementById("ownerOrdPayment");
+      const statusEl = document.getElementById("ownerOrdStatus");
+      if (searchEl && typeof saved.search === "string") searchEl.value = saved.search;
+      if (periodEl && typeof saved.period === "string") periodEl.value = saved.period;
+      if (paymentEl && typeof saved.payment === "string") paymentEl.value = saved.payment;
+      if (statusEl && typeof saved.status === "string") statusEl.value = saved.status;
+      if (typeof saved.posBranchId === "string") persistedPosBranchId = saved.posBranchId;
+    } catch (_) {}
+  }
+
+  function persistOwnerOrderFilters() {
+    try {
+      const posBranchEl = document.getElementById("posBranchFilter");
+      if (posBranchEl && posBranchEl.dataset.branchSig) {
+        persistedPosBranchId = String(posBranchEl.value || "");
+      }
+      sessionStorage.setItem(OWNER_ORDER_FILTERS_KEY, JSON.stringify({
+        search: String(document.getElementById("ownerOrdSearch")?.value || ""),
+        period: String(document.getElementById("ownerOrdPeriod")?.value || ""),
+        payment: String(document.getElementById("ownerOrdPayment")?.value || ""),
+        status: String(document.getElementById("ownerOrdStatus")?.value || ""),
+        posBranchId: persistedPosBranchId
+      }));
+    } catch (_) {}
+  }
+  restoreOwnerOrderFilters();
+
   let cachedPosBranches = [];
   let posBranchesFetched = false;
 
   function populatePosBranchFilter(posOrdersList) {
     const sel = document.getElementById("posBranchFilter");
     if (!sel) return;
-    const prev = sel.value || "";
+    const prev = sel.dataset.branchSig ? (sel.value || "") : (persistedPosBranchId || sel.value || "");
     const branchMap = new Map();
     cachedPosBranches.forEach(b => {
       if (b && b.id != null) {
@@ -1013,7 +1051,24 @@
         opt.textContent = name;
         sel.append(opt);
       });
-    sel.value = [...sel.options].some(o => o.value === prev) ? prev : "";
+    if (prev && [...sel.options].some(o => o.value === prev)) {
+      sel.value = prev;
+    } else if (prev && branchMap.size === 0) {
+      const pendingOpt = document.createElement("option");
+      pendingOpt.value = prev;
+      pendingOpt.textContent = `Branch #${prev}`;
+      sel.append(pendingOpt);
+      sel.value = prev;
+    } else {
+      sel.value = "";
+    }
+  }
+
+  function normalizeOwnerStatusBucket(rawStatus) {
+    const val = String(rawStatus || "").trim().toLowerCase();
+    if (!val || val === "pending" || val === "booking requested" || val === "quote requested" || val === "under review" || val === "awaiting confirmation") return "pending";
+    if (val === "processing" || val === "preparing" || val === "baking" || val === "decorating") return "preparing";
+    return val;
   }
 
   function applyOwnerOrderFilters() {
@@ -1026,7 +1081,7 @@
     const st = String(statusEl?.value || "").toLowerCase().trim();
     const pay = String(paymentEl?.value || "").toLowerCase().trim();
     const pr = String(periodEl?.value || "").toLowerCase().trim();
-    const posBranchId = String(posBranchEl?.value || "").trim();
+    const posBranchId = String(posBranchEl?.value || persistedPosBranchId || "").trim();
 
     [
       { id: "websiteOrderRows", cols: 7, label: "No cake orders match your filters." },
@@ -1043,7 +1098,9 @@
       let visibleCount = 0;
       dataRows.forEach(tr => {
         const rowStatus = String(tr.dataset.status || "").toLowerCase();
+        const rowStatusBucket = normalizeOwnerStatusBucket(rowStatus);
         const rowPay = String(tr.dataset.paymentStatus || "").toLowerCase();
+        const statusOk = !st || rowStatus === st || rowStatusBucket === st || rowStatus.includes(st);
         const periodOk = !pr
           || matchesOwnerPeriodFilter(tr.dataset.createdIsoDate || "", pr)
           || matchesOwnerPeriodFilter(tr.dataset.scheduledIsoDate || "", pr)
@@ -1051,7 +1108,7 @@
         const branchOk = !isPosTable || !posBranchId || String(tr.dataset.branchId || "") === posBranchId;
         const ok =
           (!term || (tr.dataset.search || tr.textContent).toLowerCase().includes(term)) &&
-          (!st || rowStatus === st || rowStatus.includes(st)) &&
+          statusOk &&
           (!pay || rowPay === pay) &&
           periodOk &&
           branchOk;
@@ -1067,11 +1124,20 @@
     });
   }
 
-  document.getElementById("ownerOrdSearch")?.addEventListener("input", applyOwnerOrderFilters);
-  document.getElementById("ownerOrdStatus")?.addEventListener("change", applyOwnerOrderFilters);
-  document.getElementById("ownerOrdPayment")?.addEventListener("change", applyOwnerOrderFilters);
-  document.getElementById("ownerOrdPeriod")?.addEventListener("change", applyOwnerOrderFilters);
-  document.getElementById("posBranchFilter")?.addEventListener("change", applyOwnerOrderFilters);
+  const onOwnerFilterChange = () => {
+    persistOwnerOrderFilters();
+    applyOwnerOrderFilters();
+  };
+  document.getElementById("ownerOrdSearch")?.addEventListener("input", onOwnerFilterChange);
+  document.getElementById("ownerOrdStatus")?.addEventListener("change", onOwnerFilterChange);
+  document.getElementById("ownerOrdPayment")?.addEventListener("change", onOwnerFilterChange);
+  document.getElementById("ownerOrdPeriod")?.addEventListener("change", onOwnerFilterChange);
+  document.getElementById("posBranchFilter")?.addEventListener("change", () => {
+    const posBranchEl = document.getElementById("posBranchFilter");
+    persistedPosBranchId = String(posBranchEl?.value || "");
+    persistOwnerOrderFilters();
+    applyOwnerOrderFilters();
+  });
 
   function renderSharedBooking(record) {
     activeBackendOrder = null;

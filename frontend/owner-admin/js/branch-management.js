@@ -88,10 +88,37 @@ const bmSalesData = {
 };
 const bmChannelColors = { website: '#0e9e8b', pos: '#D47A97' };
 const bmChannelLabels = { website: 'Website', pos: 'POS' };
+const BM_FILTER_STORAGE_KEY = 'angeliz_bm_filters';
+function loadBmFilterState() {
+  try {
+    const raw = sessionStorage.getItem(BM_FILTER_STORAGE_KEY);
+    return raw ? (JSON.parse(raw) || {}) : {};
+  } catch (_) {
+    return {};
+  }
+}
+function saveBmFilterState(patch) {
+  try {
+    const next = { ...loadBmFilterState(), ...patch };
+    sessionStorage.setItem(BM_FILTER_STORAGE_KEY, JSON.stringify(next));
+  } catch (_) {}
+}
+const _savedBmFilters = loadBmFilterState();
 let bmSalesBranches = [];
 let bmAllReceivedSales = [];
-let bmCurrentPeriod = 'weekly';
-let bmActiveBranchId = null;
+let bmCurrentPeriod = ['weekly', 'monthly', 'yearly'].includes(_savedBmFilters.period) ? _savedBmFilters.period : 'weekly';
+let bmActiveBranchId = _savedBmFilters.activeBranchId ? String(_savedBmFilters.activeBranchId) : null;
+let bmSelectedReportBranch = String(_savedBmFilters.reportBranch || '');
+let bmSelectedStockBranch = String(_savedBmFilters.stockBranch || '');
+
+function syncBmSalesPeriodTabs() {
+  const map = { weekly: 'weekly', monthly: 'monthly', yearly: 'yearly' };
+  document.querySelectorAll('#bmSalesTabs .chart-tab').forEach(btn => {
+    const key = String(btn.textContent || '').trim().toLowerCase();
+    btn.classList.toggle('active', map[key] === bmCurrentPeriod);
+  });
+}
+syncBmSalesPeriodTabs();
 
 function bmEsc(val) {
   return String(val ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -322,14 +349,17 @@ function renderBranchSalesComparison() {
 function toggleBranchSalesFilter(branchId) {
   const idStr = String(branchId);
   bmActiveBranchId = (bmActiveBranchId === idStr) ? null : idStr;
+  saveBmFilterState({ activeBranchId: bmActiveBranchId || '' });
   renderBranchSalesChart(bmCurrentPeriod);
   renderBranchSalesComparison();
 }
 
 function switchBranchSales(periodKey, btn) {
   bmCurrentPeriod = periodKey;
+  saveBmFilterState({ period: bmCurrentPeriod });
   document.querySelectorAll('#bmSalesTabs .chart-tab').forEach(t => t.classList.remove('active'));
   if (btn) btn.classList.add('active');
+  else syncBmSalesPeriodTabs();
   renderBranchSalesChart(periodKey);
 }
 
@@ -518,44 +548,9 @@ function createBranchCard(branch){
   divider.className = 'divider';
   const stats = document.createElement('div');
   stats.className = 'branch-card-stats';
-  appendBranchStat(stats, 'Sales', branch.sales || '₱0');
-  appendBranchStat(stats, 'Orders', branch.orders || '0');
-  appendBranchStat(stats, 'Manager', branch.manager || '—');
+  appendBranchStat(stats, 'Manager', branch.manager || 'Unassigned');
 
-  const canControl = Boolean(branch.canControlProductionStatus);
-  const toggleRow = document.createElement('div');
-  toggleRow.className = 'branch-prod-toggle-row';
-  const toggleLabel = document.createElement('div');
-  toggleLabel.className = 'branch-prod-toggle-label';
-  const toggleTitle = document.createElement('span');
-  toggleTitle.className = 'branch-prod-toggle-title';
-  toggleTitle.textContent = 'Production Status Control';
-  const toggleDesc = document.createElement('span');
-  toggleDesc.className = 'branch-prod-toggle-desc';
-  toggleDesc.textContent = canControl ? 'Can update cake & package status' : 'View-only (no status control)';
-  toggleLabel.append(toggleTitle, toggleDesc);
-
-  const toggleControl = document.createElement('div');
-  toggleControl.className = 'branch-prod-toggle-control';
-  const toggleBadge = document.createElement('span');
-  toggleBadge.className = `badge ${canControl ? 'badge-teal' : 'badge-gray'}`;
-  toggleBadge.dataset.branchProdBadge = '';
-  toggleBadge.textContent = canControl ? 'Yes' : 'No';
-  const switchLabel = document.createElement('label');
-  switchLabel.className = 'branch-switch';
-  switchLabel.title = 'Toggle whether this branch can manipulate production status';
-  const switchInput = document.createElement('input');
-  switchInput.type = 'checkbox';
-  switchInput.checked = canControl;
-  switchInput.dataset.branchProdToggle = String(branch.id);
-  switchInput.setAttribute('aria-label', `Allow ${branch.name} to control production status`);
-  const slider = document.createElement('span');
-  slider.className = 'branch-switch-slider';
-  switchLabel.append(switchInput, slider);
-  toggleControl.append(toggleBadge, switchLabel);
-  toggleRow.append(toggleLabel, toggleControl);
-
-  card.append(header, divider, stats, toggleRow);
+  card.append(header, divider, stats);
   return card;
 }
 
@@ -697,38 +692,6 @@ branchList.addEventListener('click', event => {
   if(button.dataset.branchAction === 'remove') removeBranch(card);
 });
 
-branchList.addEventListener('change', async event => {
-  if (!(event.target instanceof HTMLInputElement)) return;
-  const branchId = event.target.dataset.branchProdToggle;
-  if (!branchId) return;
-  const input = event.target;
-  const nextValue = Boolean(input.checked);
-  const card = input.closest('.branch-card');
-  input.disabled = true;
-  try {
-    await window.ownerAdminApi.updateBranch(branchId, {
-      canControlProductionStatus: nextValue
-    });
-    if (card) {
-      card.dataset.canControlProductionStatus = nextValue ? 'true' : 'false';
-      const badge = card.querySelector('[data-branch-prod-badge]');
-      if (badge) {
-        badge.className = `badge ${nextValue ? 'badge-teal' : 'badge-gray'}`;
-        badge.textContent = nextValue ? 'Yes' : 'No';
-      }
-      const desc = card.querySelector('.branch-prod-toggle-desc');
-      if (desc) {
-        desc.textContent = nextValue ? 'Can update cake & package status' : 'View-only (no status control)';
-      }
-    }
-  } catch (err) {
-    input.checked = !nextValue;
-    alert(err.message || 'Could not update branch production status permission.');
-  } finally {
-    input.disabled = false;
-  }
-});
-
 function openBranchModal(){
   ['branchName','branchAddress','branchDescription','branchPhone','branchEmail','branchHours','branchDate','branchMapUrl','branchLatitude','branchLongitude'].forEach(id => {
     const el = document.getElementById(id);
@@ -813,12 +776,9 @@ async function loadBranchesFromDb() {
         hours: b.operatingHours || '',
         date: b.createdAt ? String(b.createdAt).slice(0, 10) : '',
         status: b.isActive === false ? 'Closed' : 'Open',
+        manager: b.managerName || 'Unassigned',
         canControlProductionStatus: Boolean(b.canControlProductionStatus)
       });
-      const statVals = card.querySelectorAll('.branch-card-stats .strong');
-      if (statVals[0]) statVals[0].textContent = `₱${Number(b.totalSales || b.sales || 0).toLocaleString('en-PH')}`;
-      if (statVals[1]) statVals[1].textContent = String(b.orderCount ?? 0);
-      if (statVals[2]) statVals[2].textContent = b.managerName || 'Unassigned';
       branchList.insertBefore(card, branchEmptyState);
       if (branchSelect) {
         const opt = document.createElement('option');
@@ -1198,9 +1158,10 @@ function renderStockRequests() {
   if (!tbody) return;
   const branchSelect = document.getElementById('stockRequestBranchFilter');
   if (branchSelect) {
-    const prev = branchSelect.value;
+    const prev = branchSelect.dataset.bound ? branchSelect.value : bmSelectedStockBranch;
+    const knownBranches = getBranchListForSales().map(b => b.name).filter(Boolean);
     const branchNames = [...new Set([
-      ...(typeof branches !== 'undefined' && Array.isArray(branches) ? branches.map(b => b.name).filter(Boolean) : []),
+      ...knownBranches,
       ...dbStockRequestsCache.map(r => r.sourceBranchName).filter(Boolean)
     ])].sort();
     branchSelect.replaceChildren();
@@ -1214,13 +1175,25 @@ function renderStockRequests() {
       opt.textContent = name;
       branchSelect.append(opt);
     });
-    if (branchNames.includes(prev)) branchSelect.value = prev;
+    if (prev && branchNames.includes(prev)) {
+      branchSelect.value = prev;
+    } else if (!branchNames.length && prev) {
+      const pendingOpt = document.createElement('option');
+      pendingOpt.value = prev;
+      pendingOpt.textContent = prev;
+      branchSelect.append(pendingOpt);
+      branchSelect.value = prev;
+    }
     if (!branchSelect.dataset.bound) {
       branchSelect.dataset.bound = '1';
-      branchSelect.addEventListener('change', renderStockRequests);
+      branchSelect.addEventListener('change', () => {
+        bmSelectedStockBranch = branchSelect.value;
+        saveBmFilterState({ stockBranch: bmSelectedStockBranch });
+        renderStockRequests();
+      });
     }
   }
-  const selectedBranch = branchSelect ? branchSelect.value : '';
+  const selectedBranch = branchSelect ? branchSelect.value : bmSelectedStockBranch;
   const list = selectedBranch
     ? dbStockRequestsCache.filter(r => r.sourceBranchName === selectedBranch)
     : dbStockRequestsCache;
@@ -1381,9 +1354,10 @@ function renderBranchReports() {
   const allReports = readBranchReports().sort((a, b) => String(b.submittedAt || b.reportDate).localeCompare(String(a.submittedAt || a.reportDate)));
   const branchSelect = document.getElementById('branchReportBranchFilter');
   if (branchSelect) {
-    const prev = branchSelect.value;
+    const prev = branchSelect.dataset.bound ? branchSelect.value : bmSelectedReportBranch;
+    const knownBranches = getBranchListForSales().map(b => b.name).filter(Boolean);
     const branchNames = [...new Set([
-      ...(typeof branches !== 'undefined' && Array.isArray(branches) ? branches.map(b => b.name).filter(Boolean) : []),
+      ...knownBranches,
       ...allReports.map(r => r.branchName).filter(Boolean)
     ])].sort();
     branchSelect.replaceChildren();
@@ -1397,13 +1371,25 @@ function renderBranchReports() {
       opt.textContent = name;
       branchSelect.append(opt);
     });
-    if (branchNames.includes(prev)) branchSelect.value = prev;
+    if (prev && branchNames.includes(prev)) {
+      branchSelect.value = prev;
+    } else if (!branchNames.length && prev) {
+      const pendingOpt = document.createElement('option');
+      pendingOpt.value = prev;
+      pendingOpt.textContent = prev;
+      branchSelect.append(pendingOpt);
+      branchSelect.value = prev;
+    }
     if (!branchSelect.dataset.bound) {
       branchSelect.dataset.bound = '1';
-      branchSelect.addEventListener('change', renderBranchReports);
+      branchSelect.addEventListener('change', () => {
+        bmSelectedReportBranch = branchSelect.value;
+        saveBmFilterState({ reportBranch: bmSelectedReportBranch });
+        renderBranchReports();
+      });
     }
   }
-  const selectedBranch = branchSelect ? branchSelect.value : '';
+  const selectedBranch = branchSelect ? branchSelect.value : bmSelectedReportBranch;
   const reports = selectedBranch
     ? allReports.filter(r => String(r.branchName || '') === selectedBranch)
     : allReports;

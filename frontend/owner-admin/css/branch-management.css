@@ -39,7 +39,7 @@ body{font-family:'Inter','Segoe UI',system-ui,sans-serif;background:linear-gradi
 .branch-extra{margin-top:4px;color:var(--text-muted);font-size:11px;}
 .branch-card-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:6px;}
 .branch-card-actions .btn{padding:5px 8px;}
-.branch-card-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;}
+.branch-card-stats{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;}
 .branch-empty{grid-column:1/-1;padding:20px;color:var(--text-muted);text-align:center;}
 @media(max-width:1000px){
   .branch-grid.is-scrollable>.branch-card{flex-basis:calc((100% - 16px)/2);min-width:300px;}

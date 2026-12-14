@@ -942,6 +942,11 @@ model SystemSetting {
   businessName          String   @default("Angeliz Cakes")
   currency              String   @default("PHP (₱)")
   timezone              String   @default("Asia/Manila")
+  mainBranchName        String   @default("Angeliz Cakes Main Branch")
+  pickupAddress         String   @default("Brgy.18 Cabangan West Casa Erin Building Ground Flr. Brgy, 570 Rizal St, Old Albay District, Legazpi City, 4500 Albay")
+  contactPhone          String   @default("0917-187-8820")
+  contactEmail          String   @default("maeguiriba@gmail.com")
+  operatingHours        String   @default("8am-8pm (Mon-Sat) 8am-6pm (Sun)")
   mfaRoles              String[] @default([])
   updatedAt             DateTime @updatedAt
 }

@@ -1329,10 +1329,11 @@ def public_catalog_version():
             '(SELECT COUNT(*)::text || \':\' || COALESCE(MAX("updatedAt")::text, \'\') FROM "CustomizationOption") AS "co", '
             '(SELECT COUNT(*)::text || \':\' || COALESCE(MAX("updatedAt")::text, \'\') FROM "PortfolioImage") AS "pi", '
             '(SELECT COUNT(*)::text || \':\' || COALESCE(MAX("updatedAt")::text, \'\') FROM "Branch") AS "br", '
-            '(SELECT COUNT(*)::text || \':\' || COALESCE(MAX("submittedAt")::text, \'\') FROM "CustomerFeedback") AS "fb"'
+            '(SELECT COUNT(*)::text || \':\' || COALESCE(MAX("submittedAt")::text, \'\') FROM "CustomerFeedback") AS "fb", '
+            '(SELECT COALESCE(MAX("updatedAt")::text, \'\') FROM "SystemSetting") AS "ss"'
         )
         row = rows[0] if rows else {}
-        raw = "|".join(str(row.get(k) or "") for k in ("p", "pkg", "pr", "co", "pi", "br", "fb"))
+        raw = "|".join(str(row.get(k) or "") for k in ("p", "pkg", "pr", "co", "pi", "br", "fb", "ss"))
         return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
 
     try:
@@ -5906,73 +5907,58 @@ def list_orders_and_bookings():
 
     async def load_all(client: Prisma):
         if is_super_admin:
-            orders = await client.order.find_many(
-                where=where_branch,
-                order={"createdAt": "desc"},
-                take=250,
-                include={
-                    "customer": True,
-                    "branch": True,
-                    "paymentAttempts": True,
-                    "items": {
-                        "include": {
-                            "product": True,
-                            "customCakeRequest": {"include": {"referenceImages": True}},
-                        }
-                    },
-                },
-            )
-            bookings = await client.cateringbooking.find_many(
-                order={"createdAt": "desc"},
-                take=250,
-                include={
-                    "customer": True,
-                    "branch": True,
-                },
-            )
-            pkg_ids = list({
-                str(b.packageId).strip()
-                for b in bookings
-                if getattr(b, "packageId", None) and str(b.packageId).strip()
-            })
-            packages_by_id = {}
-            if pkg_ids:
-                pkgs = await client.cateringpackage.find_many(
-                    where={"id": {"in": pkg_ids}}
-                )
-                packages_by_id = {str(p.id): _serialize(p) for p in pkgs}
+            order_where = where_branch
         else:
-            # Branch admins only see POS / walk-in purchases scoped to their branch;
-            # online cake bookings and package bookings are SuperAdmin-only.
-            orders = await client.order.find_many(
-                where={
-                    "branchId": branch_id,
-                    "OR": [
-                        {"channel": "pos"},
-                        {"orderType": {"in": ["pos", "walk-in", "walk_in"]}},
-                    ],
-                },
-                order={"createdAt": "desc"},
-                take=250,
-                include={
-                    "customer": True,
-                    "branch": True,
-                    "paymentAttempts": True,
-                    "items": {
-                        "include": {
-                            "product": True,
-                            "customCakeRequest": {"include": {"referenceImages": True}},
+            # Branch admins view all online booked cake orders plus their own branch's POS orders (view-only).
+            order_where = {
+                "OR": [
+                    {"branchId": branch_id},
+                    {
+                        "NOT": {
+                            "OR": [
+                                {"channel": "pos"},
+                                {"orderType": {"in": ["pos", "walk-in", "walk_in"]}},
+                            ]
                         }
                     },
+                ]
+            }
+        orders = await client.order.find_many(
+            where=order_where,
+            order={"createdAt": "desc"},
+            take=250,
+            include={
+                "customer": True,
+                "branch": True,
+                "paymentAttempts": True,
+                "items": {
+                    "include": {
+                        "product": True,
+                        "customCakeRequest": {"include": {"referenceImages": True}},
+                    }
                 },
-            )
-            bookings = []
-            packages_by_id = {}
-        branch_can_control = (
-            True
-            if is_super_admin
-            else await _branch_can_control_production(client, branch_id)
+            },
         )
+        bookings = await client.cateringbooking.find_many(
+            order={"createdAt": "desc"},
+            take=250,
+            include={
+                "customer": True,
+                "branch": True,
+            },
+        )
+        pkg_ids = list({
+            str(b.packageId).strip()
+            for b in bookings
+            if getattr(b, "packageId", None) and str(b.packageId).strip()
+        })
+        packages_by_id = {}
+        if pkg_ids:
+            pkgs = await client.cateringpackage.find_many(
+                where={"id": {"in": pkg_ids}}
+            )
+            packages_by_id = {str(p.id): _serialize(p) for p in pkgs}
+        branch_can_control = bool(is_super_admin)
         return orders, bookings, branch_can_control, packages_by_id
 
     try:
@@ -6416,7 +6402,13 @@ def _send_order_ready_email(
     kind_label = "Package Booking" if is_package else "Cake Order"
     greeting_name = str(customer_name or "Valued Customer").strip() or "Valued Customer"
     is_pickup = "pickup" in str(fulfillment or "").lower()
-    pickup_location = "Angeliz Cakes Main Branch (Brgy, 570 Rizal St, Old Albay District, Legazpi City, 4500 Albay)"
+    try:
+        sys_settings = _get_system_settings_row()
+    except Exception:
+        sys_settings = _default_system_settings()
+    main_branch_name = sys_settings.get("mainBranchName") or DEFAULT_MAIN_BRANCH_NAME
+    main_pickup_addr = sys_settings.get("pickupAddress") or DEFAULT_MAIN_PICKUP_ADDRESS
+    pickup_location = f"{main_branch_name} ({main_pickup_addr})"
     handover_text = (
         f"ready for pickup at {pickup_location}!"
         if is_pickup
@@ -8132,10 +8124,18 @@ def create_public_inquiry():
                 where={"isActive": True},
                 order={"id": "asc"},
             )
+            try:
+                sys_rows = await transaction.query_raw(
+                    'SELECT "contactEmail" FROM "SystemSetting" WHERE "id" = 1 LIMIT 1'
+                )
+                configured_contact_email = (sys_rows[0].get("contactEmail") or "").strip() if sys_rows else ""
+            except Exception:
+                configured_contact_email = ""
             owner_email = (
-                (owner_account.email if owner_account and owner_account.email else None)
+                configured_contact_email
+                or (owner_account.email if owner_account and owner_account.email else None)
                 or os.environ.get("SUPER_ADMIN_EMAIL")
-                or ""
+                or DEFAULT_MAIN_CONTACT_EMAIL
             ).strip()
             return inquiry, branch.name, owner_email
 
@@ -9340,12 +9340,26 @@ _ALLOWED_TIMEZONES = {
 }
 _ALLOWED_MFA_ROLES = {"super_admin", "admin", "customer"}
 
+DEFAULT_MAIN_BRANCH_NAME = "Angeliz Cakes Main Branch"
+DEFAULT_MAIN_PICKUP_ADDRESS = (
+    "Brgy.18 Cabangan West Casa Erin Building Ground Flr. "
+    "Brgy, 570 Rizal St, Old Albay District, Legazpi City, 4500 Albay"
+)
+DEFAULT_MAIN_CONTACT_PHONE = "0917-187-8820"
+DEFAULT_MAIN_CONTACT_EMAIL = "maeguiriba@gmail.com"
+DEFAULT_MAIN_OPERATING_HOURS = "8am-8pm (Mon-Sat) 8am-6pm (Sun)"
+
 
 def _default_system_settings() -> dict[str, Any]:
     return {
         "businessName": "Angeliz Cakes",
         "currency": "PHP (₱)",
         "timezone": "Asia/Manila",
+        "mainBranchName": DEFAULT_MAIN_BRANCH_NAME,
+        "pickupAddress": DEFAULT_MAIN_PICKUP_ADDRESS,
+        "contactPhone": DEFAULT_MAIN_CONTACT_PHONE,
+        "contactEmail": DEFAULT_MAIN_CONTACT_EMAIL,
+        "operatingHours": DEFAULT_MAIN_OPERATING_HOURS,
         "mfaRoles": [],
     }
 
@@ -9360,9 +9374,29 @@ def _get_system_settings_row() -> dict[str, Any]:
                 '"businessName" TEXT NOT NULL DEFAULT \'Angeliz Cakes\', '
                 '"currency" TEXT NOT NULL DEFAULT \'PHP (₱)\', '
                 '"timezone" TEXT NOT NULL DEFAULT \'Asia/Manila\', '
+                '"mainBranchName" TEXT NOT NULL DEFAULT \'Angeliz Cakes Main Branch\', '
+                '"pickupAddress" TEXT NOT NULL DEFAULT \'Brgy.18 Cabangan West Casa Erin Building Ground Flr. Brgy, 570 Rizal St, Old Albay District, Legazpi City, 4500 Albay\', '
+                '"contactPhone" TEXT NOT NULL DEFAULT \'0917-187-8820\', '
+                '"contactEmail" TEXT NOT NULL DEFAULT \'maeguiriba@gmail.com\', '
+                '"operatingHours" TEXT NOT NULL DEFAULT \'8am-8pm (Mon-Sat) 8am-6pm (Sun)\', '
                 '"mfaRoles" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[], '
                 '"updatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW()'
                 ')'
+            )
+            await client.execute_raw(
+                'ALTER TABLE "SystemSetting" ADD COLUMN IF NOT EXISTS "mainBranchName" TEXT NOT NULL DEFAULT \'Angeliz Cakes Main Branch\''
+            )
+            await client.execute_raw(
+                'ALTER TABLE "SystemSetting" ADD COLUMN IF NOT EXISTS "pickupAddress" TEXT NOT NULL DEFAULT \'Brgy.18 Cabangan West Casa Erin Building Ground Flr. Brgy, 570 Rizal St, Old Albay District, Legazpi City, 4500 Albay\''
+            )
+            await client.execute_raw(
+                'ALTER TABLE "SystemSetting" ADD COLUMN IF NOT EXISTS "contactPhone" TEXT NOT NULL DEFAULT \'0917-187-8820\''
+            )
+            await client.execute_raw(
+                'ALTER TABLE "SystemSetting" ADD COLUMN IF NOT EXISTS "contactEmail" TEXT NOT NULL DEFAULT \'maeguiriba@gmail.com\''
+            )
+            await client.execute_raw(
+                'ALTER TABLE "SystemSetting" ADD COLUMN IF NOT EXISTS "operatingHours" TEXT NOT NULL DEFAULT \'8am-8pm (Mon-Sat) 8am-6pm (Sun)\''
             )
             await client.execute_raw(
                 'CREATE TABLE IF NOT EXISTS "TrustedDevice" ('
@@ -9388,7 +9422,8 @@ def _get_system_settings_row() -> dict[str, Any]:
             )
             _SYSTEM_SETTINGS_TABLES_ENSURED = True
         rows = await client.query_raw(
-            'SELECT "businessName", "currency", "timezone", "mfaRoles" '
+            'SELECT "businessName", "currency", "timezone", "mainBranchName", '
+            '"pickupAddress", "contactPhone", "contactEmail", "operatingHours", "mfaRoles" '
             'FROM "SystemSetting" WHERE "id" = 1 LIMIT 1'
         )
         if not rows:
@@ -9398,6 +9433,11 @@ def _get_system_settings_row() -> dict[str, Any]:
             "businessName": row.get("businessName") or "Angeliz Cakes",
             "currency": "PHP (₱)",
             "timezone": row.get("timezone") or "Asia/Manila",
+            "mainBranchName": row.get("mainBranchName") or DEFAULT_MAIN_BRANCH_NAME,
+            "pickupAddress": row.get("pickupAddress") or DEFAULT_MAIN_PICKUP_ADDRESS,
+            "contactPhone": row.get("contactPhone") or DEFAULT_MAIN_CONTACT_PHONE,
+            "contactEmail": row.get("contactEmail") or DEFAULT_MAIN_CONTACT_EMAIL,
+            "operatingHours": row.get("operatingHours") or DEFAULT_MAIN_OPERATING_HOURS,
             "mfaRoles": list(row.get("mfaRoles") or []),
         }
 
@@ -9437,6 +9477,29 @@ def update_admin_system_settings():
     if timezone_val not in _ALLOWED_TIMEZONES:
         return _json_error("Unsupported timezone selection", 400)
 
+    main_branch_name = (
+        str(data.get("mainBranchName", current["mainBranchName"]) or "").strip()
+        or DEFAULT_MAIN_BRANCH_NAME
+    )[:140]
+    pickup_address = (
+        str(data.get("pickupAddress", current["pickupAddress"]) or "").strip()
+        or DEFAULT_MAIN_PICKUP_ADDRESS
+    )[:300]
+    contact_phone = (
+        str(data.get("contactPhone", current["contactPhone"]) or "").strip()
+        or DEFAULT_MAIN_CONTACT_PHONE
+    )[:60]
+    contact_email = (
+        str(data.get("contactEmail", current["contactEmail"]) or "").strip()
+        or DEFAULT_MAIN_CONTACT_EMAIL
+    )[:140]
+    if "@" not in contact_email or "." not in contact_email.split("@")[-1]:
+        return _json_error("Please enter a valid contact email address", 400)
+    operating_hours = (
+        str(data.get("operatingHours", current["operatingHours"]) or "").strip()
+        or DEFAULT_MAIN_OPERATING_HOURS
+    )[:140]
+
     raw_mfa = data.get("mfaRoles", current["mfaRoles"])
     if not isinstance(raw_mfa, list) or any(r not in _ALLOWED_MFA_ROLES for r in raw_mfa):
         return _json_error("Invalid MFA role selection", 400)
@@ -9444,17 +9507,28 @@ def update_admin_system_settings():
 
     async def save_settings(client: Prisma):
         await client.execute_raw(
-            'INSERT INTO "SystemSetting" ("id", "businessName", "currency", "timezone", "mfaRoles", "updatedAt") '
-            'VALUES (1, $1, $2, $3, $4::text[], NOW()) '
+            'INSERT INTO "SystemSetting" '
+            '("id", "businessName", "currency", "timezone", "mainBranchName", "pickupAddress", "contactPhone", "contactEmail", "operatingHours", "mfaRoles", "updatedAt") '
+            'VALUES (1, $1, $2, $3, $4, $5, $6, $7, $8, $9::text[], NOW()) '
             'ON CONFLICT ("id") DO UPDATE SET '
             '"businessName" = EXCLUDED."businessName", '
             '"currency" = EXCLUDED."currency", '
             '"timezone" = EXCLUDED."timezone", '
+            '"mainBranchName" = EXCLUDED."mainBranchName", '
+            '"pickupAddress" = EXCLUDED."pickupAddress", '
+            '"contactPhone" = EXCLUDED."contactPhone", '
+            '"contactEmail" = EXCLUDED."contactEmail", '
+            '"operatingHours" = EXCLUDED."operatingHours", '
             '"mfaRoles" = EXCLUDED."mfaRoles", '
             '"updatedAt" = NOW()',
             business_name[:120],
             currency,
             timezone_val,
+            main_branch_name,
+            pickup_address,
+            contact_phone,
+            contact_email,
+            operating_hours,
             mfa_roles,
         )
         await _write_audit_log(
@@ -9468,6 +9542,11 @@ def update_admin_system_settings():
                 "businessName": business_name[:120],
                 "currency": currency,
                 "timezone": timezone_val,
+                "mainBranchName": main_branch_name,
+                "pickupAddress": pickup_address,
+                "contactPhone": contact_phone,
+                "contactEmail": contact_email,
+                "operatingHours": operating_hours,
                 "mfaRoles": mfa_roles,
             },
         )
@@ -9477,11 +9556,17 @@ def update_admin_system_settings():
     except Exception:
         logger.exception("Could not save system settings")
         return _json_error("Could not save system settings", 500)
+    _CATALOG_CACHE.clear()
     return jsonify({
         "settings": {
             "businessName": business_name[:120],
             "currency": currency,
             "timezone": timezone_val,
+            "mainBranchName": main_branch_name,
+            "pickupAddress": pickup_address,
+            "contactPhone": contact_phone,
+            "contactEmail": contact_email,
+            "operatingHours": operating_hours,
             "mfaRoles": mfa_roles,
         }
     })

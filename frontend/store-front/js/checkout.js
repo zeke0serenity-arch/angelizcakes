@@ -127,8 +127,9 @@ window.initializeCheckoutFragment = function initializeCheckoutFragment(root, pr
       : "Disclaimer: Delivery fee is calculated by distance and may vary for special/custom requests pending bakery confirmation.";
   }
 
-  const DEFAULT_PICKUP_BRANCH_NAME = "Angeliz Cakes Main Branch";
-  const DEFAULT_PICKUP_BRANCH_ADDRESS = "Brgy, 570 Rizal St, Old Albay District, Legazpi City, 4500 Albay";
+  const mainBranchInfo = window.angelizGetMainBranchInfo?.() || {};
+  const DEFAULT_PICKUP_BRANCH_NAME = mainBranchInfo.name || "Angeliz Cakes Main Branch";
+  const DEFAULT_PICKUP_BRANCH_ADDRESS = mainBranchInfo.address || "Brgy.18 Cabangan West Casa Erin Building Ground Flr. Brgy, 570 Rizal St, Old Albay District, Legazpi City, 4500 Albay";
   const pickupNameEl = pickupLocationField.querySelector("[data-pickup-branch-name]");
   const pickupAddrEl = pickupLocationField.querySelector("[data-pickup-branch-address]");
   if (pickupNameEl) pickupNameEl.textContent = DEFAULT_PICKUP_BRANCH_NAME;

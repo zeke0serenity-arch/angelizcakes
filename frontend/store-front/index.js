@@ -424,6 +424,34 @@ function renderHomepage() {
     if (Array.isArray(storefront.feedbacks)) {
       renderFeedbacks(storefront.feedbacks);
     }
+    const footerContactItems = document.querySelectorAll(".footer .contact-list li");
+    if (footerContactItems.length >= 4 && storefront.contact && storefront.settings) {
+      footerContactItems[0].textContent = storefront.contact.address;
+      footerContactItems[1].textContent = storefront.settings.hours;
+      footerContactItems[2].textContent = storefront.contact.phone;
+      footerContactItems[3].textContent = storefront.contact.email;
+    }
+    const aboutLocEl = document.getElementById("aboutLocation");
+    if (aboutLocEl && storefront.about?.location) aboutLocEl.textContent = storefront.about.location;
+    const aboutHrsEl = document.getElementById("aboutHours");
+    if (aboutHrsEl && storefront.about?.hours) aboutHrsEl.textContent = storefront.about.hours;
+    const contactCardsEl = document.getElementById("contactCards");
+    if (contactCardsEl && storefront.contact) {
+      contactCardsEl.innerHTML = `
+        <div class="contact-card-item">
+          <div class="contact-icon" aria-hidden="true"><i class="fa-solid fa-headset"></i></div>
+          <div><h4>Customer Support Hotline</h4><p>${escapeHTML(storefront.contact.phone)}</p></div>
+        </div>
+        <div class="contact-card-item">
+          <div class="contact-icon" aria-hidden="true"><i class="fa-regular fa-paper-plane"></i></div>
+          <div><h4>Inquiries &amp; Partnerships</h4><p>${escapeHTML(storefront.contact.email)}</p></div>
+        </div>
+        <div class="contact-card-item">
+          <div class="contact-icon" aria-hidden="true"><i class="fa-solid fa-map-location-dot"></i></div>
+          <div><h4>Main Hub &amp; Studio</h4><p>${escapeHTML(storefront.contact.address)}</p></div>
+        </div>
+      `;
+    }
     if (typeof renderSearchResults === "function" && searchResults && !searchResults.hidden) {
       renderSearchResults();
     }

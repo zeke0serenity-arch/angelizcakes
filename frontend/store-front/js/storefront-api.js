@@ -20,9 +20,30 @@
     })}`;
   }
 
-  const systemSettingsReady = (async function syncStorefrontSystemSettings() {
+  const DEFAULT_MAIN_BRANCH_INFO = Object.freeze({
+    name: "Angeliz Cakes Main Branch",
+    address: "Brgy.18 Cabangan West Casa Erin Building Ground Flr. Brgy, 570 Rizal St, Old Albay District, Legazpi City, 4500 Albay",
+    phone: "0917-187-8820",
+    email: "maeguiriba@gmail.com",
+    hours: "8am-8pm (Mon-Sat) 8am-6pm (Sun)"
+  });
+
+  function getMainBranchInfo() {
+    const s = window.angelizSystemSettings || {};
+    return {
+      name: String(s.mainBranchName || "").trim() || DEFAULT_MAIN_BRANCH_INFO.name,
+      address: String(s.pickupAddress || "").trim() || DEFAULT_MAIN_BRANCH_INFO.address,
+      phone: String(s.contactPhone || "").trim() || DEFAULT_MAIN_BRANCH_INFO.phone,
+      email: String(s.contactEmail || "").trim() || DEFAULT_MAIN_BRANCH_INFO.email,
+      hours: String(s.operatingHours || "").trim() || DEFAULT_MAIN_BRANCH_INFO.hours
+    };
+  }
+  window.angelizGetMainBranchInfo = getMainBranchInfo;
+
+  async function syncStorefrontSystemSettings(force = false) {
     try {
-      const res = await fetch(`${API_BASE}/system-settings`, { credentials: "include" });
+      const url = force ? `${API_BASE}/system-settings?_=${Date.now()}` : `${API_BASE}/system-settings`;
+      const res = await fetch(url, { credentials: "include", cache: force ? "no-store" : "default" });
       if (!res.ok) return;
       const data = await res.json();
       if (!data.settings) return;
@@ -30,7 +51,8 @@
       const m = String(data.settings.currency || "PHP (₱)").match(/\(([^)]+)\)/);
       window.angelizCurrencySymbol = m ? m[1] : "₱";
     } catch (_err) {}
-  })();
+  }
+  const systemSettingsReady = syncStorefrontSystemSettings(false);
 
   function safeImage(url, fallback) {
     const raw = String(url || "").trim();
@@ -549,11 +571,12 @@
         subtitle: p.description || p.category,
         image: p.image
       }));
+      const mainBranch = getMainBranchInfo();
       return {
         brandName: window.angelizSystemSettings?.businessName || "Angeliz Cakes",
         brandSubtitle: "Gourmet Bakeshop",
         logo: "brand-logo.jpg",
-        hours: primary.hours || "Not configured yet",
+        hours: mainBranch.hours,
         heroSlides: dbHeroSlides,
         socialLinks: [
           { name: "Facebook", url: "https://www.facebook.com/AngelizCake/", image: "facebook.svg" },
@@ -632,25 +655,25 @@
     }
 
     if (cleanPath === "/api/storefront/about") {
-      const catalog = await loadCatalog();
-      const primary = mapBranches(catalog)[0] || {};
+      await systemSettingsReady;
+      const mainBranch = getMainBranchInfo();
       return {
         name: window.angelizSystemSettings?.businessName || "Angeliz Cakes",
         description: "Handcrafted custom cakes, artisan pastries, and event dessert spreads baked fresh daily.",
-        hours: primary.hours || "Not configured yet",
+        hours: mainBranch.hours,
         availability: "Accepting online orders, custom cake inquiries, and event bookings.",
-        location: primary.address || "Not configured yet",
+        location: mainBranch.address,
         image: "bakery-about.jpg"
       };
     }
 
     if (cleanPath === "/api/storefront/contact") {
-      const catalog = await loadCatalog();
-      const primary = mapBranches(catalog)[0] || {};
+      await systemSettingsReady;
+      const mainBranch = getMainBranchInfo();
       return {
-        phone: primary.phone || "09171878820",
-        email: primary.email || "maeguiriba@gmail.com",
-        address: primary.address || "Not configured yet"
+        phone: mainBranch.phone,
+        email: mainBranch.email,
+        address: mainBranch.address
       };
     }
 
@@ -1127,6 +1150,7 @@
     async refreshCatalog(versionToken = "") {
       catalogPromise = null;
       getResponseCache.clear();
+      await syncStorefrontSystemSettings(true);
       return loadCatalog(true, versionToken);
     },
     sendEmailVerification(email) {

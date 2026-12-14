@@ -102,9 +102,10 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
   }
 
   function getPrimaryBranch() {
+    const info = window.angelizGetMainBranchInfo?.() || {};
     return {
-      name: "Angeliz Cakes Main Branch",
-      address: "Brgy, 570 Rizal St, Old Albay District, Legazpi City, 4500 Albay"
+      name: info.name || "Angeliz Cakes Main Branch",
+      address: info.address || "Brgy.18 Cabangan West Casa Erin Building Ground Flr. Brgy, 570 Rizal St, Old Albay District, Legazpi City, 4500 Albay"
     };
   }
 

@@ -17,7 +17,7 @@
   <div class="page-head">
     <div>
       <h1 class="page-title">Order &amp; Booking Management</h1>
-      <p class="page-sub">Track incoming booked cake orders and booked package orders for your branch.</p>
+      <p class="page-sub">View booked cake orders, package bookings, and walk-in POS transactions (view-only).</p>
     </div>
   </div>
 
@@ -46,7 +46,7 @@
   <div class="toolbar">
     <div class="search-wrap">
       <svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      <input type="search" id="ordSearch" placeholder="Search by order ID, customer name, or cake...">
+      <input type="search" id="ordSearch" placeholder="Search by order #, customer, package, or item…">
     </div>
     <select class="filter-select" id="ordPeriod" aria-label="Filter by date">
       <option value="">All dates</option>
@@ -70,9 +70,40 @@
     </select>
   </div>
 
-  <!-- ================= TABLE ================= -->
+  <!-- ================= BOOKED CAKE ORDERS ================= -->
+  <section class="orders-list-card" aria-labelledby="branchCakeListTitle">
+    <div class="orders-list-head">
+      <h2 class="orders-list-title" id="branchCakeListTitle">Booked Cake Orders</h2>
+      <span class="orders-list-sub">Preset &amp; custom cake bookings — view-only</span>
+    </div>
+    <div class="table-container">
+      <table class="data-table" id="ordTable">
+        <thead><tr><th>Order #</th><th>Customer</th><th>Type</th><th>Amount</th><th>Payment</th><th>Production Status</th><th>Action</th></tr></thead>
+        <tbody id="branchOrderRows"><tr><td colspan="7" class="table-empty">Loading booked cake orders…</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ================= BOOKED PACKAGE ORDERS ================= -->
+  <section class="orders-list-card" aria-labelledby="branchPackageListTitle">
+    <div class="orders-list-head">
+      <h2 class="orders-list-title" id="branchPackageListTitle">Booked Package Orders</h2>
+      <span class="orders-list-sub">Grazing tables, pastry buffets, party packages &amp; food bundles — view-only</span>
+    </div>
+    <div class="table-container">
+      <table class="data-table" id="bookingTable">
+        <thead><tr><th>Booking #</th><th>Customer</th><th>Package / Event</th><th>Requested For</th><th>Amount</th><th>Payment</th><th>Booking Status</th><th>Action</th></tr></thead>
+        <tbody id="bookingRows"><tr><td colspan="8" class="table-empty">Loading booked package orders…</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ================= WALK-IN ORDERS (POS) ================= -->
   <section class="orders-list-card" aria-labelledby="branchPosListTitle">
-    <h2 class="orders-list-title" id="branchPosListTitle">Walk-in Orders (POS)</h2>
+    <div class="orders-list-head">
+      <h2 class="orders-list-title" id="branchPosListTitle">Walk-in Orders (POS)</h2>
+      <span class="orders-list-sub">From branch POS transactions</span>
+    </div>
     <div class="table-container">
       <table class="data-table" id="branchPosTable">
         <thead><tr><th>Order / Ref</th><th>Customer</th><th>Branch</th><th>Amount</th><th>Status</th></tr></thead>
@@ -80,12 +111,6 @@
       </table>
     </div>
   </section>
-
-  <div class="empty-state" id="ordEmpty">
-    <svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-    <strong>No orders match your search</strong>
-    <div style="margin-top:6px;">Try a different keyword or filter.</div>
-  </div>
 
 </main>
 
@@ -95,56 +120,6 @@
       <div>
         <h2 class="modal-title" id="orderDetailsTitle">Order Details</h2>
         <div class="modal-sub" id="orderDetailsSubtitle"></div>
-      </div>
-      <div class="branch-modal-head-right">
-        <div class="production-status-updater" id="branchStatusUpdaterWrap" hidden>
-          <div id="branchOrderStatusUpdater" hidden style="width:100%;max-width:520px;">
-            <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;align-items:end;">
-              <div>
-                <label for="branchOrderProductionStatus" style="display:block;font-size:0.75rem;font-weight:600;color:#5a4048;margin-bottom:4px;">Status</label>
-                <select id="branchOrderProductionStatus" style="width:100%;height:38px;padding:0 10px;border:1px solid #e4c5d0;border-radius:9px;background:#fff;color:#3a2830;font:inherit;font-size:0.85rem;box-sizing:border-box;"></select>
-              </div>
-              <div>
-                <label for="branchOrderFulfillment" style="display:block;font-size:0.75rem;font-weight:600;color:#5a4048;margin-bottom:4px;">Fulfillment</label>
-                <select id="branchOrderFulfillment" style="width:100%;height:38px;padding:0 10px;border:1px solid #e4c5d0;border-radius:9px;background:#fff;color:#3a2830;font:inherit;font-size:0.85rem;box-sizing:border-box;">
-                  <option value="delivery">Delivery</option>
-                  <option value="pickup">Pickup</option>
-                </select>
-              </div>
-              <div>
-                <label for="branchOrderEta" style="display:block;font-size:0.75rem;font-weight:600;color:#5a4048;margin-bottom:4px;">Est. Arrival (ETA)</label>
-                <input id="branchOrderEta" type="text" placeholder="e.g. 2:30 PM" style="width:100%;height:38px;padding:0 10px;border:1px solid #e4c5d0;border-radius:9px;background:#fff;color:#3a2830;font:inherit;font-size:0.85rem;box-sizing:border-box;">
-              </div>
-              <div>
-                <button class="btn-status-update" id="updateBranchOrderStatus" type="button" style="width:100%;height:38px;border-radius:9px;">Update</button>
-              </div>
-            </div>
-            <p class="production-status-feedback" id="branchOrderStatusFeedback" role="status" aria-live="polite"></p>
-          </div>
-          <div id="branchBookingStatusUpdater" hidden style="width:100%;max-width:520px;">
-            <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;align-items:end;">
-              <div>
-                <label for="branchBookingStatusSelect" style="display:block;font-size:0.75rem;font-weight:600;color:#5a4048;margin-bottom:4px;">Booking Status</label>
-                <select id="branchBookingStatusSelect" style="width:100%;height:38px;padding:0 10px;border:1px solid #e4c5d0;border-radius:9px;background:#fff;color:#3a2830;font:inherit;font-size:0.85rem;box-sizing:border-box;"></select>
-              </div>
-              <div>
-                <label for="branchBookingFulfillment" style="display:block;font-size:0.75rem;font-weight:600;color:#5a4048;margin-bottom:4px;">Fulfillment</label>
-                <select id="branchBookingFulfillment" style="width:100%;height:38px;padding:0 10px;border:1px solid #e4c5d0;border-radius:9px;background:#fff;color:#3a2830;font:inherit;font-size:0.85rem;box-sizing:border-box;">
-                  <option value="delivery">Delivery</option>
-                  <option value="pickup">Pickup</option>
-                </select>
-              </div>
-              <div>
-                <label for="branchBookingEta" style="display:block;font-size:0.75rem;font-weight:600;color:#5a4048;margin-bottom:4px;">Est. Arrival (ETA)</label>
-                <input id="branchBookingEta" type="text" placeholder="e.g. 2:30 PM" style="width:100%;height:38px;padding:0 10px;border:1px solid #e4c5d0;border-radius:9px;background:#fff;color:#3a2830;font:inherit;font-size:0.85rem;box-sizing:border-box;">
-              </div>
-              <div>
-                <button class="btn-status-update" id="updateBranchBookingStatus" type="button" style="width:100%;height:38px;border-radius:9px;">Update</button>
-              </div>
-            </div>
-            <p class="production-status-feedback" id="branchBookingStatusFeedback" role="status" aria-live="polite"></p>
-          </div>
-        </div>
       </div>
     </div>
     <div class="modal-body">

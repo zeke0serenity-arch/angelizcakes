@@ -24,10 +24,21 @@
     'Europe/London'
   ];
 
+  const DEFAULT_MAIN_BRANCH_NAME = 'Angeliz Cakes Main Branch';
+  const DEFAULT_PICKUP_ADDRESS = 'Brgy.18 Cabangan West Casa Erin Building Ground Flr. Brgy, 570 Rizal St, Old Albay District, Legazpi City, 4500 Albay';
+  const DEFAULT_CONTACT_PHONE = '0917-187-8820';
+  const DEFAULT_CONTACT_EMAIL = 'maeguiriba@gmail.com';
+  const DEFAULT_OPERATING_HOURS = '8am-8pm (Mon-Sat) 8am-6pm (Sun)';
+
   let currentSettings = {
     businessName: 'Angeliz Cakes',
     currency: 'PHP (₱)',
     timezone: 'Asia/Manila',
+    mainBranchName: DEFAULT_MAIN_BRANCH_NAME,
+    pickupAddress: DEFAULT_PICKUP_ADDRESS,
+    contactPhone: DEFAULT_CONTACT_PHONE,
+    contactEmail: DEFAULT_CONTACT_EMAIL,
+    operatingHours: DEFAULT_OPERATING_HOURS,
     mfaRoles: []
   };
   let trustedDevices = [];
@@ -43,6 +54,11 @@
     if ($('set-business')) $('set-business').textContent = currentSettings.businessName;
     if ($('set-currency')) $('set-currency').textContent = currentSettings.currency;
     if ($('set-timezone')) $('set-timezone').textContent = currentSettings.timezone;
+    if ($('set-main-branch')) $('set-main-branch').textContent = currentSettings.mainBranchName || DEFAULT_MAIN_BRANCH_NAME;
+    if ($('set-pickup-address')) $('set-pickup-address').textContent = currentSettings.pickupAddress || DEFAULT_PICKUP_ADDRESS;
+    if ($('set-contact-phone')) $('set-contact-phone').textContent = currentSettings.contactPhone || DEFAULT_CONTACT_PHONE;
+    if ($('set-contact-email')) $('set-contact-email').textContent = currentSettings.contactEmail || DEFAULT_CONTACT_EMAIL;
+    if ($('set-operating-hours')) $('set-operating-hours').textContent = currentSettings.operatingHours || DEFAULT_OPERATING_HOURS;
     if ($('sec-twofa')) $('sec-twofa').textContent = formatMfaLabel(currentSettings.mfaRoles);
   }
 
@@ -110,7 +126,7 @@
 
   $('editSettings')?.addEventListener('click', () => {
     const tzOpts = TIMEZONES.map(tz => `<option value="${esc(tz)}"${currentSettings.timezone === tz ? ' selected' : ''}>${esc(tz)}</option>`).join('');
-    openModal('Edit System Settings', `
+    openModal('Edit System Settings & Main Branch', `
       <label class="field">Business Name
         <input id="s-business" value="${esc(currentSettings.businessName)}">
       </label>
@@ -120,18 +136,43 @@
       <label class="field">Timezone
         <select id="s-timezone">${tzOpts}</select>
       </label>
+      <label class="field">Main Branch Name (Used for Pick-ups)
+        <input id="s-main-branch" maxlength="140" value="${esc(currentSettings.mainBranchName || DEFAULT_MAIN_BRANCH_NAME)}">
+      </label>
+      <label class="field">Main Branch / Pick-up Address
+        <textarea id="s-pickup-address" rows="3" maxlength="300" style="width:100%;padding:9px 11px;border:1px solid #eadbe0;border-radius:10px;font:inherit;">${esc(currentSettings.pickupAddress || DEFAULT_PICKUP_ADDRESS)}</textarea>
+      </label>
+      <label class="field">Main Contact Phone
+        <input id="s-contact-phone" maxlength="60" value="${esc(currentSettings.contactPhone || DEFAULT_CONTACT_PHONE)}">
+      </label>
+      <label class="field">Main Contact Email
+        <input id="s-contact-email" type="email" maxlength="140" value="${esc(currentSettings.contactEmail || DEFAULT_CONTACT_EMAIL)}">
+      </label>
+      <label class="field">Operating Hours
+        <input id="s-operating-hours" maxlength="140" value="${esc(currentSettings.operatingHours || DEFAULT_OPERATING_HOURS)}">
+      </label>
     `, async () => {
+      const emailVal = $('s-contact-email').value.trim();
+      if (!emailVal || !emailVal.includes('@')) {
+        alert('Please enter a valid contact email address.');
+        return false;
+      }
       const next = {
         businessName: $('s-business').value.trim() || 'Angeliz Cakes',
         currency: SYSTEM_CURRENCY,
-        timezone: $('s-timezone').value
+        timezone: $('s-timezone').value,
+        mainBranchName: $('s-main-branch').value.trim() || DEFAULT_MAIN_BRANCH_NAME,
+        pickupAddress: $('s-pickup-address').value.trim() || DEFAULT_PICKUP_ADDRESS,
+        contactPhone: $('s-contact-phone').value.trim() || DEFAULT_CONTACT_PHONE,
+        contactEmail: emailVal,
+        operatingHours: $('s-operating-hours').value.trim() || DEFAULT_OPERATING_HOURS
       };
       try {
         const res = await window.ownerAdminApi.updateSystemSettings(next);
         currentSettings = { ...currentSettings, ...(res.settings || next) };
         applySettingsToDom();
         window.ownerAdminApi.applySystemSettings?.(currentSettings);
-        showToast('System settings saved');
+        showToast('System settings & main branch info saved');
         return true;
       } catch (err) {
         alert(err.message || 'Could not save system settings.');

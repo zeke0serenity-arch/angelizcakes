@@ -130,8 +130,9 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
     }
   }
   const storageKey = `angeliz_service_package_${packageOffering.id}`;
-  const DEFAULT_PICKUP_BRANCH_NAME = "Angeliz Cakes Main Branch";
-  const DEFAULT_PICKUP_BRANCH_ADDRESS = "Brgy, 570 Rizal St, Old Albay District, Legazpi City, 4500 Albay";
+  const mainBranchInfo = window.angelizGetMainBranchInfo?.() || {};
+  const DEFAULT_PICKUP_BRANCH_NAME = mainBranchInfo.name || "Angeliz Cakes Main Branch";
+  const DEFAULT_PICKUP_BRANCH_ADDRESS = mainBranchInfo.address || "Brgy.18 Cabangan West Casa Erin Building Ground Flr. Brgy, 570 Rizal St, Old Albay District, Legazpi City, 4500 Albay";
   const pickupNameEl = root.querySelector("[data-pickup-branch-name]");
   const pickupAddrEl = root.querySelector("[data-pickup-branch-address]");
   if (pickupNameEl) pickupNameEl.textContent = DEFAULT_PICKUP_BRANCH_NAME;
