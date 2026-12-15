@@ -44,8 +44,13 @@
       </div>
       <div class="section-body">
         <p class="hint">
-          Products from today's logged deliveries load automatically — just enter the opening on-hand and sold quantities.
+          Opening on-hand, delivered batches, and POS units sold load automatically for the selected date — adjust any row if your physical count differs.
         </p>
+        <div id="autoPosSummaryBar" style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px;padding:10px 14px;border-radius:10px;background:#fff5f8;border:1px solid #f2d5df;font-size:13px;color:#5c4450;">
+          <span><strong>POS Transactions:</strong> <span id="autoPosTxnCount">0</span></span>
+          <span>·</span>
+          <span><strong>POS Sales Total:</strong> <span id="autoPosSalesTotal">₱0.00</span></span>
+        </div>
 
         <div class="table-wrap">
           <table class="data-table" id="movementTable">
@@ -53,9 +58,9 @@
               <tr>
                 <th style="min-width:200px">Product Name</th>
                 <th style="min-width:96px">Unit</th>
-                <th class="col-onhand" style="min-width:110px">On Hand<small>opening · enter</small></th>
+                <th class="col-onhand" style="min-width:110px">On Hand<small>opening · auto</small></th>
                 <th class="col-delivered" style="min-width:110px">Delivered<small>auto from log</small></th>
-                <th class="col-sold" style="min-width:100px">Sold<small>today · enter</small></th>
+                <th class="col-sold" style="min-width:100px">Sold<small>auto from POS</small></th>
                 <th class="col-closing" style="min-width:120px">Closing<small>computed</small></th>
               </tr>
             </thead>
@@ -145,6 +150,61 @@
     </div>
 
   </form>
+</div>
+
+<section class="sbr-card" style="margin-top:24px;">
+  <div class="sbr-card-head">
+    <div>
+      <h2 class="sbr-card-title">Submitted Daily Branch Reports</h2>
+      <p class="sbr-card-sub">Summary of reports submitted by this branch — click View for full details.</p>
+    </div>
+    <span class="sbr-count" id="branchSubmittedReportCount">0 reports</span>
+  </div>
+  <div class="sbr-table-wrap">
+    <table class="sbr-table">
+      <thead>
+        <tr>
+          <th>Report ID</th>
+          <th>Date</th>
+          <th>Products</th>
+          <th>Delivered</th>
+          <th>Sold</th>
+          <th>Waste</th>
+          <th>Expired</th>
+          <th>Status</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody id="branchSubmittedReportRows">
+        <tr><td colspan="9" class="sbr-empty">Loading submitted reports…</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<div class="sbr-modal-overlay" id="branchReportViewModal" role="dialog" aria-modal="true" aria-labelledby="brViewTitle">
+  <div class="sbr-modal" role="document">
+    <div class="sbr-modal-head">
+      <div class="sbr-modal-head-top">
+        <div>
+          <h2 class="sbr-modal-title" id="brViewTitle">
+            <svg class="sbr-ico" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
+            Branch Report Details
+          </h2>
+          <p class="sbr-modal-sub">Full daily inventory report submitted by this branch.</p>
+        </div>
+        <button type="button" class="sbr-modal-close" id="brViewCloseTop" aria-label="Close">×</button>
+      </div>
+      <div class="sbr-modal-meta" id="brViewMeta"></div>
+    </div>
+    <div class="sbr-modal-body" id="brViewContent"></div>
+    <div class="sbr-modal-foot">
+      <div class="sbr-modal-foot-meta" id="brViewFootMeta"></div>
+      <div class="sbr-modal-foot-actions">
+        <button type="button" class="sbr-btn" id="brViewCloseFoot">Close</button>
+      </div>
+    </div>
+  </div>
 </div>
 
 <div class="success-overlay" id="successOverlay">

@@ -59,7 +59,7 @@ function renderSteps() {
           : `<button class="btn btn-outline btn-sm" onclick="openManageStepsModal(${s.id})">Edit</button>`}
       </div>
       <div class="strong" style="font-size:13px;margin:6px 0 2px;">${escapeStepText(s.name)}</div>
-      ${s.fixed ? '<div class="muted" style="font-size:11px;">Layer / Tier · Round, Heart, Square</div>' : ''}
+      ${s.fixed ? '<div class="muted" style="font-size:11px;">Layer / Tier · Round, Heart, Rectangle</div>' : ''}
       ${s.isShapeSizes ? '<div class="muted" style="font-size:11px;">Base prices per shape</div>' : ''}
     </div>
   `).join('');
@@ -275,7 +275,7 @@ async function loadCustomizationOptionsFromDb() {
     const fieldToShape = {
       size_round: 'Round',
       size_heart: 'Round',
-      size_quadrilateral: 'Square'
+      size_quadrilateral: 'Rectangle'
     };
     steps.forEach(step => {
       if (step.fixed) return;
@@ -342,20 +342,54 @@ const DETAIL_INPUTS = {
 let cakes = [];
 let editingCakeId = null;
 let pendingImageData = null;
+let selectedCakeCategoryFilter = '';
+
+function populateCakeCategoryFilter() {
+  const select = document.getElementById('cakeCategoryFilter');
+  if (!select) return;
+  const presetCats = Array.from(new Set([
+    'Wedding', 'Birthday', 'Debut', 'Anniversary', 'Baptism', 'Monthly milestone', 'House Blessing', 'Gender Reveal Cakes',
+    ...cakes.map(c => String(c.category || '').trim()).filter(Boolean)
+  ]));
+  const prev = select.dataset.bound ? select.value : selectedCakeCategoryFilter;
+  select.innerHTML = '<option value="">All Categories</option>' +
+    presetCats.map(cat => `<option value="${escapeStepText(cat)}">${escapeStepText(cat)}</option>`).join('');
+  if (prev && presetCats.includes(prev)) {
+    select.value = prev;
+  }
+  if (!select.dataset.bound) {
+    select.dataset.bound = '1';
+    select.addEventListener('change', () => {
+      selectedCakeCategoryFilter = select.value;
+      renderCakeTable();
+    });
+  }
+}
 
 function renderCakeTable() {
   const tbody = document.getElementById('cakeSelectionRows');
   if (!tbody) return;
-  if (!cakes.length) {
-    tbody.innerHTML = '<tr><td colspan="5" class="muted">No custom cake presets found.</td></tr>';
-    document.getElementById('kpiCakes').textContent = '0';
+  populateCakeCategoryFilter();
+  const ordered = [...cakes].sort((a, b) => {
+    const tCmp = String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+    if (tCmp !== 0) return tCmp;
+    return Number(b.id || 0) - Number(a.id || 0);
+  });
+  const activeCat = String(document.getElementById('cakeCategoryFilter')?.value || selectedCakeCategoryFilter || '').trim().toLowerCase();
+  const filtered = activeCat
+    ? ordered.filter(c => String(c.category || '').trim().toLowerCase() === activeCat)
+    : ordered;
+  document.getElementById('kpiCakes').textContent = String(cakes.length);
+  if (!filtered.length) {
+    tbody.innerHTML = `<tr><td colspan="6" class="muted">${cakes.length ? 'No custom cake presets in this category.' : 'No custom cake presets found.'}</td></tr>`;
     return;
   }
-  tbody.innerHTML = cakes.map(c => {
+  tbody.innerHTML = filtered.map(c => {
     const badge = c.status === 'Active' ? 'badge-teal' : 'badge-gray';
     return `<tr>
       <td><img class="table-img" src="${escapeStepText(c.image || placeholderImg)}" alt="${escapeStepText(c.name)}"></td>
       <td class="strong">${escapeStepText(c.name)}</td>
+      <td><span class="badge badge-gray">${escapeStepText(c.category || 'Uncategorized')}</span></td>
       <td>₱${Number(c.price).toLocaleString()}</td>
       <td><span class="badge ${badge}">${escapeStepText(c.status)}</span></td>
       <td>
@@ -366,7 +400,6 @@ function renderCakeTable() {
       </td>
     </tr>`;
   }).join('');
-  document.getElementById('kpiCakes').textContent = String(cakes.length);
 }
 
 async function deleteCake(id) {
@@ -1227,6 +1260,7 @@ renderPromotions();
         image: p.imageUrl || (Array.isArray(p.imageUrls) && p.imageUrls[0] ? `/api/v1${p.imageUrls[0]}` : placeholderImg),
         category: p.subCategory || p.classification?.category || 'Birthday',
         details: p.classification || {},
+        createdAt: p.createdAt || '',
         ingredientsAllergens: Array.isArray(p.ingredients) ? p.ingredients.join(', ') : (p.allergens || '')
       }));
       renderCakeTable();

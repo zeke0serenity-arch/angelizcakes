@@ -104,9 +104,22 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
   const rawPkgNum = rawPriceMatch ? Number(rawPriceMatch[0].replace(/,/g, "")) : NaN;
   let pkgDiscountAmt = 0;
   let pkgPromoLabel = "";
+  const origPkgMatch = String(packageOffering.originalPrice || "").match(/[\d,]+(?:\.\d{1,2})?/);
+  const origPkgNum = origPkgMatch ? Number(origPkgMatch[0].replace(/,/g, "")) : Number.NaN;
+  let pkgOriginalBase = Number.isFinite(origPkgNum) && Number.isFinite(rawPkgNum) && origPkgNum > rawPkgNum
+    ? origPkgNum
+    : (Number.isFinite(rawPkgNum) && rawPkgNum > 0 ? rawPkgNum : 0);
   let pkgEstimatedBase = Number.isFinite(rawPkgNum) && rawPkgNum > 0 ? rawPkgNum : 0;
   const discountBreakdownEl = root.querySelector("[data-package-discount-breakdown]");
-  if (pkgEstimatedBase > 0) {
+  if (Number.isFinite(origPkgNum) && Number.isFinite(rawPkgNum) && origPkgNum > rawPkgNum) {
+    pkgDiscountAmt = Math.round((origPkgNum - rawPkgNum) * 100) / 100;
+    const pct = origPkgNum > 0 ? Math.round((pkgDiscountAmt / origPkgNum) * 100) : 0;
+    pkgPromoLabel = packageOffering.promoLabel || (pct > 0 ? `Promo (${pct}% off)` : "Promotion");
+    if (discountBreakdownEl) {
+      discountBreakdownEl.hidden = false;
+      discountBreakdownEl.textContent = `Original: ${fmtPkg(pkgOriginalBase)} · Discount (${pkgPromoLabel}): −${fmtPkg(pkgDiscountAmt)} · Estimated After Discount: ${fmtPkg(pkgEstimatedBase)}`;
+    }
+  } else if (pkgEstimatedBase > 0) {
     const promos = Array.isArray(window.storefrontData?.promotions) ? window.storefrontData.promotions : [];
     const titleLc = String(packageOffering.title || "").trim().toLowerCase();
     const catLc = String(packageOffering.category || "").trim().toLowerCase();
@@ -123,11 +136,12 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
         ? (dType === "fixed" ? Math.min(rawPkgNum, dVal) : Math.round(rawPkgNum * (dVal / 100) * 100) / 100)
         : 0;
       if (pkgDiscountAmt > 0) {
+        pkgOriginalBase = rawPkgNum;
         pkgEstimatedBase = Math.max(0, Math.round((rawPkgNum - pkgDiscountAmt) * 100) / 100);
         pkgPromoLabel = matchedPromo.name || "Promotion";
         if (discountBreakdownEl) {
           discountBreakdownEl.hidden = false;
-          discountBreakdownEl.textContent = `Original: ${fmtPkg(rawPkgNum)} · Discount (${pkgPromoLabel}): −${fmtPkg(pkgDiscountAmt)} · Estimated After Discount: ${fmtPkg(pkgEstimatedBase)}`;
+          discountBreakdownEl.textContent = `Original: ${fmtPkg(pkgOriginalBase)} · Discount (${pkgPromoLabel}): −${fmtPkg(pkgDiscountAmt)} · Estimated After Discount: ${fmtPkg(pkgEstimatedBase)}`;
         }
       }
     }
@@ -137,23 +151,39 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
   const pkgBreakdownEl = root.querySelector("[data-package-payment-breakdown]");
   const pkgMethodWrap = root.querySelector("[data-package-downpayment-method-wrap]");
   const pkgMethodSelect = root.querySelector("#packageDownpaymentMethod");
+  let activePackageQuote = null;
   if (pkgMethodWrap) pkgMethodWrap.hidden = !pkgRequiresDownpayment;
-  if (pkgBreakdownEl) {
+  function renderPackageBreakdown() {
+    if (!pkgBreakdownEl) return;
     if (pkgEstimatedBase > 0) {
-      const remBase = Math.max(0, Math.round((pkgEstimatedBase - pkgDepositDueNow) * 100) / 100);
+      const isPickupNow = orderForm?.elements?.fulfillment?.value === "pickup";
+      const hasQuotedFee = !isPickupNow && activePackageQuote && activePackageQuote.inRange && Number(activePackageQuote.shippingFee) > 0;
+      const feeNum = isPickupNow ? 0 : (hasQuotedFee ? Number(activePackageQuote.shippingFee) : 0);
+      const deliveryValueText = isPickupNow
+        ? "₱0.00 (Branch Pick-up)"
+        : (hasQuotedFee
+            ? `${fmtPkg(feeNum)} (${Number(activePackageQuote.distanceKm || 0).toFixed(2)} km)`
+            : (activePackageQuote && activePackageQuote.inRange === false ? "Out of delivery range" : "By distance (enter address)"));
+      const totalWithDelivery = Math.round((pkgEstimatedBase + feeNum) * 100) / 100;
+      const remWithDelivery = Math.max(0, Math.round(((pkgEstimatedBase - pkgDepositDueNow) + feeNum) * 100) / 100);
+      const remValueText = !isPickupNow && !hasQuotedFee
+        ? `${fmtPkg(remWithDelivery)} + delivery fee`
+        : fmtPkg(remWithDelivery);
       pkgBreakdownEl.innerHTML = `<dl class="pkg-breakdown-dl">${[
         pkgDiscountAmt > 0
-          ? `<div><dt>Original Package Estimate</dt><dd>${fmtPkg(rawPkgNum)}</dd></div><div><dt>Promo Discount (${pkgPromoLabel})</dt><dd class="is-discount">−${fmtPkg(pkgDiscountAmt)}</dd></div>`
+          ? `<div><dt>Original Package Estimate</dt><dd>${fmtPkg(pkgOriginalBase)}</dd></div><div><dt>Promo Discount (${pkgPromoLabel})</dt><dd class="is-discount">−${fmtPkg(pkgDiscountAmt)}</dd></div>`
           : "",
-        `<div><dt>Estimated Package Price</dt><dd>${fmtPkg(pkgEstimatedBase)}</dd></div>`,
-        `<div><dt>Delivery Fee<small class="pkg-line-sub">Excluded from 50% downpayment; added if Delivery</small></dt><dd>By distance</dd></div>`,
-        `<div class="is-deposit"><dt>50% Downpayment Due Now<small class="pkg-line-sub">Excludes delivery fee</small></dt><dd>${fmtPkg(pkgDepositDueNow)}</dd></div>`,
-        `<div class="is-balance"><dt>Estimated Remaining Balance<small class="pkg-line-sub">Due after owner confirmation</small></dt><dd>${fmtPkg(remBase)} + delivery fee</dd></div>`
+        `<div><dt>${pkgDiscountAmt > 0 ? "Discounted Package Estimate" : "Estimated Package Price"}</dt><dd>${fmtPkg(pkgEstimatedBase)}</dd></div>`,
+        `<div><dt>Delivery Fee<small class="pkg-line-sub">Excluded from 50% downpayment; included in remaining balance</small></dt><dd>${deliveryValueText}</dd></div>`,
+        `<div><dt>Estimated Total</dt><dd>${!isPickupNow && !hasQuotedFee ? `${fmtPkg(totalWithDelivery)} + delivery fee` : fmtPkg(totalWithDelivery)}</dd></div>`,
+        `<div class="is-deposit"><dt>50% Downpayment Due Now<small class="pkg-line-sub">Based on discounted estimate · excludes delivery fee</small></dt><dd>${fmtPkg(pkgDepositDueNow)}</dd></div>`,
+        `<div class="is-balance"><dt>Estimated Remaining Balance<small class="pkg-line-sub">Includes delivery fee · due after confirmation</small></dt><dd>${remValueText}</dd></div>`
       ].filter(Boolean).join("")}</dl>`;
     } else {
       pkgBreakdownEl.innerHTML = `<dl class="pkg-breakdown-dl"><div><dt>Downpayment Due Now<small class="pkg-line-sub">No fixed estimation yet; full payment unlocks after quote confirmation</small></dt><dd>₱0.00</dd></div></dl>`;
     }
   }
+  renderPackageBreakdown();
   if (placeOrderButton) {
     placeOrderButton.textContent = pkgRequiresDownpayment
       ? `Book & Pay 50% Downpayment (${fmtPkg(pkgDepositDueNow)})`
@@ -323,7 +353,11 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
   }
 
   const packageShippingCtrl = window.angelizAttachDeliveryAutocomplete?.(deliveryAddress, {
-    getIsDelivery: () => orderForm.elements.fulfillment.value !== "pickup"
+    getIsDelivery: () => orderForm.elements.fulfillment.value !== "pickup",
+    onQuote: quote => {
+      activePackageQuote = quote;
+      renderPackageBreakdown();
+    }
   });
 
   function updateFulfillmentFields() {
@@ -332,10 +366,12 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
     pickupLocationField.hidden = !pickup;
     deliveryAddress.required = !pickup;
     if (pickup) {
+      activePackageQuote = null;
       packageShippingCtrl?.clear?.();
     } else {
       packageShippingCtrl?.refresh?.();
     }
+    renderPackageBreakdown();
   }
 
   function setFormatValidity(input, isValid, message) {
@@ -427,6 +463,9 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
             ? String(pkgMethodSelect?.value || "GCash")
             : "";
           if (chosenPkgMethod) orderValues.paymentMethod = chosenPkgMethod;
+          orderValues.shippingFee = fulfillment === "Delivery" && activePackageQuote?.inRange
+            ? Number(activePackageQuote.shippingFee || 0)
+            : 0;
           Promise.resolve(onOrderPlaced?.({
             packageOffering,
             pax: packageOffering.pax || "",

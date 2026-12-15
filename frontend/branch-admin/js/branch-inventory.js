@@ -123,6 +123,33 @@
     $('#kpiExpiringFoot').textContent = expiring.length
       ? 'Earliest: ' + (earliest <= 0 ? 'expires today' : 'expires tomorrow (1 day left)')
       : 'Nothing expiring within 1 day';
+
+    renderWasteKpi();
+  }
+
+  function renderWasteKpi() {
+    const valEl = $('#kpiWaste');
+    const footEl = $('#kpiWasteFoot');
+    if (!valEl) return;
+    let totalWaste = 0;
+    let discrepancyCount = 0;
+    (branchStockRequests || []).forEach(r => {
+      if (r.isOwnRequest === false) return;
+      if (String(r.status || '').toLowerCase() !== 'received') return;
+      const approved = Number(r.approvedQty ?? r.qty ?? 0);
+      const received = r.receivedQty != null ? Number(r.receivedQty) : approved;
+      const waste = r.wasteQty != null ? Number(r.wasteQty) : Math.max(0, approved - received);
+      if (waste > 0) {
+        totalWaste += waste;
+        discrepancyCount += 1;
+      }
+    });
+    valEl.textContent = String(totalWaste);
+    if (footEl) {
+      footEl.textContent = totalWaste > 0
+        ? `Across ${discrepancyCount} delivery${discrepancyCount === 1 ? '' : 'ies'} (approved − logged)`
+        : 'No delivery shortage recorded';
+    }
   }
 
   function renderTable(){
@@ -482,6 +509,7 @@
 
     try {
       const receivedProducts = [];
+      const qtyByProductId = new Map();
       while (deliveryItems.length > 0) {
         const item = deliveryItems[0];
         const product = catalog.find(p => p.id === item.productId);
@@ -492,9 +520,10 @@
         if (!window.branchAdminApi?.receiveInventory || !product.dbId) {
           throw new Error('Product record is not synced with the server yet. Please refresh and try again.');
         }
+        const qtyInt = Math.round(Number(item.qty));
         await window.branchAdminApi.receiveInventory({
           productId: Number(product.dbId),
-          quantity: Math.round(Number(item.qty)),
+          quantity: qtyInt,
           minStock: Math.max(0, Math.round(Number(product.reorder ?? 5))),
           unit: 'pcs',
           unitPrice: Number(product.unitCost || 0),
@@ -503,14 +532,23 @@
           receivedAt: deliveryDate
         });
         receivedProducts.push(product);
-        totalUnits += Number(item.qty || 0);
+        qtyByProductId.set(String(product.dbId), (qtyByProductId.get(String(product.dbId)) || 0) + qtyInt);
+        qtyByProductId.set(String(product.id), (qtyByProductId.get(String(product.id)) || 0) + qtyInt);
+        qtyByProductId.set(String(product.name || '').trim().toLowerCase(), (qtyByProductId.get(String(product.name || '').trim().toLowerCase()) || 0) + qtyInt);
+        totalUnits += qtyInt;
         deliveryItems.shift();
       }
       deliverySeq++;
       hideOverlay('#deliveryModal');
-      const reqIdsToClose = new Set();
+      const reqCloseMap = new Map();
       if (activeReceivingStockReqId) {
-        reqIdsToClose.add(activeReceivingStockReqId);
+        const reqObj = (branchStockRequests || []).find(r => String(r.id) === String(activeReceivingStockReqId));
+        const loggedForReq = reqObj
+          ? (qtyByProductId.get(String(reqObj.productId || ''))
+              ?? qtyByProductId.get(String(reqObj.productName || '').trim().toLowerCase())
+              ?? totalUnits)
+          : totalUnits;
+        reqCloseMap.set(activeReceivingStockReqId, loggedForReq);
         activeReceivingStockReqId = null;
       } else {
         for (const prod of receivedProducts) {
@@ -524,20 +562,20 @@
             })
             .sort((a, b) => Number(b.approvedQty ?? b.qty ?? 0) - Number(a.approvedQty ?? a.qty ?? 0));
           if (matching.length && matching[0].id) {
-            reqIdsToClose.add(matching[0].id);
+            reqCloseMap.set(matching[0].id, qtyByProductId.get(String(prod.dbId)) || totalUnits);
           }
         }
       }
-      if (reqIdsToClose.size > 0) {
+      if (reqCloseMap.size > 0) {
         try {
           const csrfRes = await fetch('/api/v1/auth/csrf', { credentials: 'include' });
           const csrfData = await csrfRes.json().catch(() => ({}));
-          for (const reqToClose of reqIdsToClose) {
+          for (const [reqToClose, loggedQty] of reqCloseMap.entries()) {
             await fetch(`/api/v1/admin/stock-requests/${encodeURIComponent(reqToClose)}/decision`, {
               method: 'PATCH',
               credentials: 'include',
               headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfData.csrfToken || '' },
-              body: JSON.stringify({ status: 'Received' })
+              body: JSON.stringify({ status: 'Received', receivedQty: loggedQty })
             });
           }
         } catch (_e) {}
@@ -677,6 +715,7 @@
       if (!res.ok) throw new Error(data.error || 'Could not load stock requests.');
       branchStockRequests = Array.isArray(data.items) ? data.items : [];
       renderBranchStockRequests();
+      renderWasteKpi();
     } catch (err) {
       tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:#a61d24;padding:16px;">${String(err.message || 'Could not load stock requests.').replace(/[<>&]/g, '')}</td></tr>`;
     }
@@ -694,10 +733,16 @@
       const tr = document.createElement('tr');
       const stLower = String(req.status || 'Pending').toLowerCase();
       const approvedMax = Number(req.approvedQty ?? req.qty ?? 0);
+      const rcvQty = req.receivedQty != null ? Number(req.receivedQty) : approvedMax;
+      const wasteQty = stLower === 'received'
+        ? (req.wasteQty != null ? Number(req.wasteQty) : Math.max(0, approvedMax - rcvQty))
+        : 0;
       const qtyDisplay = req.qty
-        ? (['approved', 'received'].includes(stLower) && approvedMax !== Number(req.qty)
-            ? `${req.qty} req · Max ${approvedMax}`
-            : `${req.qty} units`)
+        ? (stLower === 'received' && wasteQty > 0
+            ? `${rcvQty} / ${approvedMax} logged · ${wasteQty} waste`
+            : (['approved', 'received'].includes(stLower) && approvedMax !== Number(req.qty)
+                ? `${req.qty} req · Max ${approvedMax}`
+                : `${req.qty} units`))
         : '—';
       [
         req.createdAt ? String(req.createdAt).slice(0, 10) : '—',

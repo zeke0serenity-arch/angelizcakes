@@ -155,32 +155,32 @@
       const weekStart = todayStart - ((now.getDay() + 6) % 7) * 86400000;
       const lastWeekStart = weekStart - 7 * 86400000;
 
+      const myBranchId = Number(window.branchAdminApi?.state?.branchId || 0);
+      const isMyBranchPosOrder = o => {
+        const isPos = String(o.channel || '').toLowerCase() === 'pos' || String(o.orderType || '').toLowerCase() === 'pos';
+        if (!isPos) return false;
+        if (myBranchId > 0 && o.branchId != null && Number(o.branchId) !== myBranchId) return false;
+        return true;
+      };
       const isReceivedSaleOrder = o => {
+        if (!isMyBranchPosOrder(o)) return false;
         const st = String(o.status || '').toLowerCase();
         const prodSt = String(o.productionStatus || '').toLowerCase();
         const paySt = String(o.paymentStatus || '').toLowerCase();
         if (st === 'cancelled' || prodSt === 'cancelled' || paySt === 'refunded' || paySt === 'failed') return false;
         return st === 'completed' || prodSt === 'completed' || paySt === 'paid' || paySt === 'completed';
       };
-      const isReceivedSaleBooking = b => {
-        const st = String(b.status || '').toLowerCase();
-        const bSt = String(b.bookingStatus || '').toLowerCase();
-        const paySt = String(b.paymentStatus || '').toLowerCase();
-        if (st === 'cancelled' || bSt === 'cancelled' || paySt === 'refunded' || paySt === 'failed') return false;
-        return st === 'completed' || bSt === 'completed' || paySt === 'paid' || paySt === 'completed';
-      };
       const receivedOrders = orders.filter(isReceivedSaleOrder);
-      const receivedBookings = bookings.filter(isReceivedSaleBooking);
 
       let todayTotal = 0, yesterdayTotal = 0;
       const customerTotals = new Map();
       const productTotals = new Map();
       let grandProductSales = 0;
 
-      const allEntries = [
-        ...receivedOrders.map(o => ({ ts: new Date(o.createdAt || o.orderDate || 0).getTime(), amt: Number(o.totalAmount || 0) })),
-        ...receivedBookings.map(b => ({ ts: new Date(b.createdAt || b.eventDate || 0).getTime(), amt: Number(b.confirmedPrice ?? b.total ?? 0) }))
-      ];
+      const allEntries = receivedOrders.map(o => ({
+        ts: new Date(o.createdAt || o.orderDate || 0).getTime(),
+        amt: Number(o.totalAmount || 0)
+      }));
       allEntries.forEach(({ ts, amt }) => {
         if (!Number.isFinite(ts) || ts <= 0) return;
         const d = new Date(ts);

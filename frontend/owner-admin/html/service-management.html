@@ -45,15 +45,17 @@
     <section class="section">
       <div class="card">
         <div class="card-title">
-          <span>Custom Cake Selections</span>
-          <button class="btn btn-teal btn-sm" onclick="openCakeModal()">+ Add Custom Cake Preset Selection</button>
+          <span>Product Catalog</span>
+          <button class="btn btn-teal btn-sm" id="openProductDialog" type="button">+ Add Product</button>
         </div>
         <div class="table-wrap">
-          <table class="table">
+          <table class="table product-table">
             <thead>
-              <tr><th>Image</th><th>Selection</th><th>Price</th><th>Status</th><th>Actions</th></tr>
+              <tr><th>Image</th><th>Product</th><th>Price</th><th>POS</th><th>Action</th></tr>
             </thead>
-            <tbody id="cakeSelectionRows"></tbody>
+            <tbody id="productRows">
+              <tr id="productEmptyRow"><td class="muted" colspan="5">No products added yet.</td></tr>
+            </tbody>
           </table>
         </div>
       </div>
@@ -69,18 +71,21 @@
 
   <section class="section">
     <div class="card">
-      <div class="card-title">
-        <span>Product Catalog</span>
-        <button class="btn btn-teal btn-sm" id="openProductDialog" type="button">+ Add Product</button>
+      <div class="card-title" style="flex-wrap:wrap;gap:10px;">
+        <span>Custom Cake Selections</span>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <select id="cakeCategoryFilter" class="form-select" aria-label="Filter cake presets by category" style="width:auto;min-width:160px;height:34px;padding:4px 10px;font-size:12.5px;">
+            <option value="">All Categories</option>
+          </select>
+          <button class="btn btn-teal btn-sm" onclick="openCakeModal()">+ Add Custom Cake Preset Selection</button>
+        </div>
       </div>
       <div class="table-wrap">
-        <table class="table product-table">
+        <table class="table">
           <thead>
-            <tr><th>Image</th><th>Product</th><th>Price</th><th>POS</th><th>Action</th></tr>
+            <tr><th>Image</th><th>Selection</th><th>Category</th><th>Price</th><th>Status</th><th>Actions</th></tr>
           </thead>
-          <tbody id="productRows">
-            <tr id="productEmptyRow"><td class="muted" colspan="5">No products added yet.</td></tr>
-          </tbody>
+          <tbody id="cakeSelectionRows"></tbody>
         </table>
       </div>
     </div>
@@ -205,13 +210,13 @@
       </div>
 
       <div class="form-group" id="sizeShapeFilterBox" hidden style="border:1px solid var(--card-border);border-radius:10px;padding:12px;background:var(--sakura-50);">
-        <div class="muted" style="font-size:11.5px;margin-bottom:8px;"><strong>Round &amp; Heart</strong> share the same predefined sizes; <strong>Square</strong> has its own size list. Only predefined sizes are eligible for base prices.</div>
+        <div class="muted" style="font-size:11.5px;margin-bottom:8px;"><strong>Round &amp; Heart</strong> share the same predefined sizes; <strong>Rectangle</strong> has its own size list. Only predefined sizes are eligible for base prices.</div>
         <div class="form-row">
           <div class="form-group" style="margin-bottom:0;">
             <label class="form-label" for="sizeShapeSelect">Cake Shape</label>
             <select class="form-select" id="sizeShapeSelect" onchange="renderOptionsList()">
               <option value="Round">Round &amp; Heart</option>
-              <option value="Square">Square</option>
+              <option value="Square">Rectangle</option>
             </select>
           </div>
           <div class="form-group" style="margin-bottom:0;">

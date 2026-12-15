@@ -1,21 +1,84 @@
 @import url("../owner-admin/index.css");
 
-#ownerAdminViewMount .page-main {
+#ownerAdminViewMount .page-main,
+#ownerAdminViewMount .page.daily-report-page {
   min-width: 0;
+  max-width: 1440px !important;
+  margin: 0 auto !important;
+  padding: 32px !important;
 }
 
-#ownerAdminViewMount .page-sub {
-  max-width: 620px;
-  margin: 5px 0 0;
-  color: #8a7780;
-  font-size: 13px;
+#ownerAdminViewMount .page-head {
+  margin-bottom: 24px !important;
+}
+
+#ownerAdminViewMount .page-title,
+#ownerAdminViewMount .report-title-main {
+  font-family: "Inter", "Segoe UI", system-ui, sans-serif !important;
+  font-size: 28px !important;
+  font-weight: 800 !important;
+  letter-spacing: -0.02em !important;
+  background: linear-gradient(90deg, #B85A7A, #7ee8db) !important;
+  -webkit-background-clip: text !important;
+  background-clip: text !important;
+  color: transparent !important;
+}
+
+#ownerAdminViewMount .page-sub,
+#ownerAdminViewMount .report-sub {
+  max-width: 720px;
+  margin: 4px 0 0;
+  color: #8B6B78;
+  font-size: 14px;
   line-height: 1.55;
 }
 
-#ownerAdminViewMount [data-admin-view="support-center"] .page-title {
-  font-size: 26px;
-  font-weight: 800;
-  letter-spacing: -0.5px;
+#ownerAdminViewMount .kpi-row {
+  gap: 16px !important;
+  margin-bottom: 24px !important;
+}
+
+#ownerAdminViewMount .kpi-card,
+#ownerAdminViewMount .panel,
+#ownerAdminViewMount .section-card,
+#ownerAdminViewMount .table-card,
+#ownerAdminViewMount .card,
+#ownerAdminViewMount .daily-report-page .report-shell,
+#ownerAdminViewMount .daily-report-page .sbr-card {
+  border-radius: 20px;
+  border-color: #F5D5DE;
+  box-shadow: 0 4px 20px rgba(212, 122, 151, 0.06);
+}
+
+#ownerAdminViewMount .daily-report-page .report-shell,
+#ownerAdminViewMount .daily-report-page .sbr-card {
+  max-width: 100% !important;
+}
+
+#ownerAdminViewMount .panel,
+#ownerAdminViewMount .section-card {
+  margin-bottom: 24px;
+}
+
+@media (max-width: 640px) {
+  #ownerAdminViewMount .page-main,
+  #ownerAdminViewMount .page.daily-report-page {
+    padding: 16px 12px 32px !important;
+  }
+  #ownerAdminViewMount .page-head {
+    margin-bottom: 18px !important;
+  }
+  #ownerAdminViewMount .page-title,
+  #ownerAdminViewMount .report-title-main {
+    font-size: 22px !important;
+  }
+  #ownerAdminViewMount .kpi-card,
+  #ownerAdminViewMount .panel,
+  #ownerAdminViewMount .section-card,
+  #ownerAdminViewMount .table-card,
+  #ownerAdminViewMount .card {
+    border-radius: 16px;
+  }
 }
 
 .ac-link.ac-logout {

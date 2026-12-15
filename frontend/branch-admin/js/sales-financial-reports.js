@@ -87,10 +87,11 @@
   }
 
   function renderKPIs(records){
-    const agg = aggregate(records);
+    const posRecords = records.filter(r => r.type === 'POS');
+    const agg = aggregate(posRecords);
     const currentTotal = agg.totalSales;
 
-    const prev = aggregate(previousPeriodRecords(currentPeriod));
+    const prev = aggregate(previousPeriodRecords(currentPeriod).filter(r => r.type === 'POS'));
     const prevTotal = prev.totalSales;
 
     let trendText = '—';
@@ -115,40 +116,37 @@
   }
 
   function renderStrip(records){
-    let pos = 0, web = 0, svc = 0;
+    let pos = 0, web = 0;
     records.forEach(r => {
       if(r.type === 'POS') pos += r.sales;
-      else if(r.type === 'Website') web += r.sales;
-      else if(r.type === 'Service') svc += r.sales;
+      else web += r.sales;
     });
     const days = PERIODS[currentPeriod].days;
-    const avgDay = records.length ? Math.round(records.reduce((s,r) => s + r.sales, 0) / days) : 0;
+    const avgDay = pos > 0 ? Math.round(pos / days) : 0;
 
     $('#stripPos').textContent = peso(pos);
     $('#stripWeb').textContent = peso(web);
-    $('#stripSvc').textContent = peso(svc);
     $('#stripAvgDay').textContent = peso(avgDay);
   }
 
-  let chartData = { labels: [], pos: [], web: [], other: [] };
+  let chartData = { labels: [], pos: [], web: [] };
   let chartAnim = 0;
 
   function buildChartData(period){
     if(period === 'today'){
-      const labels = ['POS', 'Website', 'Services'];
-      let p = 0, w = 0, o = 0;
+      const labels = ['POS', 'Web'];
+      let p = 0, w = 0;
       const todayISO = iso(baseDate);
       SALES.filter(r => r.date === todayISO).forEach(r => {
         if(r.type === 'POS') p += r.sales;
-        else if(r.type === 'Website') w += r.sales;
-        else o += r.sales;
+        else w += r.sales;
       });
-      return { labels, isBar: true, bars: [p, w, o], pos: [p], web: [w], other: [o] };
+      return { labels, isBar: true, bars: [p, w], pos: [p], web: [w] };
     }
 
     const days = PERIODS[period].days;
     const labels = [];
-    const pos = [], web = [], other = [];
+    const pos = [], web = [];
 
     const step = days <= 7 ? 1 : (days <= 30 ? 5 : 30);
     const offsets = [];
@@ -169,17 +167,16 @@
       const startISO = iso(startDate);
       const endISO = iso(endDate);
 
-      let p = 0, w = 0, o = 0;
+      let p = 0, w = 0;
       SALES.forEach(r => {
         if(r.date >= startISO && r.date <= endISO){
           if(r.type === 'POS') p += r.sales;
-          else if(r.type === 'Website') w += r.sales;
-          else o += r.sales;
+          else w += r.sales;
         }
       });
-      pos.push(p); web.push(w); other.push(o);
+      pos.push(p); web.push(w);
     });
-    return { labels, isBar: false, pos, web, other };
+    return { labels, isBar: false, pos, web };
   }
 
   function drawChart(animate){
@@ -202,7 +199,7 @@
     const cw = W - padL - padR;
     const ch = H - padT - padB;
 
-    const allVals = [...data.pos, ...data.web, ...data.other];
+    const allVals = [...data.pos, ...data.web];
     const maxVal = Math.max(...allVals, 1);
     const niceMax = Math.ceil(maxVal / 1000) * 1000 || 1000;
 
@@ -233,7 +230,7 @@
     const progress = animate ? chartAnim : 1;
 
     if (data.isBar && Array.isArray(data.bars)) {
-      const barColors = ['#C56F91', '#0e9e8b', '#32d4be'];
+      const barColors = ['#C56F91', '#0e9e8b'];
       const slotW = cw / data.bars.length;
       const barW = Math.min(64, slotW * 0.45);
       data.bars.forEach((v, i) => {
@@ -300,7 +297,6 @@
       });
     }
 
-    drawSeries(data.other, '#32d4be', 'rgba(50, 212, 190, 0.12)');
     drawSeries(data.web, '#0e9e8b', 'rgba(14, 158, 139, 0.12)');
     drawSeries(data.pos, '#C56F91', 'rgba(197, 111, 145, 0.12)');
   }
@@ -319,7 +315,7 @@
   }
 
   function renderProductTable(records){
-    const agg = aggregate(records);
+    const agg = aggregate(records.filter(r => r.type === 'POS'));
     let items = Object.values(agg.byProduct);
 
     items.sort((a,b) => b.orders - a.orders);
@@ -368,9 +364,9 @@
   });
 
   $('#exportBtn').addEventListener('click', () => {
-    const records = SALES.filter(r => inPeriod(r, currentPeriod));
+    const records = SALES.filter(r => r.type === 'POS' && inPeriod(r, currentPeriod));
     const agg = aggregate(records);
-    const rows = [['Product / Service','Category','Units Sold','Total Sales (PHP)']];
+    const rows = [['Product','Category','Units Sold','Total Sales (PHP)']];
     Object.values(agg.byProduct)
       .sort((a,b) => b.orders - a.orders)
       .forEach(p => {
@@ -423,10 +419,13 @@
         const parsed = new Date(s);
         return Number.isNaN(parsed.getTime()) ? s.slice(0, 10) : iso(parsed);
       };
+      const myBranchId = Number(window.branchAdminApi?.state?.branchId || 0);
       const rows = [];
       orders.forEach(o => {
         const dt = toLocalDateStr(o.createdAt || o.orderDate);
-        const type = String(o.channel || '').toLowerCase() === 'pos' ? 'POS' : 'Website';
+        const isPos = String(o.channel || '').toLowerCase() === 'pos' || String(o.orderType || '').toLowerCase() === 'pos';
+        if (isPos && myBranchId > 0 && o.branchId != null && Number(o.branchId) !== myBranchId) return;
+        const type = isPos ? 'POS' : 'Web';
         const payment = o.paymentMethod || 'Cash';
         const items = Array.isArray(o.items) && o.items.length ? o.items : null;
         if (items) {
@@ -461,11 +460,11 @@
           id: b.bookingNumber || `PKG-${b.id}`,
           date: dt,
           product: b.packageTitle || b.eventType || 'Event Package',
-          category: 'Packages',
+          category: 'Web',
           qty: 1,
           sales: Number(b.confirmedPrice ?? b.total ?? 0),
           payment: b.paymentMethod || 'Paid',
-          type: 'Service'
+          type: 'Web'
         });
       });
       SALES = rows;

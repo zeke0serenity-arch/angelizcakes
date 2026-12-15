@@ -140,9 +140,9 @@
           <span>Confirm New Password</span>
           <input type="password" name="confirmPassword" autocomplete="new-password" minlength="12" maxlength="128" required placeholder="Re-enter your new password">
         </label>
-        <button type="submit" class="auth-submit">UPDATE PASSWORD &amp; CONTINUE</button>
+        <button type="submit" class="auth-submit-btn">UPDATE PASSWORD &amp; CONTINUE</button>
         <div class="auth-links-row" style="margin-top:10px;justify-content:center;">
-          <a href="#" data-fcp-signout>Sign out and use another account</a>
+          <a href="#" class="auth-link" data-fcp-signout>Sign out and use another account</a>
         </div>
       `;
       loginForm.insertAdjacentElement("afterend", forceChangeForm);

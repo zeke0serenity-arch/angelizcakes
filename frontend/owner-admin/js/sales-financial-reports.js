@@ -1,4 +1,7 @@
 
+(function () {
+  'use strict';
+
   const channels = [
     { key:'cakes', label:'Custom Cakes', color:'#E8A0B5' },
     { key:'grazing', label:'Grazing Tables', color:'#0e9e8b' },
@@ -299,8 +302,12 @@
           if (ts < cutoff) return;
           const amt = Number(o.totalAmount || 0);
           overall += amt;
-          if (String(o.channel || '').toLowerCase() === 'pos') pos += amt;
-          if (String(o.orderType || '').toLowerCase() === 'custom-cake') cakes += amt;
+          const isPos = String(o.channel || '').toLowerCase() === 'pos' || String(o.orderType || '').toLowerCase() === 'pos';
+          if (isPos) {
+            pos += amt;
+          } else {
+            cakes += amt;
+          }
         });
         bookings.forEach(b => {
           const ts = new Date(b.createdAt || b.eventDate || 0).getTime();
@@ -445,3 +452,4 @@
       URL.revokeObjectURL(url);
     });
   }
+})();

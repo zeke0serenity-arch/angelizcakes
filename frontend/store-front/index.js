@@ -114,7 +114,6 @@ function renderHomepage() {
           </div>
           <div class="home-product-copy">
             <h3 class="card-title">${escapeHTML(product.name)}</h3>
-            <p class="card-desc">${escapeHTML(product.description)}</p>
             <div class="home-card-action-row">
               <div class="card-desc home-card-price" style="display:flex;flex-direction:column;align-items:flex-start;gap:2px;">
                 <span style="font-weight:700;">Est. ${escapeHTML(product.price)}</span>
@@ -197,7 +196,6 @@ function renderHomepage() {
         <div class="home-package-copy">
           <span class="home-package-label">${escapeHTML(category.label)}</span>
           <h3>${escapeHTML(service.title)}${paxText ? ` · ${escapeHTML(paxText)}` : ""}</h3>
-          <p>${escapeHTML(service.description)}</p>
           <div class="home-card-action-row">
             <p class="home-package-price">${service.originalPrice ? `<span style="text-decoration:line-through;opacity:0.6;font-size:0.85em;margin-right:6px;">${escapeHTML(service.originalPrice)}</span>` : ""}${escapeHTML(service.price || "Price to be confirmed")}${service.promoLabel ? ` <span style="display:inline-block;margin-left:4px;padding:1px 6px;border-radius:999px;background:#fce4ec;color:#ad1457;font-size:0.75em;font-weight:700;">${escapeHTML(service.promoLabel)}</span>` : ""}</p>
             <button class="home-package-view" type="button" data-view-package="${escapeHTML(service.id)}">View</button>

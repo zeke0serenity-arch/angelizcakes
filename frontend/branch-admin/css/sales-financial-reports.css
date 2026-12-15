@@ -103,7 +103,7 @@
 .badge-blue{background:#b6fff4;color:#3A2830}
 .badge-pink{background:rgba(234,154,178,.22);color:#9A4560}
 
-.strip{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:20px}
+.strip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-bottom:24px}
 .strip-card{background:#fff;border:1px solid var(--pink-150);border-radius:14px;padding:14px 16px;box-shadow:var(--shadow-sm)}
 .strip-label{font-size:10px;letter-spacing:.09em;text-transform:uppercase;font-weight:800;color:var(--muted)}
 .strip-value{font-size:18px;font-weight:800;margin-top:6px;font-variant-numeric:tabular-nums;letter-spacing:-.4px}

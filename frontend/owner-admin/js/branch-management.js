@@ -513,7 +513,6 @@ function createBranchCard(branch){
   card.dataset.branchMapUrl = branch.mapUrl || '';
   card.dataset.branchLatitude = branch.latitude != null ? String(branch.latitude) : '';
   card.dataset.branchLongitude = branch.longitude != null ? String(branch.longitude) : '';
-  card.dataset.canControlProductionStatus = branch.canControlProductionStatus ? 'true' : 'false';
 
   const header = document.createElement('div');
   header.className = 'branch-card-header';
@@ -615,10 +614,6 @@ function openBranchEdit(id){
   }
   document.getElementById('editBranchStatus').value =
     card.querySelector('.branch-status').textContent.replace(/^●\s*/, '');
-  const editProdCheckbox = document.getElementById('editBranchCanControlProd');
-  if (editProdCheckbox) {
-    editProdCheckbox.checked = card.dataset.canControlProductionStatus === 'true';
-  }
   openModal('editBranchModal');
 }
 
@@ -654,8 +649,7 @@ async function saveBranchEdits(){
       imageUrl: pendingEditBranchImage || null,
       phone: document.getElementById('editBranchPhone').value.trim() || null,
       email: emailEl.value.trim() || null,
-      isActive: status !== 'Closed',
-      canControlProductionStatus: Boolean(document.getElementById('editBranchCanControlProd')?.checked)
+      isActive: status !== 'Closed'
     });
     closeModal('editBranchModal');
     editingBranchId = null;
@@ -704,8 +698,6 @@ function openBranchModal(){
   if (photoPrev) photoPrev.textContent = 'No photo selected';
   document.getElementById('branchCode').value = nextBranchCode();
   document.getElementById('branchStatus').value='Open';
-  const createProdCheckbox = document.getElementById('branchCanControlProd');
-  if (createProdCheckbox) createProdCheckbox.checked = false;
   openModal('branchModal');
 }
 
@@ -737,8 +729,7 @@ async function saveBranch(){
       imageUrl: pendingCreateBranchImage || undefined,
       phone: phone || undefined,
       email: email || undefined,
-      isActive: status !== 'Closed',
-      canControlProductionStatus: Boolean(document.getElementById('branchCanControlProd')?.checked)
+      isActive: status !== 'Closed'
     });
     closeModal('branchModal');
     await loadBranchesFromDb();
@@ -1055,7 +1046,7 @@ async function loadBranchReportsFromDb() {
         branchName: rd.branchName || item.branch?.name || `Branch #${item.branchId}`,
         branchManager: rd.branchManager || item.managerName || 'Branch Manager',
         reportDate: dateIso,
-        submittedAt: item.submittedAt || rd.submittedAt || '',
+        submittedAt: item.submittedAt || rd.submittedAt || item.createdAt || '',
         status: rd.status || 'Submitted',
         products,
         waste,

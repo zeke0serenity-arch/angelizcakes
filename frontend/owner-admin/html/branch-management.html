@@ -228,7 +228,7 @@
         <div class="form-group"><label class="form-label">Operating Hours *</label><input class="form-input" id="branchHours" placeholder="e.g. 8:00 AM – 9:00 PM"></div>
         <div class="form-group"><label class="form-label">Opened Date *</label><input class="form-input" id="branchDate" type="date"></div>
       </div>
-      <div class="form-group"><label class="form-label" for="branchMapUrl">Google Maps Link (optional — auto-generated from address if blank)</label><input class="form-input" id="branchMapUrl" type="url" placeholder="https://maps.google.com/?q=..."></div>
+      <div class="form-group"><label class="form-label" for="branchMapUrl">Google Maps Link (manual input)</label><input class="form-input" id="branchMapUrl" type="url" placeholder="Paste Google Maps link (https://maps.google.com/...)"></div>
       <div class="form-row">
         <div class="form-group"><label class="form-label" for="branchLatitude">Delivery Origin Latitude</label><input class="form-input" id="branchLatitude" type="number" step="any" placeholder="e.g. 13.139053"></div>
         <div class="form-group"><label class="form-label" for="branchLongitude">Delivery Origin Longitude</label><input class="form-input" id="branchLongitude" type="number" step="any" placeholder="e.g. 123.742628"></div>
@@ -239,15 +239,6 @@
         <input class="form-input" id="branchPhoto" type="file" accept="image/*" onchange="previewBranchPhoto(event, 'branchPhotoPreview', 'create')">
       </div>
       <div class="form-group"><label class="form-label">Initial Status</label><select class="form-select" id="branchStatus"><option>Open</option><option>Closed</option><option>Under Construction</option></select></div>
-      <div class="form-group">
-        <label class="branch-modal-toggle" for="branchCanControlProd">
-          <input type="checkbox" id="branchCanControlProd">
-          <span>
-            <strong>Allow Production Status Control</strong>
-            <small class="field-hint" style="margin-top:2px;">When enabled (Yes), this branch can update production status for its booked cake and package orders. When disabled (No), the branch is view-only.</small>
-          </span>
-        </label>
-      </div>
     </div>
     <div class="modal-footer">
       <button class="btn btn-outline" onclick="closeModal('branchModal')">Cancel</button>
@@ -301,8 +292,8 @@
         </div>
       </div>
       <div class="form-group">
-        <label class="form-label" for="editBranchMapUrl">Google Maps Link (optional)</label>
-        <input class="form-input" id="editBranchMapUrl" type="url" placeholder="https://maps.google.com/?q=...">
+        <label class="form-label" for="editBranchMapUrl">Google Maps Link (manual input)</label>
+        <input class="form-input" id="editBranchMapUrl" type="url" placeholder="Paste Google Maps link (https://maps.google.com/...)">
       </div>
       <div class="form-row">
         <div class="form-group">
@@ -326,15 +317,6 @@
           <option>Closed</option>
           <option>Under Construction</option>
         </select>
-      </div>
-      <div class="form-group">
-        <label class="branch-modal-toggle" for="editBranchCanControlProd">
-          <input type="checkbox" id="editBranchCanControlProd">
-          <span>
-            <strong>Allow Production Status Control</strong>
-            <small class="field-hint" style="margin-top:2px;">When enabled (Yes), this branch can update production status for its booked cake and package orders. When disabled (No), the branch is view-only.</small>
-          </span>
-        </label>
       </div>
     </div>
     <div class="modal-footer">

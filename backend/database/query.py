@@ -3989,10 +3989,13 @@ def branch_daily_report_summary():
         branch = await client.branch.find_unique(where={"id": branch_id})
         if branch is None or not branch.isActive:
             raise ValueError("Selected branch is unavailable")
-        return await client.order.find_many(where={
-            "branchId": branch_id,
-            "orderDate": {"gte": start, "lt": end},
-        })
+        return await client.order.find_many(
+            where={
+                "branchId": branch_id,
+                "orderDate": {"gte": start, "lt": end},
+            },
+            include={"items": {"include": {"product": True}}},
+        )
 
     try:
         orders = _db(load_daily_orders)
@@ -4011,16 +4014,19 @@ def branch_daily_report_summary():
         order for order in orders if order.status in {"cancelled", "canceled"}
     ]
     paid_orders = [order for order in orders if order.paymentStatus == "completed"]
-    sales = sum(
-        (Decimal(str(order.totalAmount)) for order in paid_orders),
-        Decimal("0.00"),
-    )
+    pos_orders = [
+        o for o in paid_orders
+        if str(o.channel or "").lower() == "pos" or str(o.orderType or "").lower() == "pos"
+    ]
+    pos_sales = sum((Decimal(str(o.totalAmount)) for o in pos_orders), Decimal("0.00"))
+    sales = pos_sales
     payment_totals = {
         "cash": Decimal("0.00"),
         "ewallet": Decimal("0.00"),
         "card": Decimal("0.00"),
     }
-    for order in paid_orders:
+    pos_sold_by_key: dict[str, dict[str, Any]] = {}
+    for order in pos_orders:
         raw_pm = str(order.paymentMethod or "").strip()
         payment_method = (
             raw_pm.lower()
@@ -4034,12 +4040,21 @@ def branch_daily_report_summary():
             payment_totals["card"] += Decimal(str(order.totalAmount))
         elif payment_method:
             payment_totals["ewallet"] += Decimal(str(order.totalAmount))
-
-    pos_orders = [o for o in paid_orders if str(o.channel or "").lower() == "pos" or str(o.orderType or "").lower() == "pos"]
-    pos_sales = sum((Decimal(str(o.totalAmount)) for o in pos_orders), Decimal("0.00"))
+        for it in (getattr(order, "items", None) or []):
+            prod_obj = getattr(it, "product", None)
+            pname = str((prod_obj.name if prod_obj else None) or f"Product #{it.productId}" if it.productId else "").strip()
+            if not pname:
+                continue
+            key = pname.lower()
+            cur = pos_sold_by_key.get(key) or {"productName": pname, "unit": "pcs", "sold": 0}
+            cur["sold"] += int(getattr(it, "quantity", 0) or 0)
+            pos_sold_by_key[key] = cur
 
     deliveries_list = []
     active_inventory_list = []
+    auto_products_list = []
+    auto_waste_list = []
+    report_date_iso = report_date.isoformat()
     try:
         async def load_day_deliveries_and_inventory(client: Prisma):
             day_lots = await client.inventorylot.find_many(
@@ -4058,8 +4073,17 @@ def branch_daily_report_summary():
                 include={"product": True},
                 order={"receivedAt": "desc"},
             )
-            return day_lots, stock_lots
-        lots, stock_lots = _db(load_day_deliveries_and_inventory)
+            branch_invs = await client.branchinventory.find_many(
+                where={"branchId": branch_id},
+                include={"product": True},
+            )
+            stock_reqs = await client.notification.find_many(
+                where={"id": {"startswith": "stock-req-"}},
+                order={"createdAt": "desc"},
+                take=100,
+            )
+            return day_lots, stock_lots, branch_invs, stock_reqs
+        lots, stock_lots, branch_invs, stock_reqs = _db(load_day_deliveries_and_inventory)
         deliveries_list = [
             {
                 "id": lot.id,
@@ -4079,12 +4103,98 @@ def branch_daily_report_summary():
             }
             for lot in stock_lots
         ]
+        delivered_by_key: dict[str, dict[str, Any]] = {}
+        for d_item in deliveries_list:
+            k = d_item["productName"].strip().lower()
+            cur = delivered_by_key.get(k) or {"productName": d_item["productName"], "unit": d_item["unit"], "delivered": 0}
+            cur["delivered"] += int(d_item["quantity"] or 0)
+            delivered_by_key[k] = cur
+
+        current_stock_by_key: dict[str, dict[str, Any]] = {}
+        for bi in branch_invs:
+            if bi.product is None or not bi.product.showPOS or bi.product.allowCustomization or not bi.product.isActive:
+                continue
+            pname = str(bi.product.name or "").strip()
+            if not pname:
+                continue
+            k = pname.lower()
+            current_stock_by_key[k] = {
+                "productName": pname,
+                "unit": "pcs",
+                "currentStock": max(0, int(bi.quantity or 0)),
+            }
+        for a_item in active_inventory_list:
+            k = a_item["productName"].strip().lower()
+            if k not in current_stock_by_key:
+                current_stock_by_key[k] = {
+                    "productName": a_item["productName"],
+                    "unit": a_item["unit"],
+                    "currentStock": 0,
+                }
+            if k not in {str(bi.product.name or "").strip().lower() for bi in branch_invs if bi.product}:
+                current_stock_by_key[k]["currentStock"] += int(a_item["quantity"] or 0)
+
+        expired_by_key: dict[str, dict[str, Any]] = {}
+        for lot in stock_lots:
+            exp_str = str(lot.expiresAt or "")[:10]
+            if exp_str and exp_str <= report_date_iso and int(lot.quantity or 0) > 0:
+                pname = (lot.product.name if lot.product else None) or lot.itemName or f"Product #{lot.productId}"
+                k = pname.strip().lower()
+                cur = expired_by_key.get(k) or {"product": pname, "quantity": 0, "reason": "expired"}
+                cur["quantity"] += int(lot.quantity or 0)
+                expired_by_key[k] = cur
+        auto_waste_list.extend(expired_by_key.values())
+
+        for rn in stock_reqs:
+            det = rn.details if isinstance(rn.details, dict) else {}
+            src_id = det.get("sourceBranchId")
+            try:
+                src_int = int(src_id) if src_id not in (None, "") else rn.branchId
+            except (TypeError, ValueError):
+                src_int = rn.branchId
+            if src_int != branch_id:
+                continue
+            if str(det.get("status") or "").strip().lower() != "received":
+                continue
+            rcv_at = str(det.get("receivedAt") or "")[:10]
+            if rcv_at and rcv_at != report_date_iso:
+                continue
+            w_qty = int(det.get("wasteQty") or 0)
+            if w_qty > 0:
+                auto_waste_list.append({
+                    "product": str(det.get("productName") or "Product"),
+                    "quantity": w_qty,
+                    "reason": "spoiled",
+                })
+
+        all_keys = list(dict.fromkeys(
+            list(delivered_by_key.keys()) + list(pos_sold_by_key.keys()) + list(current_stock_by_key.keys())
+        ))
+        for k in all_keys:
+            d_rec = delivered_by_key.get(k)
+            s_rec = pos_sold_by_key.get(k)
+            c_rec = current_stock_by_key.get(k)
+            pname = (d_rec or s_rec or c_rec)["productName"]
+            unit = (d_rec or c_rec or s_rec).get("unit") or "pcs"
+            delivered_q = int((d_rec or {}).get("delivered") or 0)
+            sold_q = int((s_rec or {}).get("sold") or 0)
+            cur_stock_q = int((c_rec or {}).get("currentStock") or 0)
+            if delivered_q == 0 and sold_q == 0 and cur_stock_q == 0:
+                continue
+            opening_q = max(0, cur_stock_q + sold_q - delivered_q)
+            auto_products_list.append({
+                "productName": pname,
+                "unit": unit,
+                "onHandOpening": opening_q,
+                "delivered": delivered_q,
+                "sold": sold_q,
+            })
     except Exception:
         logger.exception("Could not load daily delivery lots for branch report summary")
 
     summary_payload = {
-        "totalOrders": len(orders),
-        "completedOrders": len(completed_orders),
+        "totalOrders": len(pos_orders),
+        "completedOrders": len([o for o in pos_orders if o.status == "completed"]),
         "pendingOrders": len(pending_orders),
         "cancelledOrders": len(cancelled_orders),
         "totalSales": float(sales),
@@ -4093,9 +4203,11 @@ def branch_daily_report_summary():
         "cashPayments": float(payment_totals["cash"]),
         "ewalletPayments": float(payment_totals["ewallet"]),
         "cardPayments": float(payment_totals["card"]),
-        "totalTransactions": len(paid_orders),
+        "totalTransactions": len(pos_orders),
         "deliveries": deliveries_list,
         "activeInventory": active_inventory_list,
+        "autoProducts": auto_products_list,
+        "autoWaste": auto_waste_list,
     }
     return jsonify({
         "summary": summary_payload,
@@ -4103,6 +4215,8 @@ def branch_daily_report_summary():
         "posSales": float(pos_sales),
         "deliveries": deliveries_list,
         "activeInventory": active_inventory_list,
+        "autoProducts": auto_products_list,
+        "autoWaste": auto_waste_list,
     })
 
 
@@ -4840,6 +4954,17 @@ def public_shipping_quote():
     requested_branch_id = data.get("branchId")
 
     async def load_origin(client: Prisma):
+        settings = _default_system_settings()
+        try:
+            s_rows = await client.query_raw(
+                'SELECT "mainBranchName" FROM "SystemSetting" WHERE "id" = 1 LIMIT 1'
+            )
+            if s_rows and s_rows[0].get("mainBranchName"):
+                settings["mainBranchName"] = str(s_rows[0]["mainBranchName"]).strip()
+        except Exception:
+            pass
+        main_branch_name = settings.get("mainBranchName") or DEFAULT_MAIN_BRANCH_NAME
+
         coords_map = await _get_branch_coordinates_map(client)
         branches = await client.branch.find_many(order={"id": "asc"})
         chosen_branch = None
@@ -4849,18 +4974,27 @@ def public_shipping_quote():
                 chosen_branch = next((b for b in branches if b.id == req_bid), None)
             except (TypeError, ValueError):
                 chosen_branch = None
-        if chosen_branch is None and branches:
-            chosen_branch = branches[0]
-        if chosen_branch is not None:
-            olat, olng = coords_map.get(chosen_branch.id, (None, None))
+            if chosen_branch is not None:
+                olat, olng = coords_map.get(chosen_branch.id, (None, None))
+                if olat is not None and olng is not None:
+                    return olat, olng, chosen_branch.name
+                return DEFAULT_MAIN_BRANCH_LAT, DEFAULT_MAIN_BRANCH_LNG, chosen_branch.name
+
+        main_lc = main_branch_name.lower()
+        main_match = next(
+            (b for b in branches if str(b.name or "").strip().lower() == main_lc),
+            None,
+        )
+        if main_match is not None:
+            olat, olng = coords_map.get(main_match.id, (None, None))
             if olat is not None and olng is not None:
-                return olat, olng, chosen_branch.name
-        return DEFAULT_MAIN_BRANCH_LAT, DEFAULT_MAIN_BRANCH_LNG, (chosen_branch.name if chosen_branch else "Main Branch")
+                return olat, olng, main_branch_name
+        return DEFAULT_MAIN_BRANCH_LAT, DEFAULT_MAIN_BRANCH_LNG, main_branch_name
 
     try:
         origin_lat, origin_lng, origin_name = _db(load_origin)
     except Exception:
-        origin_lat, origin_lng, origin_name = DEFAULT_MAIN_BRANCH_LAT, DEFAULT_MAIN_BRANCH_LNG, "Main Branch"
+        origin_lat, origin_lng, origin_name = DEFAULT_MAIN_BRANCH_LAT, DEFAULT_MAIN_BRANCH_LNG, DEFAULT_MAIN_BRANCH_NAME
 
     if dest_lat is None or dest_lng is None:
         if len(address) < 2:
@@ -6153,7 +6287,7 @@ def update_owner_order_status(order_id: int):
         except (InvalidOperation, TypeError, ValueError):
             return _json_error("totalAmount must be greater than zero", 400)
 
-    price_change_note = str(data.get("priceChangeNote") or "").strip()[:400] if has_note_update else None
+    price_change_note = str(data.get("priceChangeNote") or "").strip()[:1200] if has_note_update else None
     eta_text = str(data.get("estimatedArrivalTime") or "").strip()[:120] if has_eta_update else None
 
     async def apply_update(client: Prisma):
@@ -6638,8 +6772,17 @@ def update_owner_booking_status(booking_id: str):
         except (InvalidOperation, TypeError, ValueError):
             return _json_error("confirmedPrice must be a valid non-negative amount", 400)
 
-    price_change_note = str(data.get("priceChangeNote") or "").strip()[:400] if has_note_update else None
+    price_change_note = str(data.get("priceChangeNote") or "").strip()[:1200] if has_note_update else None
     eta_text = str(data.get("estimatedArrivalTime") or "").strip()[:120] if has_eta_update else None
+    raw_booking_ship = data.get("shippingFee") if "shippingFee" in data else data.get("deliveryFee")
+    parsed_booking_ship: Decimal | None = None
+    if raw_booking_ship is not None and raw_booking_ship != "":
+        try:
+            parsed_booking_ship = Decimal(str(raw_booking_ship)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            if not parsed_booking_ship.is_finite() or parsed_booking_ship < 0:
+                raise ValueError
+        except (InvalidOperation, TypeError, ValueError):
+            return _json_error("shippingFee must be a valid non-negative amount", 400)
 
     async def apply_update(client: Prisma):
         if not is_super_admin:
@@ -6675,7 +6818,7 @@ def update_owner_booking_status(booking_id: str):
             if addr_in:
                 update_payload["deliveryAddress"] = addr_in
 
-        if price_change_note is not None or eta_text is not None:
+        if price_change_note is not None or eta_text is not None or parsed_booking_ship is not None or "fulfillmentMethod" in data:
             merged_menu = dict(existing.menu) if isinstance(existing.menu, dict) else {}
             if price_change_note is not None:
                 if price_change_note:
@@ -6687,6 +6830,11 @@ def update_owner_booking_status(booking_id: str):
                     merged_menu["estimatedArrivalTime"] = eta_text
                 else:
                     merged_menu.pop("estimatedArrivalTime", None)
+            next_fm_lc = str(update_payload.get("fulfillmentMethod") or existing.fulfillmentMethod or "").strip().lower()
+            if next_fm_lc == "pickup":
+                merged_menu["deliveryFee"] = "0.00"
+            elif parsed_booking_ship is not None:
+                merged_menu["deliveryFee"] = str(parsed_booking_ship)
             update_payload["menu"] = Json(merged_menu)
 
         if confirmed_price is not None and confirmed_price != "" and prev_status == "pending" and "status" not in update_payload:
@@ -8316,6 +8464,7 @@ def create_public_catering_booking():
         "branchId", "clientName", "phone", "email", "eventDate", "eventTime",
         "eventType", "venue", "guestCount", "notes", "packageId",
         "priceOptionLabel", "fulfillmentMethod", "deliveryAddress",
+        "shippingFee", "deliveryFee",
         "isForSomeoneElse", "recipientName", "recipientContact",
         "recipientAddress", "giftMessage", "additionalInformation",
         "paymentMethod", "inclusions", "unselectedInclusions",
@@ -8406,11 +8555,28 @@ def create_public_catering_booking():
             if raw_total > 0
             else Decimal("0.00")
         )
-        final_total = max(Decimal("0.00"), (raw_total - discount_amt).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+        estimated_base = max(Decimal("0.00"), (raw_total - discount_amt).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+        is_pickup_booking = str(data.get("fulfillmentMethod") or "").strip().lower() == "pickup"
+        raw_b_fee = data.get("shippingFee") if data.get("shippingFee") is not None else data.get("deliveryFee")
+        booking_delivery_fee = Decimal("0.00")
+        if not is_pickup_booking and raw_b_fee not in (None, ""):
+            if isinstance(raw_b_fee, bool):
+                raise ValueError("Delivery fee must be a valid non-negative amount")
+            try:
+                parsed_b_fee = Decimal(str(raw_b_fee).strip())
+            except (InvalidOperation, TypeError, ValueError):
+                raise ValueError("Delivery fee must be a valid non-negative amount")
+            if not parsed_b_fee.is_finite() or not Decimal("0") <= parsed_b_fee <= Decimal("100000"):
+                raise ValueError("Delivery fee must be between 0 and 100,000")
+            booking_delivery_fee = parsed_b_fee.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         deposit_required = (
-            (final_total * Decimal("0.50")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-            if final_total > 0
+            (estimated_base * Decimal("0.50")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            if estimated_base > 0
             else Decimal("0.00")
+        )
+        final_total = max(
+            Decimal("0.00"),
+            (estimated_base + booking_delivery_fee).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
         )
         payment_method_val = str(data.get("paymentMethod") or "").strip()[:64] or None
         is_for_someone_else = bool(data.get("isForSomeoneElse", False))
@@ -8438,7 +8604,8 @@ def create_public_catering_booking():
                 "priceOption": selected_option,
                 "originalTotal": str(raw_total),
                 "discountAmount": str(discount_amt),
-                "estimatedBase": str(final_total),
+                "estimatedBase": str(estimated_base),
+                "deliveryFee": str(booking_delivery_fee),
                 "depositRequired": str(deposit_required),
                 "depositPaid": "0.00",
             },
@@ -10329,6 +10496,8 @@ def list_stock_requests():
                 "productName": d.get("productName") or n.title or "Product",
                 "qty": d.get("qty") or 0,
                 "approvedQty": d.get("approvedQty") if d.get("approvedQty") is not None else (d.get("qty") or 0),
+                "receivedQty": d.get("receivedQty"),
+                "wasteQty": d.get("wasteQty") or 0,
                 "preferredDate": d.get("preferredDate") or "",
                 "reason": d.get("reason") or "",
                 "ownerNote": d.get("ownerNote") or "",
@@ -10373,6 +10542,17 @@ def decide_stock_request(req_id: str):
             return _json_error("Maximum delivery quantity must be a whole number", 400)
         if not 1 <= approved_qty_override <= 100000:
             return _json_error("Maximum delivery quantity must be between 1 and 100,000", 400)
+    raw_received_qty = data.get("receivedQty")
+    received_qty_val: int | None = None
+    if raw_received_qty is not None and raw_received_qty != "":
+        if isinstance(raw_received_qty, bool):
+            return _json_error("Received quantity must be a whole number", 400)
+        try:
+            received_qty_val = int(raw_received_qty)
+        except (TypeError, ValueError):
+            return _json_error("Received quantity must be a whole number", 400)
+        if not 0 <= received_qty_val <= 100000:
+            return _json_error("Received quantity must be between 0 and 100,000", 400)
     if is_super_admin:
         if next_status not in {"Approved", "Rejected", "Received"}:
             return _json_error("Status must be Approved, Rejected, or Received", 400)
@@ -10408,6 +10588,10 @@ def decide_stock_request(req_id: str):
             else:
                 details["receivedBy"] = identity.get("email") or "Branch Manager"
                 details["receivedAt"] = datetime.now(timezone.utc).isoformat()
+                approved_base_int = int(details.get("approvedQty") if details.get("approvedQty") is not None else (details.get("qty") or 0))
+                logged_rcv_int = received_qty_val if received_qty_val is not None else approved_base_int
+                details["receivedQty"] = logged_rcv_int
+                details["wasteQty"] = max(0, approved_base_int - logged_rcv_int)
 
             updated = await tx.notification.update(
                 where={"id": req_id},

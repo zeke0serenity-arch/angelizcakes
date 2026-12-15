@@ -209,6 +209,8 @@
 
     let deliveries = [];
     let activeInventory = [];
+    let autoProducts = [];
+    let autoWaste = [];
     let posTransactions = 0;
     let posSales = 0;
     if (window.branchAdminApi?.getBranchReportSummary) {
@@ -223,6 +225,12 @@
         activeInventory = Array.isArray(rawSummary?.activeInventory)
           ? rawSummary.activeInventory
           : (Array.isArray(summary.activeInventory) ? summary.activeInventory : []);
+        autoProducts = Array.isArray(rawSummary?.autoProducts)
+          ? rawSummary.autoProducts
+          : (Array.isArray(summary.autoProducts) ? summary.autoProducts : []);
+        autoWaste = Array.isArray(rawSummary?.autoWaste)
+          ? rawSummary.autoWaste
+          : (Array.isArray(summary.autoWaste) ? summary.autoWaste : []);
       } catch (err) {
         body.innerHTML = `
           <tr>
@@ -239,41 +247,60 @@
     latestAutoSummary = { posTransactions, posSales, deliveries };
     loadedDateKey = targetDate;
 
-    const aggregated = new Map();
-    deliveries.forEach(item => {
-      const name = String(item.productName || item.name || item.reference || '').trim();
-      if (!name) return;
-      const key = name.toLowerCase();
-      const qty = num(item.quantity ?? item.qty ?? item.delivered ?? 0);
-      const unit = String(item.unit || 'pcs').trim() || 'pcs';
-      const cur = aggregated.get(key) || { name, unit, onhand: 0, delivered: 0 };
-      cur.delivered = round2(cur.delivered + qty);
-      aggregated.set(key, cur);
-    });
+    const posTxnEl = document.getElementById('autoPosTxnCount');
+    const posSalesEl = document.getElementById('autoPosSalesTotal');
+    if (posTxnEl) posTxnEl.textContent = String(posTransactions);
+    if (posSalesEl) {
+      posSalesEl.textContent = `₱${Number(posSales || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    }
 
-    const stockByKey = new Map();
-    activeInventory.forEach(item => {
-      const name = String(item.productName || item.name || '').trim();
-      if (!name) return;
-      const key = name.toLowerCase();
-      const qty = num(item.quantity ?? item.qty ?? 0);
-      const unit = String(item.unit || 'pcs').trim() || 'pcs';
-      const cur = stockByKey.get(key) || { name, unit, onhand: 0 };
-      cur.onhand = round2(cur.onhand + qty);
-      stockByKey.set(key, cur);
-    });
-    stockByKey.forEach((stockItem, key) => {
-      if (!aggregated.has(key)) {
-        aggregated.set(key, {
-          name: stockItem.name,
-          unit: stockItem.unit,
-          onhand: stockItem.onhand,
-          delivered: 0
-        });
-      }
-    });
+    let list = [];
+    if (autoProducts.length) {
+      list = autoProducts.map(p => ({
+        name: String(p.productName || p.name || '').trim(),
+        unit: String(p.unit || 'pcs').trim() || 'pcs',
+        onhand: num(p.onHandOpening ?? p.onhand ?? 0),
+        delivered: num(p.delivered ?? 0),
+        sold: num(p.sold ?? 0)
+      })).filter(p => p.name);
+    } else {
+      const aggregated = new Map();
+      deliveries.forEach(item => {
+        const name = String(item.productName || item.name || item.reference || '').trim();
+        if (!name) return;
+        const key = name.toLowerCase();
+        const qty = num(item.quantity ?? item.qty ?? item.delivered ?? 0);
+        const unit = String(item.unit || 'pcs').trim() || 'pcs';
+        const cur = aggregated.get(key) || { name, unit, onhand: 0, delivered: 0, sold: 0 };
+        cur.delivered = round2(cur.delivered + qty);
+        aggregated.set(key, cur);
+      });
 
-    const list = [...aggregated.values()];
+      const stockByKey = new Map();
+      activeInventory.forEach(item => {
+        const name = String(item.productName || item.name || '').trim();
+        if (!name) return;
+        const key = name.toLowerCase();
+        const qty = num(item.quantity ?? item.qty ?? 0);
+        const unit = String(item.unit || 'pcs').trim() || 'pcs';
+        const cur = stockByKey.get(key) || { name, unit, onhand: 0 };
+        cur.onhand = round2(cur.onhand + qty);
+        stockByKey.set(key, cur);
+      });
+      stockByKey.forEach((stockItem, key) => {
+        if (!aggregated.has(key)) {
+          aggregated.set(key, {
+            name: stockItem.name,
+            unit: stockItem.unit,
+            onhand: stockItem.onhand,
+            delivered: 0,
+            sold: 0
+          });
+        }
+      });
+      list = [...aggregated.values()];
+    }
+
     body.innerHTML = '';
 
     if (!list.length) {
@@ -289,12 +316,30 @@
         name: p.name,
         unit: p.unit,
         onhand: p.onhand ?? 0,
-        delivered: p.delivered ?? 0
+        delivered: p.delivered ?? 0,
+        sold: p.sold ?? 0
       }));
     }
 
-    if (!document.querySelectorAll('#wasteBody tr').length) {
-      addWasteRow();
+    const wasteBodyEl = document.getElementById('wasteBody');
+    if (wasteBodyEl) {
+      wasteBodyEl.innerHTML = '';
+      if (autoWaste.length) {
+        const prodRowList = [...document.querySelectorAll('#movementBody tr')];
+        autoWaste.forEach(w => {
+          const wRow = addWasteRow({ qty: num(w.quantity), reason: w.reason || 'spoiled' });
+          refreshWasteOptions();
+          const matchProdRow = prodRowList.find(r =>
+            String(r.querySelector('.p-name')?.value || '').trim().toLowerCase() === String(w.product || '').trim().toLowerCase()
+          );
+          if (wRow && matchProdRow) {
+            const sel = wRow.querySelector('.w-product');
+            if (sel) sel.value = matchProdRow.dataset.id;
+          }
+        });
+      } else {
+        addWasteRow();
+      }
     }
     refreshWasteOptions();
     recalcAll();
@@ -485,6 +530,7 @@
         `;
       }
       if (successOverlay) successOverlay.classList.add('show');
+      loadSubmittedReportsSummary();
     } catch (err) {
       console.error('Could not submit the daily branch inventory report.', err);
       showToast(err.message || 'Report could not be saved. Please try again.', 'error');
@@ -548,7 +594,179 @@
     document.getElementById('successDoneBtn')?.addEventListener('click', () => {
       document.getElementById('successOverlay')?.classList.remove('show');
       resetForm();
+      loadSubmittedReportsSummary();
     });
+
+    const brModal = document.getElementById('branchReportViewModal');
+    const closeBrModal = () => brModal?.classList.remove('show');
+    document.getElementById('brViewCloseTop')?.addEventListener('click', closeBrModal);
+    document.getElementById('brViewCloseFoot')?.addEventListener('click', closeBrModal);
+    brModal?.addEventListener('click', e => { if (e.target === brModal) closeBrModal(); });
+
+    loadSubmittedReportsSummary();
+  }
+
+  let submittedReportsCache = [];
+
+  function fmtReportDate(iso) {
+    if (!iso) return '—';
+    const d = new Date(String(iso).slice(0, 10) + 'T00:00:00');
+    return Number.isNaN(d.getTime()) ? String(iso) : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  }
+
+  function normalizeSubmittedReport(item) {
+    const rd = item.reportData && typeof item.reportData === 'object' ? item.reportData : {};
+    const products = Array.isArray(rd.products) ? rd.products : [];
+    const waste = Array.isArray(rd.waste) ? rd.waste : [];
+    const rawTotals = rd.totals && typeof rd.totals === 'object' ? rd.totals : {};
+    const totals = {
+      productsTracked: Number(rawTotals.productsTracked ?? products.length) || 0,
+      totalOnHand: Number(rawTotals.totalOnHand ?? products.reduce((s, p) => s + num(p.onHandOpening), 0)) || 0,
+      totalDelivered: Number(rawTotals.totalDelivered ?? products.reduce((s, p) => s + num(p.delivered), 0)) || 0,
+      totalSold: Number(rawTotals.totalSold ?? products.reduce((s, p) => s + num(p.sold), 0)) || 0,
+      totalWaste: Number(rawTotals.totalWaste ?? waste.reduce((s, w) => s + num(w.quantity), 0)) || 0,
+      totalExpired: Number(rawTotals.totalExpired ?? waste.filter(w => w.isExpired || w.reason === 'expired').reduce((s, w) => s + num(w.quantity), 0)) || 0,
+      totalClosing: Number(rawTotals.totalClosing ?? products.reduce((s, p) => s + num(p.closingOnHand), 0)) || 0
+    };
+    const rawStatus = String(rd.status || item.status || 'Submitted').trim();
+    return {
+      id: item.id,
+      reportCode: rd.reportCode || `RPT-${item.id}`,
+      branchName: rd.branchName || item.branch?.name || branchName(),
+      branchManager: rd.branchManager || managerName(),
+      reportDate: String(item.reportDate || rd.reportDate || '').slice(0, 10),
+      submittedAt: rd.submittedAt || item.createdAt || '',
+      status: rawStatus,
+      products,
+      waste,
+      totals,
+      sales: rd.sales || {},
+      notes: rd.notes || ''
+    };
+  }
+
+  async function loadSubmittedReportsSummary() {
+    const tbody = document.getElementById('branchSubmittedReportRows');
+    const countEl = document.getElementById('branchSubmittedReportCount');
+    if (!tbody || !window.branchAdminApi?.getDailyReports) return;
+    try {
+      const res = await window.branchAdminApi.getDailyReports();
+      const items = Array.isArray(res?.items) ? res.items : [];
+      submittedReportsCache = items
+        .map(normalizeSubmittedReport)
+        .sort((a, b) => String(b.submittedAt || b.reportDate).localeCompare(String(a.submittedAt || a.reportDate)));
+      if (countEl) countEl.textContent = `${submittedReportsCache.length} report${submittedReportsCache.length === 1 ? '' : 's'}`;
+      if (!submittedReportsCache.length) {
+        tbody.innerHTML = '<tr><td colspan="9" class="sbr-empty">No daily reports submitted yet.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = submittedReportsCache.map(r => {
+        const isAck = /ack|review/i.test(r.status);
+        const t = r.totals;
+        return `<tr>
+          <td><span class="sbr-id">${esc(r.reportCode)}</span></td>
+          <td>${esc(fmtReportDate(r.reportDate))}</td>
+          <td class="sbr-num">${t.productsTracked}</td>
+          <td class="sbr-num mint">${t.totalDelivered}</td>
+          <td class="sbr-num pink">${t.totalSold}</td>
+          <td class="sbr-num ${t.totalWaste > 0 ? 'amber' : 'zero'}">${t.totalWaste}</td>
+          <td class="sbr-num ${t.totalExpired > 0 ? 'amber' : 'zero'}">${t.totalExpired}</td>
+          <td><span class="sbr-st ${isAck ? 'reviewed' : 'pending'}">${esc(isAck ? 'Acknowledged' : r.status)}</span></td>
+          <td><button type="button" class="sbr-view-btn" data-view-br-report="${esc(r.id)}">View</button></td>
+        </tr>`;
+      }).join('');
+      tbody.querySelectorAll('[data-view-br-report]').forEach(btn => {
+        btn.addEventListener('click', () => openBranchReportDetailModal(btn.dataset.viewBrReport));
+      });
+    } catch (err) {
+      tbody.innerHTML = `<tr><td colspan="9" class="sbr-empty" style="color:#a8455f;">Could not load submitted reports: ${esc(err.message || 'Connection failed')}</td></tr>`;
+    }
+  }
+
+  function openBranchReportDetailModal(reportId) {
+    const report = submittedReportsCache.find(r => String(r.id) === String(reportId));
+    const modal = document.getElementById('branchReportViewModal');
+    const meta = document.getElementById('brViewMeta');
+    const content = document.getElementById('brViewContent');
+    const footMeta = document.getElementById('brViewFootMeta');
+    if (!report || !modal || !content) return;
+    const t = report.totals;
+    if (meta) {
+      meta.innerHTML = `
+        <span class="sbr-meta-item">${esc(report.branchName)}</span>
+        <span class="sbr-meta-item">${esc(fmtReportDate(report.reportDate))}</span>
+        <span class="sbr-meta-item">Prepared by <strong>${esc(report.branchManager)}</strong></span>
+        <span class="sbr-meta-item">${esc(report.reportCode)}</span>
+      `;
+    }
+    const prodRowsHtml = report.products.length
+      ? report.products.map(p => `<tr>
+          <td>${esc(p.name)}</td>
+          <td>${esc(p.unit || 'pcs')}</td>
+          <td>${num(p.onHandOpening)}</td>
+          <td>${num(p.delivered)}</td>
+          <td>${num(p.sold)}</td>
+          <td>${num(p.waste)}</td>
+          <td>${num(p.closingOnHand)}</td>
+        </tr>`).join('')
+      : '<tr><td colspan="7" class="sbr-empty">No product movement rows recorded.</td></tr>';
+    const wasteRowsHtml = report.waste.length
+      ? report.waste.map(w => `<tr>
+          <td>${esc(w.product || '—')}</td>
+          <td>${num(w.quantity)}</td>
+          <td>${esc(w.reasonLabel || w.reason || '—')}</td>
+        </tr>`).join('')
+      : '<tr><td colspan="3" class="sbr-empty">No waste or expired entries recorded.</td></tr>';
+
+    content.innerHTML = `
+      <div class="sbr-summary-grid">
+        <div class="sbr-stat-card"><span class="sc-label">Products</span><span class="sc-value">${t.productsTracked}</span></div>
+        <div class="sbr-stat-card mint"><span class="sc-label">Delivered</span><span class="sc-value">${t.totalDelivered}</span></div>
+        <div class="sbr-stat-card pink"><span class="sc-label">Sold</span><span class="sc-value">${t.totalSold}</span></div>
+        <div class="sbr-stat-card amber"><span class="sc-label">Waste</span><span class="sc-value">${t.totalWaste}</span></div>
+        <div class="sbr-stat-card amber"><span class="sc-label">Expired</span><span class="sc-value">${t.totalExpired}</span></div>
+        <div class="sbr-stat-card mint"><span class="sc-label">Closing</span><span class="sc-value">${t.totalClosing}</span></div>
+      </div>
+      <div class="sbr-section accent-blue">
+        <div class="sbr-section-head">
+          Product Inventory &amp; Movement
+          <span class="sbr-badge blue">${t.productsTracked} product${t.productsTracked === 1 ? '' : 's'}</span>
+        </div>
+        <div class="sbr-section-body">
+          <div class="sbr-detail-wrap">
+            <table class="sbr-data-table">
+              <thead><tr><th>Product</th><th>Unit</th><th>Opening</th><th>Delivered</th><th>Sold</th><th>Waste</th><th>Closing</th></tr></thead>
+              <tbody>${prodRowsHtml}</tbody>
+              <tfoot><tr><td colspan="2">TOTALS</td><td>${t.totalOnHand}</td><td>${t.totalDelivered}</td><td>${t.totalSold}</td><td>${t.totalWaste}</td><td>${t.totalClosing}</td></tr></tfoot>
+            </table>
+          </div>
+        </div>
+      </div>
+      <div class="sbr-section accent-amber">
+        <div class="sbr-section-head">
+          Waste &amp; Expired Report
+          <span class="sbr-badge amber">Waste: ${t.totalWaste} · Expired: ${t.totalExpired}</span>
+        </div>
+        <div class="sbr-section-body">
+          <div class="sbr-detail-wrap amber">
+            <table class="sbr-data-table amber">
+              <thead><tr><th>Product</th><th>Quantity</th><th>Reason</th></tr></thead>
+              <tbody>${wasteRowsHtml}</tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <div class="sbr-section accent-mint">
+        <div class="sbr-section-head">Notes &amp; Follow-ups</div>
+        <div class="sbr-section-body">
+          <div class="sbr-notes-box ${report.notes ? '' : 'empty'}">${esc(report.notes || 'No notes or follow-ups were added for this report.')}</div>
+        </div>
+      </div>
+    `;
+    if (footMeta) {
+      footMeta.textContent = `Status: ${/ack|review/i.test(report.status) ? 'Acknowledged by Owner' : report.status}`;
+    }
+    modal.classList.add('show');
   }
 
   initDailyReportPage();
@@ -559,5 +777,6 @@
     if (loadedDateKey !== dateVal) {
       loadDeliveriesForDate(dateVal, true);
     }
+    loadSubmittedReportsSummary();
   };
 })();

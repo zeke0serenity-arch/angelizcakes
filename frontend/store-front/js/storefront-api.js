@@ -301,8 +301,8 @@
         description: branch.description || branch.location || "",
         image: safeImage(branch.imageUrl, "location.jpg"),
         mapUrl: /^https?:\/\//i.test(String(branch.mapUrl || ""))
-          ? branch.mapUrl
-          : `https://maps.google.com/?q=${encodeURIComponent(branch.location || branch.name || "Angeliz Cakes")}`
+          ? branch.mapUrl.trim()
+          : ""
       }));
   }
 
@@ -769,17 +769,22 @@
           : Math.max(0, Math.round((Number(b.total || 0)) * 100) / 100);
         const effTotalNum = confirmed ?? (Number(b.total || 0) || 0);
         const isPickupBooking = String(b.fulfillmentMethod || "").trim().toLowerCase() === "pickup";
-        const delivFeeNum = !isPickupBooking && estBaseNum > 0 && effTotalNum > estBaseNum
-          ? Math.round((effTotalNum - estBaseNum) * 100) / 100
-          : 0;
+        const delivFeeNum = isPickupBooking
+          ? 0
+          : (bMenu.deliveryFee != null
+              ? Number(bMenu.deliveryFee) || 0
+              : (estBaseNum > 0 && effTotalNum > estBaseNum
+                  ? Math.round((effTotalNum - estBaseNum) * 100) / 100
+                  : 0));
         const depReqNum = bMenu.depositRequired != null
           ? Number(bMenu.depositRequired) || 0
           : (estBaseNum > 0 ? Math.round(estBaseNum * 50) / 100 : 0);
         const depPaidNum = Math.max(Number(b.deposit || 0) || 0, Number(bMenu.depositPaid || 0) || 0);
         const payStLc = String(b.paymentStatus || "unpaid").trim().toLowerCase();
+        const totalWithDeliv = Math.max(effTotalNum, Math.round((estBaseNum + delivFeeNum) * 100) / 100);
         const remBalNum = (payStLc === "paid" || payStLc === "completed")
           ? 0
-          : Math.max(0, Math.round((effTotalNum - depPaidNum) * 100) / 100);
+          : Math.max(0, Math.round((totalWithDeliv - depPaidNum) * 100) / 100);
         return {
           id: b.id,
           orderNumber: b.bookingNumber || `PKG-${b.id}`,
@@ -977,6 +982,7 @@
           priceOptionLabel: paxLabel,
           fulfillmentMethod: orderInfo.fulfillment || undefined,
           deliveryAddress: orderInfo.deliveryAddress || undefined,
+          shippingFee: orderInfo.fulfillment === "pickup" ? 0 : (Number(orderInfo.shippingFee || 0) || undefined),
           paymentMethod: orderInfo.paymentMethod ? normalizePaymentMethod(orderInfo.paymentMethod) : undefined,
           isForSomeoneElse: forSomeoneElse,
           recipientName: forSomeoneElse ? (orderInfo.recipientName || undefined) : undefined,

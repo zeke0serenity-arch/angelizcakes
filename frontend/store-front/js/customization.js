@@ -304,8 +304,12 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
     return state.shape === "Square";
   }
 
+  function formatShapeDisplay(shapeName) {
+    return String(shapeName || "").toLowerCase() === "square" ? "Rectangle" : String(shapeName || "");
+  }
+
   function getActiveShapeLabel() {
-    return state.shapeCustom.trim() || state.shape || "";
+    return state.shapeCustom.trim() || formatShapeDisplay(state.shape) || "";
   }
 
   function getActiveTierCount() {
@@ -532,7 +536,7 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
     }
     if (stepIdx === 2) {
       if (!state.structure) return "Please select Cake Structure (Layer or Tier).";
-      if (!state.shape && !state.shapeCustom.trim()) return "Please choose a cake shape (Round, Heart, Square) or enter a custom shape.";
+      if (!state.shape && !state.shapeCustom.trim()) return "Please choose a cake shape (Round, Heart, Rectangle) or enter a custom shape.";
       return "";
     }
     if (stepIdx === 3) {
@@ -852,7 +856,7 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "customization-wizard-option" + (isSelected ? " is-selected" : "");
-      btn.textContent = shapeName;
+      btn.textContent = formatShapeDisplay(shapeName);
       btn.addEventListener("click", () => {
         state.shape = shapeName;
         state.shapeCustom = "";
@@ -1133,7 +1137,7 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
 
     panel.innerHTML = `
       <p class="customization-wizard-step-eyebrow">Step 4 of 9</p>
-      <h2 class="customization-wizard-step-title">${esc(state.shape)} ${esc(state.structure)} Sizes</h2>
+      <h2 class="customization-wizard-step-title">${esc(shapeLabel)} ${esc(state.structure)} Sizes</h2>
       <p class="customization-wizard-step-subtitle">Choose a predefined size, or toggle Custom sizes on to enter your own dimensions.</p>
     `;
 
@@ -1164,7 +1168,7 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
         const head = document.createElement("div");
         head.className = "customization-wizard-dims-head";
         head.innerHTML = `
-          <div class="customization-wizard-sublabel">Predefined ${esc(state.shape)} Tier Sizes</div>
+          <div class="customization-wizard-sublabel">Predefined ${esc(shapeLabel)} Tier Sizes</div>
           <span class="customization-wizard-top-rule">Rule: Tier 1 is bottom</span>
         `;
         preBox.append(head);
@@ -1172,7 +1176,7 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
         const livePriceBar = document.createElement("div");
         livePriceBar.className = "customization-wizard-live-price";
         livePriceBar.setAttribute("aria-live", "polite");
-        livePriceBar.style.cssText = "margin:8px 0 12px;font-size:0.9rem;font-weight:700;color:#9a4560;";
+        livePriceBar.style.cssText = "margin:8px 0 12px;font-size:0.9rem;font-weight:400;color:#6e4b56;";
         const updateTierLivePrice = () => {
           const p = computePricing();
           if (p.basePrice > 0) {
@@ -1276,13 +1280,13 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
         const preLabel = document.createElement("div");
         preLabel.className = "customization-wizard-sublabel";
         preLabel.style.marginTop = "12px";
-        preLabel.textContent = `Predefined ${state.shape} ${state.structure} Sizes`;
+        preLabel.textContent = `Predefined ${shapeLabel} ${state.structure} Sizes`;
         panel.append(preLabel);
 
         const layerPriceBar = document.createElement("div");
         layerPriceBar.className = "customization-wizard-live-price";
         layerPriceBar.setAttribute("aria-live", "polite");
-        layerPriceBar.style.cssText = "margin:6px 0 10px;font-size:0.9rem;font-weight:700;color:#9a4560;";
+        layerPriceBar.style.cssText = "margin:6px 0 10px;font-size:0.9rem;font-weight:400;color:#6e4b56;";
         const lp = computePricing();
         if (lp.basePrice > 0) {
           layerPriceBar.textContent = lp.promo && lp.discountAmount > 0
@@ -1301,7 +1305,7 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
             const btn = document.createElement("button");
             btn.type = "button";
             btn.className = "customization-wizard-option" + (isSel ? " is-selected" : "");
-            btn.innerHTML = `<span>${esc(opt.label)}</span>${opt.price > 0 ? `<span class="customization-wizard-option-price" style="display:block;font-size:0.82rem;font-weight:700;color:#9a4560;margin-top:2px;">Est. ${esc(formatMoney(opt.price))}</span>` : ""}`;
+            btn.innerHTML = `<span>${esc(opt.label)}</span>${opt.price > 0 ? `<span class="customization-wizard-option-price" style="display:block;font-size:0.84rem;font-weight:400;color:#6e4b56;margin-top:2px;">Est. ${esc(formatMoney(opt.price))}</span>` : ""}`;
             btn.addEventListener("click", () => {
               state.sizeMode = "predefined";
               state.predefinedSize = { label: opt.label, price: opt.price, count: opt.count };

@@ -21,7 +21,32 @@
   ];
   let initialOrderQuotePrice = "";
   let initialBookingQuotePrice = "";
-  const DEFAULT_PRICE_CHANGE_NOTE = "Thank you for your patience! The final price was updated after reviewing your requested details, ingredients, and preparation requirements.";
+  function buildDefaultPriceChangeNote(itemName) {
+    const label = String(itemName || "").trim() || "selected product / service";
+    return [
+      "Hello! The Owner has now confirmed the final price of your order.",
+      "",
+      `The final price is based on the ${label} you chose.`,
+      "",
+      "Any additional decors, add-ons, or upgrades will have an additional charge.",
+      "",
+      "Down Payment Policy: Down payment is non-refundable and orders cannot be cancelled. However, your down payment is consumable — you may rebook to another date or use it to purchase other products / services equivalent to the down payment amount.",
+      "",
+      "Please confirm if you would like to proceed.",
+      "Thank you! - Angeliz Cakes"
+    ].join("\n");
+  }
+
+  function getOrderItemDisplayName(order) {
+    const items = Array.isArray(order?.items) ? order.items : [];
+    const customReq = items.find(i => i.customCakeRequest)?.customCakeRequest;
+    if (customReq) {
+      return customReq.occasion ? `Custom ${customReq.occasion} Cake` : "Custom Cake";
+    }
+    const prodNames = items.map(i => i.product?.name || i.productName || "").filter(Boolean);
+    if (prodNames.length) return prodNames.join(", ");
+    return order?.orderType === "custom-cake" ? "Custom Cake" : "selected product";
+  }
   const sharedDatabase = window.AngelizSharedDatabase || null;
   const rows = document.getElementById("websiteOrderRows");
   const bookingRows = document.getElementById("ownerBookingRows");
@@ -297,17 +322,29 @@
     const orderNoteWrap = document.getElementById("orderPriceChangeNoteWrap");
     const orderNoteInput = document.getElementById("orderPriceChangeNote");
     const customReqForFee = Array.isArray(order.items) ? order.items.find(i => i.customCakeRequest)?.customCakeRequest : null;
-    const existingShipping = order.isPickup ? 0 : Math.max(0, Number(customReqForFee?.fulfillmentFee || 0));
+    const orderRetObj = order.retouches && typeof order.retouches === "object" ? order.retouches : {};
+    const totalAmtRaw = Number(order.totalAmount || 0);
+    const subAmtRaw = Number(order.subtotal || 0);
+    const discAmtRaw = Number(order.discountAmount || 0);
+    const inferredShip = Math.max(0, Math.round((totalAmtRaw - Math.max(0, subAmtRaw - discAmtRaw)) * 100) / 100);
+    const existingShipping = order.isPickup
+      ? 0
+      : Math.max(
+          0,
+          Number(customReqForFee?.fulfillmentFee || 0)
+            || Number(orderRetObj.deliveryFee || 0)
+            || inferredShip
+        );
     if (orderFulfSelect) orderFulfSelect.value = order.isPickup ? "pickup" : "delivery";
-    if (orderEtaInput) orderEtaInput.value = (order.retouches && typeof order.retouches === "object" ? order.retouches.estimatedArrivalTime : "") || "";
-    if (orderNoteInput) orderNoteInput.value = (order.retouches && typeof order.retouches === "object" ? order.retouches.priceChangeNote : "") || DEFAULT_PRICE_CHANGE_NOTE;
+    if (orderEtaInput) orderEtaInput.value = orderRetObj.estimatedArrivalTime || "";
+    if (orderNoteInput) orderNoteInput.value = orderRetObj.priceChangeNote || buildDefaultPriceChangeNote(getOrderItemDisplayName(order));
     if (orderNoteWrap) orderNoteWrap.hidden = true;
     if (orderQuoteInput) {
-      const totalAmt = Number(order.totalAmount || 0);
-      const subAmt = Number(order.subtotal || 0);
-      const baseAmt = existingShipping > 0 && totalAmt >= existingShipping
-        ? Math.round((totalAmt - existingShipping) * 100) / 100
-        : (subAmt > 0 ? subAmt : totalAmt);
+      const baseAmt = subAmtRaw > 0
+        ? subAmtRaw
+        : (existingShipping > 0 && totalAmtRaw >= existingShipping
+            ? Math.round((totalAmtRaw - existingShipping) * 100) / 100
+            : totalAmtRaw);
       orderQuoteInput.value = Number.isFinite(baseAmt) && baseAmt > 0 ? String(baseAmt) : "";
       initialOrderQuotePrice = orderQuoteInput.value;
     }
@@ -629,20 +666,28 @@
     const bookingNoteWrap = document.getElementById("bookingPriceChangeNoteWrap");
     const bookingNoteInput = document.getElementById("bookingPriceChangeNote");
     const isBookingPickup = String(booking.fulfillmentMethod || "").trim().toLowerCase() === "pickup";
+    const bookingMenuObj = booking.menu && typeof booking.menu === "object" ? booking.menu : {};
+    const existingBookingShip = isBookingPickup
+      ? 0
+      : Math.max(0, Number(bookingMenuObj.deliveryFee || 0));
     if (bookingFulfSelect) bookingFulfSelect.value = isBookingPickup ? "pickup" : "delivery";
-    if (bookingEtaInput) bookingEtaInput.value = (booking.menu && typeof booking.menu === "object" ? booking.menu.estimatedArrivalTime : "") || "";
-    if (bookingNoteInput) bookingNoteInput.value = (booking.menu && typeof booking.menu === "object" ? booking.menu.priceChangeNote : "") || DEFAULT_PRICE_CHANGE_NOTE;
+    if (bookingEtaInput) bookingEtaInput.value = bookingMenuObj.estimatedArrivalTime || "";
+    if (bookingNoteInput) bookingNoteInput.value = bookingMenuObj.priceChangeNote || buildDefaultPriceChangeNote(pkgTitle);
     if (bookingNoteWrap) bookingNoteWrap.hidden = true;
     if (quoteInput) {
-      quoteInput.value = booking.confirmedPrice != null ? String(booking.confirmedPrice) : (booking.total != null ? String(booking.total) : "");
+      const effBookTotal = booking.confirmedPrice != null ? Number(booking.confirmedPrice) : (booking.total != null ? Number(booking.total) : 0);
+      const baseBookAmt = existingBookingShip > 0 && effBookTotal >= existingBookingShip
+        ? Math.round((effBookTotal - existingBookingShip) * 100) / 100
+        : effBookTotal;
+      quoteInput.value = Number.isFinite(baseBookAmt) && baseBookAmt > 0 ? String(baseBookAmt) : "";
       initialBookingQuotePrice = quoteInput.value;
     }
     if (bookingShippingInput) {
-      bookingShippingInput.value = "0.00";
+      bookingShippingInput.value = String(existingBookingShip.toFixed(2));
     }
     updateBookingFinalTotalPreview();
     const bAddr = booking.deliveryAddress || [booking.customer?.address, booking.customer?.city, booking.customer?.postalCode].filter(Boolean).join(", ");
-    if (!isBookingPickup && bAddr) {
+    if (!isBookingPickup && existingBookingShip === 0 && bAddr) {
       fetch("/api/v1/public/shipping/quote", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1515,10 +1560,20 @@
     if (!el) return;
     const base = Math.max(0, Number(document.getElementById("orderQuotePrice")?.value) || 0);
     const ship = Math.max(0, Number(document.getElementById("orderShippingFee")?.value) || 0);
-    const total = Math.round((base + ship) * 100) / 100;
-    el.textContent = base > 0
-      ? `Final Total: ${formatMoney(total)} (Price ${formatMoney(base)} + Delivery Fee ${formatMoney(ship)})`
-      : "";
+    const disc = Math.max(0, Number(activeBackendOrder?.discountAmount || 0));
+    const ret = activeBackendOrder?.retouches && typeof activeBackendOrder.retouches === "object" ? activeBackendOrder.retouches : {};
+    const depPaid = Math.max(0, Number(ret.depositPaid || 0));
+    const total = Math.max(0, Math.round((Math.max(0, base - disc) + ship) * 100) / 100);
+    const rem = Math.max(0, Math.round((total - depPaid) * 100) / 100);
+    if (base > 0) {
+      const discText = disc > 0 ? ` − Discount ${formatMoney(disc)}` : "";
+      const partialHint = depPaid > 0
+        ? ` · Partial Payment Paid: −${formatMoney(depPaid)} → Auto Remaining Balance: ${formatMoney(rem)}`
+        : ` · Remaining Balance: ${formatMoney(rem)} (no partial payment yet)`;
+      el.textContent = `Final Total: ${formatMoney(total)} (Price ${formatMoney(base)}${discText} + Delivery Fee ${formatMoney(ship)})${partialHint}`;
+    } else {
+      el.textContent = "";
+    }
   }
 
   function updateBookingFinalTotalPreview() {
@@ -1526,10 +1581,18 @@
     if (!el) return;
     const base = Math.max(0, Number(document.getElementById("bookingQuotePrice")?.value) || 0);
     const ship = Math.max(0, Number(document.getElementById("bookingShippingFee")?.value) || 0);
+    const menuObj = activeBackendBooking?.menu && typeof activeBackendBooking.menu === "object" ? activeBackendBooking.menu : {};
+    const depPaid = Math.max(Number(activeBackendBooking?.deposit || 0) || 0, Number(menuObj.depositPaid || 0) || 0);
     const total = Math.round((base + ship) * 100) / 100;
-    el.textContent = base > 0
-      ? `Final Total: ${formatMoney(total)} (Price ${formatMoney(base)} + Delivery Fee ${formatMoney(ship)})`
-      : "";
+    const rem = Math.max(0, Math.round((total - depPaid) * 100) / 100);
+    if (base > 0) {
+      const partialHint = depPaid > 0
+        ? ` · Partial Payment Paid: −${formatMoney(depPaid)} → Auto Remaining Balance: ${formatMoney(rem)}`
+        : ` · Remaining Balance: ${formatMoney(rem)} (no partial payment yet)`;
+      el.textContent = `Final Total: ${formatMoney(total)} (Price ${formatMoney(base)} + Delivery Fee ${formatMoney(ship)})${partialHint}`;
+    } else {
+      el.textContent = "";
+    }
   }
 
   document.getElementById("orderQuotePrice")?.addEventListener("input", () => {
@@ -1539,8 +1602,9 @@
     const curVal = String(document.getElementById("orderQuotePrice")?.value || "").trim();
     const changed = Boolean(curVal && curVal !== initialOrderQuotePrice);
     if (wrap) wrap.hidden = !changed;
-    if (changed && noteInput && !noteInput.value.trim()) noteInput.value = DEFAULT_PRICE_CHANGE_NOTE;
+    if (changed && noteInput && !noteInput.value.trim()) noteInput.value = buildDefaultPriceChangeNote(getOrderItemDisplayName(activeBackendOrder));
   });
+  document.getElementById("orderShippingFee")?.addEventListener("input", updateOrderFinalTotalPreview);
   document.getElementById("bookingQuotePrice")?.addEventListener("input", () => {
     updateBookingFinalTotalPreview();
     const wrap = document.getElementById("bookingPriceChangeNoteWrap");
@@ -1548,8 +1612,10 @@
     const curVal = String(document.getElementById("bookingQuotePrice")?.value || "").trim();
     const changed = Boolean(curVal && curVal !== initialBookingQuotePrice);
     if (wrap) wrap.hidden = !changed;
-    if (changed && noteInput && !noteInput.value.trim()) noteInput.value = DEFAULT_PRICE_CHANGE_NOTE;
+    const pkgTitle = activeBackendBooking?.packageTitle || activeBackendBooking?.menu?.packageTitle || activeBackendBooking?.eventType || "selected package";
+    if (changed && noteInput && !noteInput.value.trim()) noteInput.value = buildDefaultPriceChangeNote(pkgTitle);
   });
+  document.getElementById("bookingShippingFee")?.addEventListener("input", updateBookingFinalTotalPreview);
 
   document.getElementById("orderFulfillmentSelect")?.addEventListener("change", async e => {
     const shipInput = document.getElementById("orderShippingFee");
@@ -1619,6 +1685,7 @@
         const body = {
           bookingStatus: nextStatus,
           fulfillmentMethod: fulfVal,
+          shippingFee: fulfVal === "pickup" ? 0 : shipAmt,
           estimatedArrivalTime: etaVal
         };
         if (quoteVal && Number(quoteVal) > 0) {
