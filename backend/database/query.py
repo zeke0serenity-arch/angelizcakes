@@ -5378,7 +5378,7 @@ def collection(resource_name: str):
                     int(offset),
                 )
                 total = await model.count(where=where or None)
-                return rows, total, []
+                return rows, total, [], {}
             items = await model.find_many(
                 where=where or None,
                 take=limit,

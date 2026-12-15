@@ -594,12 +594,10 @@ document.getElementById('quarterlyTaxYear')?.addEventListener('change', renderQu
 async function loadDashboardFromDb() {
   if (!window.ownerAdminApi) return;
   try {
-    const [ordersRes, customersRes, promosRes] = await Promise.all([
+    const settled = await Promise.allSettled([
       window.ownerAdminApi.getOrdersAndBookings(),
       window.ownerAdminApi.getCustomers(),
       window.ownerAdminApi.getPromotions(),
-    ]);
-    const [feedbackRes, lotsRes, galleryRes, branchesRes] = await Promise.all([
       window.ownerAdminApi.getFeedback(),
       window.ownerAdminApi.getInventoryLots(),
       galleryLoadedInitial
@@ -607,6 +605,19 @@ async function loadDashboardFromDb() {
         : window.ownerAdminApi.getPortfolioImages(GALLERY_PAGE_SIZE, (galleryPage - 1) * GALLERY_PAGE_SIZE),
       window.ownerAdminApi.getBranches(),
     ]);
+    const valOr = (res, fallback) => (res && res.status === 'fulfilled' && res.value !== undefined ? res.value : fallback);
+    const [sOrders, sCust, sPromos, sFb, sLots, sGallery, sBranches] = settled;
+    const allFailed = settled.every(s => s.status === 'rejected');
+    if (allFailed) throw sOrders.reason || new Error('Connection failed');
+    const ordersRes = valOr(sOrders, {});
+    const customersRes = valOr(sCust, {});
+    const promosRes = valOr(sPromos, {});
+    const feedbackRes = valOr(sFb, {});
+    const lotsRes = valOr(sLots, {});
+    const galleryRes = valOr(sGallery, null);
+    const branchesRes = valOr(sBranches, {});
+    const lotsFailed = sLots.status === 'rejected';
+    const galleryFailed = !galleryLoadedInitial && sGallery.status === 'rejected';
 
     const orders = Array.isArray(ordersRes.orders) ? ordersRes.orders : [];
     const customers = Array.isArray(customersRes.items) ? customersRes.items : [];
@@ -723,7 +734,9 @@ async function loadDashboardFromDb() {
         .filter(l => l.daysLeft <= 1)
         .sort((a, b) => a.daysLeft - b.daysLeft)
         .slice(0, 8);
-      if (!soonLots.length) {
+      if (lotsFailed) {
+        expBody.innerHTML = `<tr><td colspan="4" role="alert" style="color:#a61d24;">Could not load expiring inventory lots.</td></tr>`;
+      } else if (!soonLots.length) {
         expBody.innerHTML = '<tr><td colspan="4" class="muted">No inventory lots expiring within 1 day.</td></tr>';
       } else {
         expBody.replaceChildren(...soonLots.map(l => {
@@ -740,7 +753,12 @@ async function loadDashboardFromDb() {
       }
     }
 
-    if (portfolio !== null) {
+    if (galleryFailed) {
+      const grid = document.getElementById('galleryGrid');
+      if (grid) {
+        grid.innerHTML = `<p role="alert" style="color:#a61d24;">Error loading portfolio images: ${String(sGallery.reason?.message || 'Connection failed').replace(/[<>&]/g, '')}</p>`;
+      }
+    } else if (portfolio !== null) {
       renderPortfolioGallery(portfolio, galleryRes.total ?? portfolio.length);
     }
 
