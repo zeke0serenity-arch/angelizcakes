@@ -340,12 +340,28 @@
     if (orderNoteInput) orderNoteInput.value = orderRetObj.priceChangeNote || buildDefaultPriceChangeNote(getOrderItemDisplayName(order));
     if (orderNoteWrap) orderNoteWrap.hidden = true;
     if (orderQuoteInput) {
-      const baseAmt = subAmtRaw > 0
-        ? subAmtRaw
-        : (existingShipping > 0 && totalAmtRaw >= existingShipping
-            ? Math.round((totalAmtRaw - existingShipping) * 100) / 100
-            : totalAmtRaw);
-      orderQuoteInput.value = Number.isFinite(baseAmt) && baseAmt > 0 ? String(baseAmt) : "";
+      const depPaidRaw = Math.max(0, Number(orderRetObj.depositPaid || 0));
+      const orderPriceLabel = document.getElementById("orderQuotePriceLabel");
+      if (depPaidRaw > 0) {
+        const discountedBase = totalAmtRaw > 0
+          ? Math.max(0, Math.round((totalAmtRaw - existingShipping) * 100) / 100)
+          : Math.max(0, Math.round((subAmtRaw - discAmtRaw) * 100) / 100);
+        const remBaseAmt = Math.max(0, Math.round((discountedBase - depPaidRaw) * 100) / 100);
+        if (orderPriceLabel) orderPriceLabel.textContent = "Remaining Balance (₱) + extra fees";
+        orderQuoteInput.min = "0";
+        orderQuoteInput.placeholder = "Remaining Balance (₱)";
+        orderQuoteInput.value = Number.isFinite(remBaseAmt) ? String(remBaseAmt) : "0";
+      } else {
+        const baseAmt = subAmtRaw > 0
+          ? subAmtRaw
+          : (existingShipping > 0 && totalAmtRaw >= existingShipping
+              ? Math.round((totalAmtRaw - existingShipping) * 100) / 100
+              : totalAmtRaw);
+        if (orderPriceLabel) orderPriceLabel.textContent = "Price (₱) + extra fees";
+        orderQuoteInput.min = "1";
+        orderQuoteInput.placeholder = "Price (₱)";
+        orderQuoteInput.value = Number.isFinite(baseAmt) && baseAmt > 0 ? String(baseAmt) : "";
+      }
       initialOrderQuotePrice = orderQuoteInput.value;
     }
     if (orderShippingInput) {
@@ -679,7 +695,20 @@
       const baseBookAmt = existingBookingShip > 0 && effBookTotal >= existingBookingShip
         ? Math.round((effBookTotal - existingBookingShip) * 100) / 100
         : effBookTotal;
-      quoteInput.value = Number.isFinite(baseBookAmt) && baseBookAmt > 0 ? String(baseBookAmt) : "";
+      const depPaidBook = Math.max(Number(booking.deposit || 0) || 0, Number(bookingMenuObj.depositPaid || 0) || 0);
+      const bookingPriceLabel = document.getElementById("bookingQuotePriceLabel");
+      if (depPaidBook > 0) {
+        const remBookBase = Math.max(0, Math.round((baseBookAmt - depPaidBook) * 100) / 100);
+        if (bookingPriceLabel) bookingPriceLabel.textContent = "Remaining Balance (₱) + extra fees";
+        quoteInput.min = "0";
+        quoteInput.placeholder = "Remaining Balance (₱)";
+        quoteInput.value = Number.isFinite(remBookBase) ? String(remBookBase) : "0";
+      } else {
+        if (bookingPriceLabel) bookingPriceLabel.textContent = "Price (₱) + extra fees";
+        quoteInput.min = "1";
+        quoteInput.placeholder = "Price (₱)";
+        quoteInput.value = Number.isFinite(baseBookAmt) && baseBookAmt > 0 ? String(baseBookAmt) : "";
+      }
       initialBookingQuotePrice = quoteInput.value;
     }
     if (bookingShippingInput) {
@@ -1558,19 +1587,24 @@
   function updateOrderFinalTotalPreview() {
     const el = document.getElementById("orderQuoteFinalTotal");
     if (!el) return;
-    const base = Math.max(0, Number(document.getElementById("orderQuotePrice")?.value) || 0);
+    const rawStr = String(document.getElementById("orderQuotePrice")?.value ?? "").trim();
+    const inputVal = Math.max(0, Number(rawStr) || 0);
     const ship = Math.max(0, Number(document.getElementById("orderShippingFee")?.value) || 0);
     const disc = Math.max(0, Number(activeBackendOrder?.discountAmount || 0));
     const ret = activeBackendOrder?.retouches && typeof activeBackendOrder.retouches === "object" ? activeBackendOrder.retouches : {};
     const depPaid = Math.max(0, Number(ret.depositPaid || 0));
-    const total = Math.max(0, Math.round((Math.max(0, base - disc) + ship) * 100) / 100);
-    const rem = Math.max(0, Math.round((total - depPaid) * 100) / 100);
-    if (base > 0) {
+    const payBucket = normalizePaymentBucket(activeBackendOrder?.paymentStatus);
+    if (depPaid > 0 && rawStr !== "") {
+      const remDue = Math.max(0, Math.round((inputVal + ship) * 100) / 100);
+      const total = Math.max(0, Math.round((depPaid + inputVal + ship) * 100) / 100);
+      const discNote = disc > 0 ? ` · Discount applied: −${formatMoney(disc)}` : "";
+      el.textContent = payBucket === "paid"
+        ? `Paid in Full · Final Total: ${formatMoney(total)} (Partial Payment Paid ${formatMoney(depPaid)} + Balance ${formatMoney(inputVal)} + Delivery Fee ${formatMoney(ship)})${discNote}`
+        : `Auto Remaining Balance Due: ${formatMoney(remDue)} (Balance ${formatMoney(inputVal)} + Delivery Fee ${formatMoney(ship)}) · Partial Payment Paid: ${formatMoney(depPaid)} · Final Total: ${formatMoney(total)}${discNote}`;
+    } else if (inputVal > 0) {
+      const total = Math.max(0, Math.round((Math.max(0, inputVal - disc) + ship) * 100) / 100);
       const discText = disc > 0 ? ` − Discount ${formatMoney(disc)}` : "";
-      const partialHint = depPaid > 0
-        ? ` · Partial Payment Paid: −${formatMoney(depPaid)} → Auto Remaining Balance: ${formatMoney(rem)}`
-        : ` · Remaining Balance: ${formatMoney(rem)} (no partial payment yet)`;
-      el.textContent = `Final Total: ${formatMoney(total)} (Price ${formatMoney(base)}${discText} + Delivery Fee ${formatMoney(ship)})${partialHint}`;
+      el.textContent = `Final Total: ${formatMoney(total)} (Price ${formatMoney(inputVal)}${discText} + Delivery Fee ${formatMoney(ship)}) · Remaining Balance: ${formatMoney(total)} (no partial payment yet)`;
     } else {
       el.textContent = "";
     }
@@ -1579,17 +1613,21 @@
   function updateBookingFinalTotalPreview() {
     const el = document.getElementById("bookingQuoteFinalTotal");
     if (!el) return;
-    const base = Math.max(0, Number(document.getElementById("bookingQuotePrice")?.value) || 0);
+    const rawStr = String(document.getElementById("bookingQuotePrice")?.value ?? "").trim();
+    const inputVal = Math.max(0, Number(rawStr) || 0);
     const ship = Math.max(0, Number(document.getElementById("bookingShippingFee")?.value) || 0);
     const menuObj = activeBackendBooking?.menu && typeof activeBackendBooking.menu === "object" ? activeBackendBooking.menu : {};
     const depPaid = Math.max(Number(activeBackendBooking?.deposit || 0) || 0, Number(menuObj.depositPaid || 0) || 0);
-    const total = Math.round((base + ship) * 100) / 100;
-    const rem = Math.max(0, Math.round((total - depPaid) * 100) / 100);
-    if (base > 0) {
-      const partialHint = depPaid > 0
-        ? ` · Partial Payment Paid: −${formatMoney(depPaid)} → Auto Remaining Balance: ${formatMoney(rem)}`
-        : ` · Remaining Balance: ${formatMoney(rem)} (no partial payment yet)`;
-      el.textContent = `Final Total: ${formatMoney(total)} (Price ${formatMoney(base)} + Delivery Fee ${formatMoney(ship)})${partialHint}`;
+    const payBucket = normalizePaymentBucket(activeBackendBooking?.paymentStatus);
+    if (depPaid > 0 && rawStr !== "") {
+      const remDue = Math.max(0, Math.round((inputVal + ship) * 100) / 100);
+      const total = Math.max(0, Math.round((depPaid + inputVal + ship) * 100) / 100);
+      el.textContent = payBucket === "paid"
+        ? `Paid in Full · Final Total: ${formatMoney(total)} (Partial Payment Paid ${formatMoney(depPaid)} + Balance ${formatMoney(inputVal)} + Delivery Fee ${formatMoney(ship)})`
+        : `Auto Remaining Balance Due: ${formatMoney(remDue)} (Balance ${formatMoney(inputVal)} + Delivery Fee ${formatMoney(ship)}) · Partial Payment Paid: ${formatMoney(depPaid)} · Final Total: ${formatMoney(total)}`;
+    } else if (inputVal > 0) {
+      const total = Math.round((inputVal + ship) * 100) / 100;
+      el.textContent = `Final Total: ${formatMoney(total)} (Price ${formatMoney(inputVal)} + Delivery Fee ${formatMoney(ship)}) · Remaining Balance: ${formatMoney(total)} (no partial payment yet)`;
     } else {
       el.textContent = "";
     }
@@ -1688,7 +1726,13 @@
           shippingFee: fulfVal === "pickup" ? 0 : shipAmt,
           estimatedArrivalTime: etaVal
         };
-        if (quoteVal && Number(quoteVal) > 0) {
+        const bookMenu = activeBackendBooking?.menu && typeof activeBackendBooking.menu === "object" ? activeBackendBooking.menu : {};
+        const bookDepPaid = Math.max(Number(activeBackendBooking?.deposit || 0) || 0, Number(bookMenu.depositPaid || 0) || 0);
+        if (bookDepPaid > 0 && quoteVal !== "" && Number.isFinite(Number(quoteVal)) && Number(quoteVal) >= 0) {
+          body.remainingBalance = Math.round(Number(quoteVal) * 100) / 100;
+          body.confirmedPrice = Math.round((bookDepPaid + Number(quoteVal) + (fulfVal === "pickup" ? 0 : shipAmt)) * 100) / 100;
+          body.priceStatus = "confirmed";
+        } else if (quoteVal && Number(quoteVal) > 0) {
           body.confirmedPrice = Math.round((Number(quoteVal) + (fulfVal === "pickup" ? 0 : shipAmt)) * 100) / 100;
           body.priceStatus = "confirmed";
         }
@@ -1758,7 +1802,12 @@
           shippingFee: isPickup ? 0 : shipAmt,
           estimatedArrivalTime: etaVal
         };
-        if (quoteVal && Number(quoteVal) > 0) {
+        const orderRet = activeBackendOrder?.retouches && typeof activeBackendOrder.retouches === "object" ? activeBackendOrder.retouches : {};
+        const orderDepPaid = Math.max(0, Number(orderRet.depositPaid || 0));
+        if (orderDepPaid > 0 && quoteVal !== "" && Number.isFinite(Number(quoteVal)) && Number(quoteVal) >= 0) {
+          body.remainingBalance = Math.round(Number(quoteVal) * 100) / 100;
+          body.totalAmount = Math.round((orderDepPaid + Number(quoteVal) + (isPickup ? 0 : shipAmt)) * 100) / 100;
+        } else if (quoteVal && Number(quoteVal) > 0) {
           body.basePrice = Number(quoteVal);
           body.totalAmount = Math.round((Number(quoteVal) + (isPickup ? 0 : shipAmt)) * 100) / 100;
         }

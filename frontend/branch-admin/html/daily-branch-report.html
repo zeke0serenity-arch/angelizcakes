@@ -152,61 +152,6 @@
   </form>
 </div>
 
-<section class="sbr-card" style="margin-top:24px;">
-  <div class="sbr-card-head">
-    <div>
-      <h2 class="sbr-card-title">Submitted Daily Branch Reports</h2>
-      <p class="sbr-card-sub">Summary of reports submitted by this branch — click View for full details.</p>
-    </div>
-    <span class="sbr-count" id="branchSubmittedReportCount">0 reports</span>
-  </div>
-  <div class="sbr-table-wrap">
-    <table class="sbr-table">
-      <thead>
-        <tr>
-          <th>Report ID</th>
-          <th>Date</th>
-          <th>Products</th>
-          <th>Delivered</th>
-          <th>Sold</th>
-          <th>Waste</th>
-          <th>Expired</th>
-          <th>Status</th>
-          <th>Action</th>
-        </tr>
-      </thead>
-      <tbody id="branchSubmittedReportRows">
-        <tr><td colspan="9" class="sbr-empty">Loading submitted reports…</td></tr>
-      </tbody>
-    </table>
-  </div>
-</section>
-
-<div class="sbr-modal-overlay" id="branchReportViewModal" role="dialog" aria-modal="true" aria-labelledby="brViewTitle">
-  <div class="sbr-modal" role="document">
-    <div class="sbr-modal-head">
-      <div class="sbr-modal-head-top">
-        <div>
-          <h2 class="sbr-modal-title" id="brViewTitle">
-            <svg class="sbr-ico" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
-            Branch Report Details
-          </h2>
-          <p class="sbr-modal-sub">Full daily inventory report submitted by this branch.</p>
-        </div>
-        <button type="button" class="sbr-modal-close" id="brViewCloseTop" aria-label="Close">×</button>
-      </div>
-      <div class="sbr-modal-meta" id="brViewMeta"></div>
-    </div>
-    <div class="sbr-modal-body" id="brViewContent"></div>
-    <div class="sbr-modal-foot">
-      <div class="sbr-modal-foot-meta" id="brViewFootMeta"></div>
-      <div class="sbr-modal-foot-actions">
-        <button type="button" class="sbr-btn" id="brViewCloseFoot">Close</button>
-      </div>
-    </div>
-  </div>
-</div>
-
 <div class="success-overlay" id="successOverlay">
   <div class="success-card">
     <div class="success-icon">

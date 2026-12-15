@@ -14,10 +14,11 @@
   }
 
   function isRegisteredThisMonth(dateVal) {
+    const now = new Date();
     const date = dateVal ? new Date(dateVal) : null;
     if (!date || Number.isNaN(date.getTime())) return false;
-    return date.getFullYear() === currentDate.getFullYear()
-      && date.getMonth() === currentDate.getMonth();
+    return date.getFullYear() === now.getFullYear()
+      && date.getMonth() === now.getMonth();
   }
 
   function makeCell(text, className) {
@@ -27,17 +28,37 @@
     return cell;
   }
 
+  function applySearchFilter() {
+    const query = (accountSearch?.value || '').trim().toLowerCase();
+    let visibleRows = 0;
+
+    rows.forEach(row => {
+      const searchableText = Array.from(row.cells)
+        .map(cell => cell.textContent.toLowerCase())
+        .join(' ');
+      const matches = !query || searchableText.includes(query);
+      row.hidden = !matches;
+      if (matches) visibleRows += 1;
+    });
+
+    if (emptyRow) {
+      emptyRow.innerHTML = `<td colspan="5" class="muted">${rows.length ? 'No registered accounts match your search.' : 'No customer accounts found.'}</td>`;
+      emptyRow.hidden = visibleRows > 0;
+    }
+  }
+
   function renderCustomers(customers) {
     accountRows.querySelectorAll('tr[data-account-row]').forEach(tr => tr.remove());
     rows = customers.map(customer => {
       const row = document.createElement('tr');
       row.dataset.accountRow = '';
+      const fullAddress = [customer.address, customer.city, customer.postalCode].filter(Boolean).join(', ') || 'Not provided';
       row.append(
         makeCell(customer.name || 'Unnamed Customer', 'strong'),
         makeCell(customer.email || '—'),
-        makeCell(formatDate(customer.createdAt)),
+        makeCell(formatDate(customer.createdAt || customer.customerSince)),
         makeCell(customer.phone || 'Not provided'),
-        makeCell(customer.address || 'Not provided')
+        makeCell(fullAddress)
       );
       accountRows.insertBefore(row, emptyRow);
       return row;
@@ -45,10 +66,9 @@
 
     document.getElementById('kpiTotal').textContent = String(customers.length);
     document.getElementById('kpiNew').textContent = String(
-      customers.filter(customer => isRegisteredThisMonth(customer.createdAt)).length
+      customers.filter(customer => isRegisteredThisMonth(customer.createdAt || customer.customerSince)).length
     );
-    emptyRow.innerHTML = '<td colspan="5" class="muted">No customer accounts found.</td>';
-    emptyRow.hidden = rows.length > 0;
+    applySearchFilter();
   }
 
   async function loadCustomersFromDb() {
@@ -65,21 +85,7 @@
     }
   }
 
-  accountSearch.addEventListener('input', () => {
-    const query = accountSearch.value.trim().toLowerCase();
-    let visibleRows = 0;
-
-    rows.forEach(row => {
-      const searchableText = Array.from(row.cells)
-        .map(cell => cell.textContent.toLowerCase())
-        .join(' ');
-      const matches = searchableText.includes(query);
-      row.hidden = !matches;
-      if (matches) visibleRows += 1;
-    });
-
-    emptyRow.hidden = visibleRows > 0;
-  });
+  accountSearch?.addEventListener('input', applySearchFilter);
 
   window.refreshBranchCustomers = loadCustomersFromDb;
   loadCustomersFromDb();

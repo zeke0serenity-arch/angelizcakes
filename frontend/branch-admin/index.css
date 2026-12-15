@@ -44,14 +44,14 @@
 #ownerAdminViewMount .table-card,
 #ownerAdminViewMount .card,
 #ownerAdminViewMount .daily-report-page .report-shell,
-#ownerAdminViewMount .daily-report-page .sbr-card {
+#ownerAdminViewMount .sbr-card {
   border-radius: 20px;
   border-color: #F5D5DE;
   box-shadow: 0 4px 20px rgba(212, 122, 151, 0.06);
 }
 
 #ownerAdminViewMount .daily-report-page .report-shell,
-#ownerAdminViewMount .daily-report-page .sbr-card {
+#ownerAdminViewMount .sbr-card {
   max-width: 100% !important;
 }
 
@@ -76,7 +76,8 @@
   #ownerAdminViewMount .panel,
   #ownerAdminViewMount .section-card,
   #ownerAdminViewMount .table-card,
-  #ownerAdminViewMount .card {
+  #ownerAdminViewMount .card,
+  #ownerAdminViewMount .sbr-card {
     border-radius: 16px;
   }
 }

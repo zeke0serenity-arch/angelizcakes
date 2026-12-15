@@ -5317,7 +5317,8 @@ def collection(resource_name: str):
         branch_filter = _branch_filter_for_model(resource["model"], branch_id)
         if branch_id is not None and not branch_filter and identity["role"] == "admin":
             return _json_error("This resource is not available in a branch context", 403)
-        where.update(branch_filter)
+        if resource["model"] != "customer":
+            where.update(branch_filter)
         registered_only_customers = (
             resource["model"] == "customer"
             and request.args.get("registeredOnly") == "true"
@@ -5399,15 +5400,62 @@ def collection(resource_name: str):
                 include=None if registered_only_customers else include,
             )
             total = await model.count(where=where or None)
+            customer_stats_map: dict[int, dict[str, Any]] = {}
+            if resource["model"] == "customer" and items and identity["role"] == "super_admin":
+                cust_ids = [item.id for item in items if getattr(item, "id", None) is not None]
+                email_to_cid = {
+                    str(item.email).strip().lower(): item.id
+                    for item in items
+                    if getattr(item, "email", None)
+                }
+                for cid in cust_ids:
+                    customer_stats_map[cid] = {"orderCount": 0, "totalSpent": Decimal("0.00"), "lastOrderDate": None}
+                if cust_ids:
+                    cust_orders = await client.order.find_many(
+                        where={"customerId": {"in": cust_ids}},
+                    )
+                    for o in cust_orders:
+                        st_lc = str(getattr(o, "status", "") or "").strip().lower()
+                        if st_lc in {"cancelled", "canceled"}:
+                            continue
+                        st_rec = customer_stats_map.get(o.customerId)
+                        if st_rec is None:
+                            continue
+                        st_rec["orderCount"] += 1
+                        st_rec["totalSpent"] += Decimal(str(getattr(o, "totalAmount", 0) or 0))
+                        odt = getattr(o, "createdAt", None) or getattr(o, "orderDate", None)
+                        if odt is not None and (st_rec["lastOrderDate"] is None or str(odt) > str(st_rec["lastOrderDate"])):
+                            st_rec["lastOrderDate"] = odt
+                if email_to_cid:
+                    cust_bookings = await client.cateringbooking.find_many(
+                        where={"email": {"in": list(email_to_cid.keys())}},
+                    )
+                    for b in cust_bookings:
+                        st_lc = str(getattr(b, "status", "") or "").strip().lower()
+                        bst_lc = str(getattr(b, "bookingStatus", "") or "").strip().lower()
+                        if st_lc in {"cancelled", "canceled"} or bst_lc in {"cancelled", "canceled"}:
+                            continue
+                        cid = getattr(b, "customerId", None) or email_to_cid.get(str(getattr(b, "email", "") or "").strip().lower())
+                        st_rec = customer_stats_map.get(cid)
+                        if st_rec is None:
+                            continue
+                        st_rec["orderCount"] += 1
+                        amt = getattr(b, "confirmedPrice", None)
+                        if amt is None:
+                            amt = getattr(b, "total", 0)
+                        st_rec["totalSpent"] += Decimal(str(amt or 0))
+                        bdt = getattr(b, "createdAt", None) or getattr(b, "eventDate", None)
+                        if bdt is not None and (st_rec["lastOrderDate"] is None or str(bdt) > str(st_rec["lastOrderDate"])):
+                            st_rec["lastOrderDate"] = bdt
             product_images = (
                 await _load_product_images(client, [item.id for item in items])
                 if resource["model"] == "product"
                 else []
             )
-            return items, total, product_images
+            return items, total, product_images, customer_stats_map
 
         try:
-            items, total, product_images = _db(find_many)
+            items, total, product_images, customer_stats_map = _db(find_many)
             serialized_items = _serialize(items)
             if resource["model"] == "product":
                 _add_product_image_urls(
@@ -5417,6 +5465,12 @@ def collection(resource_name: str):
             elif resource["model"] == "customer":
                 for item in serialized_items:
                     _strip_customer_secrets(item)
+                    live_st = customer_stats_map.get(item.get("id"))
+                    if live_st is not None:
+                        item["orderCount"] = int(live_st["orderCount"])
+                        item["totalSpent"] = float(live_st["totalSpent"].quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+                        if live_st["lastOrderDate"] is not None:
+                            item["lastOrderDate"] = _serialize(live_st["lastOrderDate"])
             elif resource["model"] in {"order", "customcakerequest", "cateringbooking"}:
                 for item in serialized_items:
                     customer = item.get("customer")
@@ -6230,7 +6284,7 @@ def update_owner_order_status(order_id: int):
 
     production_status = data.get("productionStatus")
     status = data.get("status")
-    has_price_update = any(k in data and data.get(k) not in (None, "") for k in ("basePrice", "totalAmount", "confirmedAmount"))
+    has_price_update = any(k in data and data.get(k) not in (None, "") for k in ("basePrice", "totalAmount", "confirmedAmount", "remainingBalance"))
     has_fulfillment_update = "isPickup" in data or "deliveryAddress" in data
     has_eta_update = "estimatedArrivalTime" in data
     has_note_update = "priceChangeNote" in data
@@ -6267,6 +6321,15 @@ def update_owner_order_status(order_id: int):
                 raise ValueError
         except (InvalidOperation, TypeError, ValueError):
             return _json_error("shippingFee must be a valid non-negative number", 400)
+
+    parsed_remaining_balance = None
+    if data.get("remainingBalance") not in (None, ""):
+        try:
+            parsed_remaining_balance = Decimal(str(data.get("remainingBalance"))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            if not parsed_remaining_balance.is_finite() or parsed_remaining_balance < 0:
+                raise ValueError
+        except (InvalidOperation, TypeError, ValueError):
+            return _json_error("remainingBalance must be a valid non-negative number", 400)
 
     parsed_base_price = None
     if data.get("basePrice") not in (None, ""):
@@ -6345,7 +6408,25 @@ def update_owner_order_status(order_id: int):
                 if inferred_ship > Decimal("0.00"):
                     existing_ship = inferred_ship.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         effective_ship = Decimal("0.00") if next_is_pickup else (parsed_shipping_fee if parsed_shipping_fee is not None else existing_ship)
-        if parsed_base_price is not None:
+        existing_retouches_pre = existing.retouches if isinstance(existing.retouches, dict) else {}
+        try:
+            pre_deposit_paid = max(Decimal("0.00"), Decimal(str(existing_retouches_pre.get("depositPaid") or 0)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+        except Exception:
+            pre_deposit_paid = Decimal("0.00")
+        if parsed_remaining_balance is not None and pre_deposit_paid > 0:
+            prev_disc = max(Decimal("0.00"), Decimal(str(existing.discountAmount or 0)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+            new_total = max(
+                Decimal("0.00"),
+                (pre_deposit_paid + parsed_remaining_balance + effective_ship).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+            )
+            new_subtotal = max(
+                Decimal("0.00"),
+                (pre_deposit_paid + parsed_remaining_balance + prev_disc).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+            )
+            update_payload["subtotal"] = new_subtotal
+            update_payload["discountAmount"] = prev_disc
+            update_payload["totalAmount"] = new_total
+        elif parsed_base_price is not None:
             active_promos = await client.promotion.find_many(where={"isActive": True})
             promo_targets: list[str] = []
             for it in (existing.items or []):
@@ -6729,18 +6810,20 @@ def update_owner_booking_status(booking_id: str):
     booking_status = data.get("bookingStatus")
     status = data.get("status")
     confirmed_price = data.get("confirmedPrice")
+    remaining_balance_raw = data.get("remainingBalance")
     price_status = data.get("priceStatus")
     has_fulfillment_update = "fulfillmentMethod" in data or "deliveryAddress" in data
     has_eta_update = "estimatedArrivalTime" in data
     has_note_update = "priceChangeNote" in data
 
-    if not is_super_admin and (confirmed_price is not None or price_status is not None):
+    if not is_super_admin and (confirmed_price is not None or remaining_balance_raw is not None or price_status is not None):
         return _json_error("Only owner administrators can confirm booking prices", 403)
 
     if (
         booking_status is None
         and status is None
         and confirmed_price is None
+        and remaining_balance_raw is None
         and not has_fulfillment_update
         and not has_eta_update
         and not has_note_update
@@ -6771,6 +6854,15 @@ def update_owner_booking_status(booking_id: str):
             update_payload["priceStatus"] = price_status or "confirmed"
         except (InvalidOperation, TypeError, ValueError):
             return _json_error("confirmedPrice must be a valid non-negative amount", 400)
+
+    parsed_booking_remaining: Decimal | None = None
+    if remaining_balance_raw is not None and remaining_balance_raw != "":
+        try:
+            parsed_booking_remaining = Decimal(str(remaining_balance_raw)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            if not parsed_booking_remaining.is_finite() or parsed_booking_remaining < 0:
+                raise ValueError
+        except (InvalidOperation, TypeError, ValueError):
+            return _json_error("remainingBalance must be a valid non-negative amount", 400)
 
     price_change_note = str(data.get("priceChangeNote") or "").strip()[:1200] if has_note_update else None
     eta_text = str(data.get("estimatedArrivalTime") or "").strip()[:120] if has_eta_update else None
@@ -6837,13 +6929,6 @@ def update_owner_booking_status(booking_id: str):
                 merged_menu["deliveryFee"] = str(parsed_booking_ship)
             update_payload["menu"] = Json(merged_menu)
 
-        if confirmed_price is not None and confirmed_price != "" and prev_status == "pending" and "status" not in update_payload:
-            update_payload["status"] = "confirmed"
-            if "bookingStatus" not in update_payload:
-                update_payload["bookingStatus"] = "Confirmed"
-
-        next_status_lc = str(update_payload.get("status") or prev_status).strip().lower()
-        next_bstatus_lc = str(update_payload.get("bookingStatus") or prev_bstatus).strip().lower()
         existing_menu_cash = existing.menu if isinstance(existing.menu, dict) else {}
         try:
             booking_dep_paid = max(
@@ -6852,6 +6937,25 @@ def update_owner_booking_status(booking_id: str):
             )
         except Exception:
             booking_dep_paid = Decimal("0.00")
+        if parsed_booking_remaining is not None and booking_dep_paid > 0:
+            next_fm_for_rem = str(update_payload.get("fulfillmentMethod") or existing.fulfillmentMethod or "").strip().lower()
+            try:
+                prev_book_ship = max(Decimal("0.00"), Decimal(str(existing_menu_cash.get("deliveryFee") or 0)))
+            except Exception:
+                prev_book_ship = Decimal("0.00")
+            eff_book_ship = Decimal("0.00") if next_fm_for_rem == "pickup" else (parsed_booking_ship if parsed_booking_ship is not None else prev_book_ship)
+            rem_total_dec = (booking_dep_paid + parsed_booking_remaining + eff_book_ship).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            update_payload["confirmedPrice"] = rem_total_dec
+            update_payload["total"] = rem_total_dec
+            update_payload["priceStatus"] = price_status or "confirmed"
+
+        if (confirmed_price not in (None, "") or parsed_booking_remaining is not None) and prev_status == "pending" and "status" not in update_payload:
+            update_payload["status"] = "confirmed"
+            if "bookingStatus" not in update_payload:
+                update_payload["bookingStatus"] = "Confirmed"
+
+        next_status_lc = str(update_payload.get("status") or prev_status).strip().lower()
+        next_bstatus_lc = str(update_payload.get("bookingStatus") or prev_bstatus).strip().lower()
         eff_booking_total = Decimal(str(
             update_payload.get("confirmedPrice")
             if update_payload.get("confirmedPrice") is not None
@@ -6908,8 +7012,7 @@ def update_owner_booking_status(booking_id: str):
         price_confirmed_now = (not became_ready) and (
             became_confirmed
             or (
-                confirmed_price is not None
-                and confirmed_price != ""
+                (confirmed_price not in (None, "") or parsed_booking_remaining is not None)
                 and (not prev_was_price_confirmed or prev_confirmed_num != new_confirmed_num)
             )
         )
@@ -6956,6 +7059,7 @@ def update_owner_booking_status(booking_id: str):
             requested_time=str(serialized.get("eventTime") or ""),
             fulfillment=str(serialized.get("fulfillmentMethod") or ""),
             deposit_paid=b_dep_paid,
+            delivery_fee=b_menu.get("deliveryFee"),
             is_package=True,
         )
     return jsonify({"item": serialized, "readyEmailSent": ready_email_sent, "emailSent": email_sent})

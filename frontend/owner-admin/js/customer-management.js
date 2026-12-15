@@ -53,12 +53,13 @@
 
       const sym = window.angelizCurrencySymbol || '₱';
       const totalSpentVal = Number(c.totalSpent || 0);
+      const fullAddress = [c.address, c.city, c.postalCode].filter(Boolean).join(', ') || 'Not provided';
       tr.append(
         makeCell(c.name || 'Unnamed Customer', 'strong'),
         makeCell(c.email || '—'),
         makeCell(formatDate(c.createdAt || c.customerSince)),
         makeCell(c.phone || 'Not provided'),
-        makeCell(c.address || 'Not provided'),
+        makeCell(fullAddress),
         makeCell(String(Number(c.orderCount || 0))),
         makeCell(`${sym}${totalSpentVal.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`),
         makeCell(formatDate(c.lastOrderDate)),
