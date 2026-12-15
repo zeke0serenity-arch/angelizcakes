@@ -1797,7 +1797,7 @@ def receive_branch_inventory():
         return _json_error("Received and expiry dates must be valid ISO dates", 400)
     if expires_at and expires_at < received_at:
         return _json_error("Expiry date cannot be before the received date", 400)
-    today_iso = date.today().isoformat()
+    today_iso = datetime.now(timezone(timedelta(hours=8))).date().isoformat()
     if received_at > today_iso:
         return _json_error("Delivery received date cannot be in the future", 400)
     if expires_at and expires_at < today_iso:
@@ -1844,21 +1844,38 @@ def receive_branch_inventory():
             if identity.get("role") == "admin":
                 req_notifs = await transaction.notification.find_many(
                     where={
-                        "branchId": branch_id,
-                        "categoryKey": "stock_request",
+                        "id": {"startswith": "stock-req-"},
                     },
                     order={"createdAt": "desc"},
-                    take=100,
+                    take=200,
                 )
                 prod_name_lc = str(product.name or "").strip().lower()
+                prod_sku_lc = str(product.sku or "").strip().lower()
                 approved_qtys: list[int] = []
                 for rn in req_notifs:
                     det = rn.details if isinstance(rn.details, dict) else {}
+                    src_id = det.get("sourceBranchId")
+                    try:
+                        src_id_int = int(src_id) if src_id not in (None, "") else None
+                    except (TypeError, ValueError):
+                        src_id_int = None
+                    if src_id_int is not None:
+                        if src_id_int != branch_id:
+                            continue
+                    elif rn.branchId != branch_id:
+                        continue
                     if str(det.get("status") or "").strip().lower() != "approved":
                         continue
                     det_pid = det.get("productId")
+                    det_pid_str = str(det_pid).strip() if det_pid is not None else ""
                     det_pname = str(det.get("productName") or "").strip().lower()
-                    pid_match = det_pid is not None and str(det_pid) == str(product.id)
+                    pid_match = bool(
+                        det_pid_str
+                        and (
+                            det_pid_str == str(product.id)
+                            or (prod_sku_lc and det_pid_str.lower() == prod_sku_lc)
+                        )
+                    )
                     name_match = bool(prod_name_lc and det_pname == prod_name_lc)
                     if pid_match or name_match:
                         try:
@@ -10301,6 +10318,9 @@ def list_stock_requests():
                 "isRead": n.isRead,
                 "details": d,
                 "status": d.get("status") or ("Reviewed" if n.isRead else "Pending"),
+                "isOwnRequest": True if is_super_admin else (
+                    (src_id == branch_id) if src_id is not None else (n.branchId == branch_id)
+                ),
                 "sourceBranchId": src_id,
                 "sourceBranchName": d.get("sourceBranchName") or "Branch",
                 "targetBranchId": tgt_id,

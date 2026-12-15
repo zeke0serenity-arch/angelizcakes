@@ -163,9 +163,18 @@
       <div class="subhead">Products Received</div>
 
       <div class="add-row">
-        <select class="inp" id="delProduct"></select>
-        <input class="inp" type="number" id="delQty" min="1" step="1" placeholder="Qty">
-        <input class="inp" type="date" id="delExpiry" title="Expiry date">
+        <div class="field add-field add-field-product">
+          <label for="delProduct">Product</label>
+          <select class="inp" id="delProduct"></select>
+        </div>
+        <div class="field add-field add-field-qty">
+          <label for="delQty">Quantity</label>
+          <input class="inp" type="number" id="delQty" min="1" step="1" placeholder="Qty">
+        </div>
+        <div class="field add-field add-field-expiry">
+          <label for="delExpiry">Expiry Date</label>
+          <input class="inp" type="date" id="delExpiry" title="Expiry date">
+        </div>
         <button type="button" class="btn-ghost" id="addItemBtn">Add</button>
       </div>
 

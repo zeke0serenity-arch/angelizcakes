@@ -357,6 +357,7 @@
   function getMaxApprovedStockForProduct(product) {
     if (!product) return 0;
     const approved = (branchStockRequests || []).filter(r => {
+      if (r.isOwnRequest === false) return false;
       if (String(r.status || '').toLowerCase() !== 'approved') return false;
       if (activeReceivingStockReqId && String(r.id) === String(activeReceivingStockReqId)) return true;
       const pidMatch = r.productId != null && (String(r.productId) === String(product.dbId) || String(r.productId) === String(product.id));
@@ -480,6 +481,7 @@
     let totalUnits = 0;
 
     try {
+      const receivedProducts = [];
       while (deliveryItems.length > 0) {
         const item = deliveryItems[0];
         const product = catalog.find(p => p.id === item.productId);
@@ -487,35 +489,57 @@
           deliveryItems.shift();
           continue;
         }
-        if (window.branchAdminApi?.receiveInventory && product.dbId) {
-          await window.branchAdminApi.receiveInventory({
-            productId: Number(product.dbId),
-            quantity: Number(item.qty),
-            minStock: Number(product.reorder || 5),
-            unit: 'pcs',
-            unitPrice: Number(product.unitCost || 0),
-            expiresAt: item.expiry || undefined,
-            batchCode: genBatch(),
-            receivedAt: deliveryDate
-          });
+        if (!window.branchAdminApi?.receiveInventory || !product.dbId) {
+          throw new Error('Product record is not synced with the server yet. Please refresh and try again.');
         }
+        await window.branchAdminApi.receiveInventory({
+          productId: Number(product.dbId),
+          quantity: Math.round(Number(item.qty)),
+          minStock: Math.max(0, Math.round(Number(product.reorder ?? 5))),
+          unit: 'pcs',
+          unitPrice: Number(product.unitCost || 0),
+          expiresAt: item.expiry || undefined,
+          batchCode: genBatch(),
+          receivedAt: deliveryDate
+        });
+        receivedProducts.push(product);
         totalUnits += Number(item.qty || 0);
         deliveryItems.shift();
       }
       deliverySeq++;
       hideOverlay('#deliveryModal');
+      const reqIdsToClose = new Set();
       if (activeReceivingStockReqId) {
-        const reqToClose = activeReceivingStockReqId;
+        reqIdsToClose.add(activeReceivingStockReqId);
         activeReceivingStockReqId = null;
+      } else {
+        for (const prod of receivedProducts) {
+          const matching = (branchStockRequests || [])
+            .filter(r => {
+              if (r.isOwnRequest === false) return false;
+              if (String(r.status || '').toLowerCase() !== 'approved') return false;
+              const pidMatch = r.productId != null && (String(r.productId) === String(prod.dbId) || String(r.productId) === String(prod.id));
+              const nameMatch = String(r.productName || '').trim().toLowerCase() === String(prod.name || '').trim().toLowerCase();
+              return pidMatch || nameMatch;
+            })
+            .sort((a, b) => Number(b.approvedQty ?? b.qty ?? 0) - Number(a.approvedQty ?? a.qty ?? 0));
+          if (matching.length && matching[0].id) {
+            reqIdsToClose.add(matching[0].id);
+          }
+        }
+      }
+      if (reqIdsToClose.size > 0) {
         try {
           const csrfRes = await fetch('/api/v1/auth/csrf', { credentials: 'include' });
           const csrfData = await csrfRes.json().catch(() => ({}));
-          await fetch(`/api/v1/admin/stock-requests/${encodeURIComponent(reqToClose)}/decision`, {
-            method: 'PATCH',
-            credentials: 'include',
-            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfData.csrfToken || '' },
-            body: JSON.stringify({ status: 'Received' })
-          });
+          for (const reqToClose of reqIdsToClose) {
+            await fetch(`/api/v1/admin/stock-requests/${encodeURIComponent(reqToClose)}/decision`, {
+              method: 'PATCH',
+              credentials: 'include',
+              headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfData.csrfToken || '' },
+              body: JSON.stringify({ status: 'Received' })
+            });
+          }
         } catch (_e) {}
       }
       await loadInventoryFromDb();
@@ -623,9 +647,11 @@
     }
   });
 
-  $('#logDeliveryBtn').addEventListener('click', () => {
+  $('#logDeliveryBtn').addEventListener('click', async () => {
     activeReceivingStockReqId = null;
     openDeliveryModal();
+    syncDeliveryQtyLimit();
+    await loadBranchStockRequests();
     syncDeliveryQtyLimit();
   });
   $('#requestStockBtn').addEventListener('click', () => openRequestModal(''));
@@ -702,7 +728,7 @@
       tr.appendChild(noteTd);
 
       const actionTd = document.createElement('td');
-      if (stLower === 'approved') {
+      if (stLower === 'approved' && req.isOwnRequest !== false) {
         const logBtn = document.createElement('button');
         logBtn.type = 'button';
         logBtn.className = 'btn-primary';
@@ -722,7 +748,11 @@
         });
         actionTd.appendChild(logBtn);
       } else {
-        actionTd.innerHTML = `<span style="color:#6b5058;font-size:0.8rem;">${stLower === 'received' ? 'Completed' : (stLower === 'rejected' ? 'Closed' : 'Awaiting owner')}</span>`;
+        actionTd.innerHTML = `<span style="color:#6b5058;font-size:0.8rem;">${
+          stLower === 'received' ? 'Completed'
+          : (stLower === 'rejected' ? 'Closed'
+            : (stLower === 'approved' ? 'Approved (outgoing)' : 'Awaiting owner'))
+        }</span>`;
       }
       tr.appendChild(actionTd);
       tbody.appendChild(tr);
