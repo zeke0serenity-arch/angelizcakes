@@ -37,6 +37,7 @@ body{font-family:'Inter','Segoe UI',system-ui,sans-serif;background:linear-gradi
 @media(max-width:640px){.quarterly-tax-grid{grid-template-columns:minmax(0,1fr);}.quarter-col{border-right:none;border-bottom:1px solid var(--card-border);}.quarter-col:last-child{border-bottom:none;}}
 .grid{display:grid;gap:16px;}
 .grid-2{grid-template-columns:repeat(2,minmax(0,1fr));}.grid-3{grid-template-columns:repeat(3,minmax(0,1fr));}.grid-4{grid-template-columns:repeat(4,minmax(0,1fr));}
+.grid-4>.card .kpi-delta{margin-top:auto;padding-top:10px;}
 @media(max-width:1000px){.grid-4{grid-template-columns:repeat(2,1fr);}.grid-3{grid-template-columns:repeat(2,1fr);}.grid-2{grid-template-columns:1fr;}}
 @media(max-width:640px){.grid-2,.grid-3,.grid-4{grid-template-columns:minmax(0,1fr);}}
 .badge{display:inline-flex;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:600;}
@@ -94,7 +95,14 @@ body{font-family:'Inter','Segoe UI',system-ui,sans-serif;background:linear-gradi
 .graph-summary{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:16px;}
 @media(max-width:800px){.graph-summary{grid-template-columns:repeat(2,1fr);}}
 @media(max-width:800px){.comparison-grid{grid-template-columns:1fr;}.comparison-grid .comparison-item{padding:0 0 18px;border-right:none;border-bottom:1px dashed var(--sakura-200);}.comparison-grid .comparison-item:last-child{padding-bottom:0;border-bottom:none;}}
-@media(max-width:640px){.filter-row>div:first-child{width:100%;min-width:0;}.period-bar{width:100%;max-width:100%;flex-wrap:wrap;}}
+@media(max-width:640px){
+  .page{padding:16px 12px 32px;}
+  .page-header{margin-bottom:18px;}
+  .page-title{font-size:22px;}
+  .card{padding:16px;border-radius:16px;}
+  .filter-row>div:first-child{width:100%;min-width:0;}
+  .period-bar{width:100%;max-width:100%;flex-wrap:wrap;}
+}
 .summary-chip{background:var(--sakura-50);border:1px solid var(--sakura-100);border-radius:12px;padding:10px 12px;}
 .summary-chip .s-label{font-size:11px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.04em;}
 .summary-chip .s-value{font-size:15px;font-weight:800;color: #9a4560;margin-top:4px;}

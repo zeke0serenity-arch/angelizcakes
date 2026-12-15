@@ -112,8 +112,8 @@
         <div class="order-modal-subtitle" id="websiteOrderSubtitle"></div>
       </div>
       <div class="production-status-updater">
-        <div id="orderStatusUpdater" style="width:100%;max-width:520px;">
-          <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-items:end;">
+        <div id="orderStatusUpdater" class="order-updater-panel">
+          <div class="order-updater-grid">
             <div>
               <label for="websiteOrderProductionStatus" style="display:block;font-size:0.75rem;font-weight:600;color:#5a4048;margin-bottom:4px;">Status</label>
               <select id="websiteOrderProductionStatus" style="width:100%;height:38px;padding:0 10px;border:1px solid #e4c5d0;border-radius:9px;background:#fff;color:#3a2830;font:inherit;font-size:0.86rem;box-sizing:border-box;"></select>
@@ -148,8 +148,8 @@
           <p class="production-status-feedback" id="orderQuoteFinalTotal" style="margin:6px 0 0;font-weight:700;color:#9a4560;"></p>
           <p class="production-status-feedback" id="websiteOrderStatusFeedback" role="status" aria-live="polite"></p>
         </div>
-        <div class="booking-status-updater" id="bookingStatusUpdater" hidden style="width:100%;max-width:520px;">
-          <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-items:end;">
+        <div class="booking-status-updater order-updater-panel" id="bookingStatusUpdater" hidden>
+          <div class="order-updater-grid">
             <div>
               <label for="bookingStatusSelect" style="display:block;font-size:0.75rem;font-weight:600;color:#5a4048;margin-bottom:4px;">Booking Status</label>
               <select id="bookingStatusSelect" style="width:100%;height:38px;padding:0 10px;border:1px solid #e4c5d0;border-radius:9px;background:#fff;color:#3a2830;font:inherit;font-size:0.86rem;box-sizing:border-box;"></select>

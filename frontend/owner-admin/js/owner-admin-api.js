@@ -208,10 +208,11 @@
       overlay.style.cssText = [
         "position:fixed", "inset:0", "z-index:99999",
         "background:rgba(58,40,48,0.68)", "backdrop-filter:blur(6px)",
-        "display:flex", "align-items:center", "justify-content:center", "padding:20px"
+        "display:flex", "align-items:center", "justify-content:center", "padding:16px",
+        "overflow-y:auto"
       ].join(";");
       overlay.innerHTML = `
-        <div style="width:100%;max-width:440px;background:#fff;border:1px solid #f5d5de;border-radius:20px;padding:28px;box-shadow:0 24px 64px rgba(58,40,48,0.28);font-family:'Inter','Segoe UI',system-ui,sans-serif;color:#3a2830;">
+        <div style="width:100%;max-width:440px;max-height:calc(100vh - 32px);overflow-y:auto;background:#fff;border:1px solid #f5d5de;border-radius:20px;padding:24px;box-shadow:0 24px 64px rgba(58,40,48,0.28);font-family:'Inter','Segoe UI',system-ui,sans-serif;color:#3a2830;">
           <h2 id="forcePwdTitle" style="margin:0 0 8px;font-size:20px;font-weight:800;color:#9a4560;">Change Temporary Password</h2>
           <p style="margin:0 0 18px;font-size:13px;line-height:1.5;color:#6b5058;">
             Your administrator account requires a password update (at least 12 characters) before continuing.

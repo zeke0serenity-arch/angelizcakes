@@ -292,4 +292,7 @@ button{font-family:inherit}
   .kpi-grid{gap:8px}.kpi-card{padding:10px}.kpi-value{font-size:17px}.kpi-label{font-size:9px;letter-spacing:.04em}.kpi-icon{display:none}.kpi-foot{font-size:10px}
   .footer{justify-content:center;text-align:center}
   .product-grid{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}
+  .pos-received-row{flex-wrap:wrap;gap:6px}
+  .pos-received-controls{width:100%}
+  .pos-received-input-wrap{flex:1;width:auto;min-width:110px}
 }

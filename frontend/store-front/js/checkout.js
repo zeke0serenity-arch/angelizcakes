@@ -233,7 +233,7 @@ window.initializeCheckoutFragment = function initializeCheckoutFragment(root, pr
       const createdId = placement?.id || placement?.item?.id;
       if (needsDownpayment && createdId && window.storefrontApi?.startDownpaymentCheckout) {
         if (placeOrderBtnLabel) {
-          placeOrderBtnLabel.textContent = "Redirecting to PayMongo...";
+          placeOrderBtnLabel.textContent = "Redirecting to secure online payment...";
         }
         try {
           const payRes = await window.storefrontApi.startDownpaymentCheckout({
@@ -246,7 +246,7 @@ window.initializeCheckoutFragment = function initializeCheckoutFragment(root, pr
           console.error("Could not start PayMongo 50% downpayment checkout.", payErr);
           const noteEl = receipt.querySelector(".checkout-receipt-note");
           if (noteEl) {
-            noteEl.textContent = `Your booking was saved, but PayMongo checkout could not open right now (${payErr?.message || "please try again"}). Please open Profile → Orders to pay your 50% downpayment (${formatPrice(depositAmount)}).`;
+            noteEl.textContent = `Your booking was saved, but the online payment page could not open right now (${payErr?.message || "please try again"}). Please open Profile → Active Orders to settle your 50% downpayment (${formatPrice(depositAmount)}).`;
           }
         }
       }

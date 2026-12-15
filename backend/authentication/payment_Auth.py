@@ -639,23 +639,23 @@ async def _fetch_and_verify_paymongo_ref(
                 verified_currency = line_items[0].get("currency")
 
     if str(verified_currency or "").upper() != "PHP":
-        raise ValueError("PayMongo payment currency does not match PHP")
+        raise ValueError("Online payment currency does not match PHP.")
     if verified_amount is None or int(verified_amount) < expected_centavos:
-        raise ValueError("PayMongo paid amount does not cover the required payment amount")
+        raise ValueError("The online payment amount does not cover the required payment.")
 
     if metadata:
         meta_mode = str(metadata.get("payment_mode") or "").strip().lower()
         if meta_mode and meta_mode != mode:
-            raise ValueError("PayMongo payment metadata mode mismatch")
+            raise ValueError("Online payment environment does not match this order.")
         meta_entity_type = str(metadata.get("entity_type") or "").strip().lower()
         if meta_entity_type and meta_entity_type != entity_type:
-            raise ValueError("PayMongo payment metadata entity type mismatch")
+            raise ValueError("Online payment record type does not match this order.")
         meta_entity_id = str(metadata.get("entity_id") or metadata.get("order_id") or "").strip()
         if meta_entity_id and meta_entity_id != str(record.id):
-            raise ValueError("PayMongo payment metadata record ID mismatch")
+            raise ValueError("Online payment reference does not match this order.")
         meta_customer_id = str(metadata.get("customer_id") or "").strip()
         if expected_customer_id is not None and meta_customer_id and meta_customer_id != str(expected_customer_id):
-            raise ValueError("PayMongo payment metadata customer mismatch")
+            raise ValueError("Online payment customer does not match this order.")
 
     verified_decimal = (Decimal(int(verified_amount)) / Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     return True, attrs, provider_payment_id, payment_stage, verified_decimal
@@ -1151,7 +1151,7 @@ def customer_paymongo_checkout():
                 if stage == "paid":
                     return {"alreadyPaid": True, "paymentStatus": "paid"}
                 if stage == "deposit":
-                    raise ValueError("The 50% downpayment must be paid online via PayMongo.")
+                    raise ValueError("The 50% downpayment must be settled through secure online payment.")
                 cur_status = str(booking.paymentStatus or "").strip().lower()
                 next_status = "partial_paid" if cur_status == "partial_paid" else "pending"
                 cur_menu = dict(booking.menu) if isinstance(getattr(booking, "menu", None), dict) else {}
@@ -1172,7 +1172,7 @@ def customer_paymongo_checkout():
             if stage == "paid":
                 return {"alreadyPaid": True, "paymentStatus": str(order.paymentStatus)}
             if stage == "deposit":
-                raise ValueError("The 50% downpayment must be paid online via PayMongo.")
+                raise ValueError("The 50% downpayment must be settled through secure online payment.")
             cur_status = str(order.paymentStatus or "").strip().lower()
             next_status = "partial_paid" if cur_status == "partial_paid" else "pending"
             cur_ret = dict(order.retouches) if isinstance(getattr(order, "retouches", None), dict) else {}
@@ -1317,7 +1317,7 @@ def customer_paymongo_checkout():
         pi_obj = cs_attrs.get("payment_intent") if isinstance(cs_attrs, dict) and isinstance(cs_attrs.get("payment_intent"), dict) else {}
         stored_ref_id = pi_obj.get("id") or session_id
         if not checkout_url or not stored_ref_id:
-            raise ValueError("PayMongo did not return a checkout URL")
+            raise ValueError("The online payment service did not return a checkout link. Please try again.")
 
         cur_pay_status = str(getattr(record_ref, "paymentStatus", "") or "").strip().lower()
         preserved_status = "partial_paid" if cur_pay_status == "partial_paid" else "pending"
@@ -1381,7 +1381,7 @@ def customer_paymongo_checkout():
         return jsonify({"error": str(err)}), 400
     except requests.RequestException:
         current_app.logger.exception("PayMongo checkout session request failed")
-        return jsonify({"error": "Could not connect to PayMongo right now. Please try again."}), 502
+        return jsonify({"error": "Could not connect to the online payment service right now. Please try again."}), 502
     except RuntimeError as err:
         current_app.logger.error("PayMongo configuration error: %s", err)
         return jsonify({"error": "Online payment is not configured for this environment."}), 503

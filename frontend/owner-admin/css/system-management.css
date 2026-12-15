@@ -61,7 +61,11 @@ body{font-family:'Inter','Segoe UI',system-ui,sans-serif;background:linear-gradi
 .toast.show{opacity:1;transform:translateY(0);}
 
 @media(max-width:640px){
+  .page{padding:16px 12px 32px;}
+  .page-title{font-size:22px;}
+  .card{padding:16px;border-radius:16px;}
   .row{align-items:flex-start;flex-wrap:wrap;}
   .row > *{min-width:0;}
+  .device-row{flex-wrap:wrap;}
   .log-row{flex-wrap:wrap;}
 }

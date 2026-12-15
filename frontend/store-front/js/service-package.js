@@ -141,17 +141,17 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
   if (pkgBreakdownEl) {
     if (pkgEstimatedBase > 0) {
       const remBase = Math.max(0, Math.round((pkgEstimatedBase - pkgDepositDueNow) * 100) / 100);
-      pkgBreakdownEl.innerHTML = [
+      pkgBreakdownEl.innerHTML = `<dl class="pkg-breakdown-dl">${[
         pkgDiscountAmt > 0
-          ? `<div><strong>Original Package Estimate:</strong> ${fmtPkg(rawPkgNum)} · <strong>Discount (${pkgPromoLabel}):</strong> −${fmtPkg(pkgDiscountAmt)}</div>`
+          ? `<div><dt>Original Package Estimate</dt><dd>${fmtPkg(rawPkgNum)}</dd></div><div><dt>Promo Discount (${pkgPromoLabel})</dt><dd class="is-discount">−${fmtPkg(pkgDiscountAmt)}</dd></div>`
           : "",
-        `<div><strong>Estimated Package Price:</strong> ${fmtPkg(pkgEstimatedBase)}</div>`,
-        `<div><strong>Delivery Fee:</strong> Calculated by distance (excluded from 50% downpayment; added to remaining balance if Delivery)</div>`,
-        `<div style="margin-top:6px;padding-top:6px;border-top:1px dashed #f0c9d4;color:#9a4560;"><strong>50% Downpayment Due Now (excl. delivery fee):</strong> ${fmtPkg(pkgDepositDueNow)}</div>`,
-        `<div><strong>Estimated Remaining Balance (due after owner confirmation):</strong> ${fmtPkg(remBase)} + applicable delivery fee</div>`
-      ].filter(Boolean).join("");
+        `<div><dt>Estimated Package Price</dt><dd>${fmtPkg(pkgEstimatedBase)}</dd></div>`,
+        `<div><dt>Delivery Fee<small class="pkg-line-sub">Excluded from 50% downpayment; added if Delivery</small></dt><dd>By distance</dd></div>`,
+        `<div class="is-deposit"><dt>50% Downpayment Due Now<small class="pkg-line-sub">Excludes delivery fee</small></dt><dd>${fmtPkg(pkgDepositDueNow)}</dd></div>`,
+        `<div class="is-balance"><dt>Estimated Remaining Balance<small class="pkg-line-sub">Due after owner confirmation</small></dt><dd>${fmtPkg(remBase)} + delivery fee</dd></div>`
+      ].filter(Boolean).join("")}</dl>`;
     } else {
-      pkgBreakdownEl.innerHTML = `<div><strong>Downpayment Due Now:</strong> ₱0.00 (None — no fixed estimation yet; full payment is unlocked after bakery quote confirmation)</div>`;
+      pkgBreakdownEl.innerHTML = `<dl class="pkg-breakdown-dl"><div><dt>Downpayment Due Now<small class="pkg-line-sub">No fixed estimation yet; full payment unlocks after quote confirmation</small></dt><dd>₱0.00</dd></div></dl>`;
     }
   }
   if (placeOrderButton) {
@@ -453,7 +453,7 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
             if (pkgRequiresDownpayment && placement?.id && window.storefrontApi?.startDownpaymentCheckout) {
               try {
                 status.classList.remove("is-error");
-                status.textContent = `Package booking ${placement.orderNumber || ""} created! Redirecting to PayMongo for your 50% downpayment (${fmtPkg(pkgDepositDueNow)})…`;
+                status.textContent = `Package booking ${placement.orderNumber || ""} created! Redirecting to secure online payment for your 50% downpayment (${fmtPkg(pkgDepositDueNow)})…`;
                 const payRes = await window.storefrontApi.startDownpaymentCheckout({
                   entityType: "booking",
                   entityId: placement.id,

@@ -310,24 +310,24 @@ function renderProfileOrders(panel, orders, actions = {}) {
       breakdownStrip.className = "profile-payment-breakdown";
       const rows = [];
       if (subtotalAmount > 0 && (discountAmount > 0 || deliveryFee > 0 || depositRequired > 0)) {
-        rows.push(`<span>Base: <strong>${escapeProfileText(fmtPhp(subtotalAmount))}</strong></span>`);
+        rows.push(`<div class="profile-breakdown-row"><span class="profile-breakdown-label">Base / Subtotal</span><strong class="profile-breakdown-val">${escapeProfileText(fmtPhp(subtotalAmount))}</strong></div>`);
       }
       if (discountAmount > 0) {
-        rows.push(`<span>Discount: <strong>−${escapeProfileText(fmtPhp(discountAmount))}</strong></span>`);
+        rows.push(`<div class="profile-breakdown-row"><span class="profile-breakdown-label">Promo Discount</span><strong class="profile-breakdown-val is-paid-accent">−${escapeProfileText(fmtPhp(discountAmount))}</strong></div>`);
       }
       if (deliveryFee > 0) {
-        rows.push(`<span>Delivery Fee <em>(excl. from 50% downpayment)</em>: <strong>${escapeProfileText(fmtPhp(deliveryFee))}</strong></span>`);
+        rows.push(`<div class="profile-breakdown-row"><span class="profile-breakdown-label">Delivery Fee<small>Excluded from 50% downpayment</small></span><strong class="profile-breakdown-val">${escapeProfileText(fmtPhp(deliveryFee))}</strong></div>`);
       }
       if (depositPaid > 0) {
-        rows.push(`<span class="is-paid-accent">50% Downpayment Paid: <strong>${escapeProfileText(fmtPhp(depositPaid))}</strong></span>`);
+        rows.push(`<div class="profile-breakdown-row is-paid-accent"><span class="profile-breakdown-label">50% Downpayment Paid<small>Excludes delivery fee</small></span><strong class="profile-breakdown-val">${escapeProfileText(fmtPhp(depositPaid))}</strong></div>`);
         if (!isPaid && remainingBalance > 0) {
-          rows.push(`<span class="is-balance-accent">Remaining Balance (incl. delivery fee): <strong>${escapeProfileText(fmtPhp(remainingBalance))}</strong></span>`);
+          rows.push(`<div class="profile-breakdown-row is-balance-accent"><span class="profile-breakdown-label">Remaining Balance<small>Includes delivery fee</small></span><strong class="profile-breakdown-val">${escapeProfileText(fmtPhp(remainingBalance))}</strong></div>`);
         }
       } else if (depositRequired >= 20 && !isPaid && !isCancelled && !isCompleted) {
-        rows.push(`<span class="is-balance-accent">50% Downpayment Required (excl. delivery fee): <strong>${escapeProfileText(fmtPhp(depositRequired))}</strong></span>`);
+        rows.push(`<div class="profile-breakdown-row is-balance-accent"><span class="profile-breakdown-label">50% Downpayment Required<small>Excludes delivery fee</small></span><strong class="profile-breakdown-val">${escapeProfileText(fmtPhp(depositRequired))}</strong></div>`);
       }
       if (isPartialPaid && !isOrderConfirmed && !isCancelled && !isCompleted) {
-        rows.push(`<span class="profile-partial-wait">Awaiting bakery confirmation before remaining balance unlocks.</span>`);
+        rows.push(`<div class="profile-partial-wait">Awaiting bakery confirmation before remaining balance unlocks.</div>`);
       }
       if (rows.length) {
         breakdownStrip.innerHTML = rows.join("");
@@ -374,7 +374,7 @@ function renderProfileOrders(panel, orders, actions = {}) {
           ? `Pay Remaining Balance · ${escapeProfileText(payableAmountText)}`
           : `Pay order · ${escapeProfileText(payableAmountText)}`);
       const stageNote = activePaymentStage === "deposit"
-        ? `<p style="margin:0;font-size:0.82rem;color:#7a4e5e;">50% downpayment of estimated order base (excludes delivery fee). Online payment via PayMongo is required.</p>`
+        ? `<p style="margin:0;font-size:0.82rem;color:#7a4e5e;">A 50% downpayment of the estimated order base (excluding delivery fee) is required via secure online payment.</p>`
         : (activePaymentStage === "balance"
           ? `<p style="margin:0;font-size:0.82rem;color:#7a4e5e;">Includes remaining 50% order balance${deliveryFee > 0 ? ` + ${escapeProfileText(fmtPhp(deliveryFee))} delivery fee` : ""} after your ${escapeProfileText(fmtPhp(depositPaid))} downpayment.</p>`
           : "");
@@ -909,7 +909,7 @@ window.initializeProfileFragment = async function initializeProfileFragment(root
   let paymongoVerifyPromise = Promise.resolve();
   if (paymongoStatus === "success" && paymongoEntityType && paymongoEntityId) {
     selectProfileTab("active-orders");
-    showPaymongoOrderBanner("Verifying your PayMongo payment…", "info");
+    showPaymongoOrderBanner("Verifying your online payment…", "info");
     paymongoVerifyPromise = window.storefrontApi.verifyPaymongoReturn(paymongoEntityType, paymongoEntityId)
       .then(res => {
         if (res?.paymentStatus === "partial_paid" || res?.paymentStage === "deposit") {

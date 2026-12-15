@@ -11,7 +11,7 @@ body{font-family:'Inter','Segoe UI',system-ui,sans-serif;background:linear-gradi
 .section-title{font-size:16px;font-weight:700;color:#9A4560;margin-bottom:14px;display:flex;align-items:center;gap:10px;}
 .section-title::before{content:"";width:4px;height:18px;border-radius:4px;background:linear-gradient(180deg,#b6fff4,#D47A97);}
 .card{background:var(--card-bg);border:1px solid var(--card-border);border-radius:var(--radius);padding:22px;box-shadow:0 4px 20px rgba(212,122,151,0.06);}
-.card-title{font-size:15px;font-weight:700;color:#9A4560;margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;gap:10px;}
+.card-title{font-size:15px;font-weight:700;color:#9A4560;margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;}
 
 .kpi-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;}
 @media(max-width:1000px){.kpi-grid{grid-template-columns:repeat(3,1fr);}}
@@ -101,7 +101,17 @@ body{font-family:'Inter','Segoe UI',system-ui,sans-serif;background:linear-gradi
 .comparison-value{font-weight:700;color:#3A2830;}
 .comparison-delta{font-size:12px;font-weight:700;margin-top:6px;color:#3A2830;}
 @media(max-width:800px){.comparison-grid{grid-template-columns:1fr;}.comparison-grid .comparison-item{padding:0 0 18px;border-right:none;border-bottom:1px dashed var(--sakura-200);}.comparison-grid .comparison-item:last-child{padding-bottom:0;border-bottom:none;}}
-@media(max-width:640px){.chart-summary{grid-template-columns:minmax(0,1fr);}}
+@media(max-width:640px){
+  .page{padding:16px 12px 32px;}
+  .page-header{margin-bottom:18px;}
+  .page-title{font-size:22px;}
+  .card{padding:16px;border-radius:16px;}
+  .chart-summary{grid-template-columns:minmax(0,1fr);}
+  .summary-header{flex-wrap:wrap;gap:10px;min-height:auto;}
+  .summary-channels{width:100%;margin-left:0;}
+  .sbr-head-right{width:100%;margin-left:0;}
+  .sbr-branch-filter{min-width:0;width:100%;}
+}
 .btn{display:inline-flex;align-items:center;gap:8px;padding:10px 16px;border-radius:var(--radius-sm);font-size:13px;font-weight:600;cursor:pointer;border:none;font-family:inherit;transition:all .18s;}
 .btn-teal{background:linear-gradient(135deg, #b6fff4 0%, #69ffe8 28%, #32d4be 52%, #0e9e8b 78%, #0b8575 100%);color:#3A2830;box-shadow:0 4px 14px rgba(182, 255, 244,0.3);}
 .btn-teal:hover{transform:translateY(-1px);}
