@@ -204,29 +204,30 @@ function renderProfileOrders(panel, orders, actions = {}) {
     const toggle = document.createElement("summary");
     toggle.textContent = "Order details";
     const detailList = document.createElement("dl");
+    const isVenuePkg = Boolean(order.isVenuePackage || String(purchase.fulfillment || "").trim().toLowerCase().includes("venue"));
     const fields = [
       ["Production status", productionStatus],
       ["Payment status", payTagLabel],
       ["Date placed", order.createdAt ? new Date(order.createdAt).toLocaleString() : ""],
       ["Requested for", order.requestedFor || [purchase.deliveryDate, purchase.deliveryTime].filter(Boolean).join(" · ")],
       ...(order.estimatedArrivalTime ? [["Estimated arrival (ETA)", order.estimatedArrivalTime]] : []),
-      ["Fulfillment", purchase.fulfillment],
+      [isVenuePkg ? "Event setup" : "Fulfillment", purchase.fulfillment],
       ["Payment method", purchase.paymentMethod],
       ...(subtotalAmount > 0 ? [["Base / Subtotal", fmtPhp(subtotalAmount)]] : []),
       ...(discountAmount > 0 ? [["Promo discount", `−${fmtPhp(discountAmount)}`]] : []),
-      ...(deliveryFee > 0 ? [["Delivery fee (excl. from 50% downpayment)", fmtPhp(deliveryFee)]] : []),
+      ...(!isVenuePkg && deliveryFee > 0 ? [["Delivery fee (excl. from 50% downpayment)", fmtPhp(deliveryFee)]] : []),
       ["Total", order.total || purchase.total || purchase.orderTotal],
       ...(depositPaid > 0
-        ? [["50% Downpayment paid (excl. delivery fee)", fmtPhp(depositPaid)]]
-        : (depositRequired > 0 ? [["50% Downpayment required (excl. delivery fee)", fmtPhp(depositRequired)]] : [])),
+        ? [[isVenuePkg ? "50% Downpayment paid" : "50% Downpayment paid (excl. delivery fee)", fmtPhp(depositPaid)]]
+        : (depositRequired > 0 ? [[isVenuePkg ? "50% Downpayment required" : "50% Downpayment required (excl. delivery fee)", fmtPhp(depositRequired)]] : [])),
       ...((depositPaid > 0 || depositRequired > 0) && numericPayableRaw > 0
-        ? [["Remaining balance (incl. delivery fee)", fmtPhp(remainingBalance)]]
+        ? [[isVenuePkg ? "Remaining balance" : "Remaining balance (incl. delivery fee)", fmtPhp(remainingBalance)]]
         : []),
       ...(order.priceChangeNote ? [["Price change note", order.priceChangeNote]] : []),
       ["Recipient", purchase.recipientName],
       ["Recipient contact", purchase.recipientContact],
       ["Recipient address", purchase.recipientAddress],
-      ["Delivery address", purchase.deliveryAddress],
+      [isVenuePkg ? "Venue address" : "Delivery address", purchase.deliveryAddress],
       ["Dedication", purchase.dedication],
       ["Gift message", purchase.giftMessage],
       ["Additional information", purchase.additionalInformation],
@@ -315,16 +316,16 @@ function renderProfileOrders(panel, orders, actions = {}) {
       if (discountAmount > 0) {
         rows.push(`<div class="profile-breakdown-row"><span class="profile-breakdown-label">Promo Discount</span><strong class="profile-breakdown-val is-paid-accent">−${escapeProfileText(fmtPhp(discountAmount))}</strong></div>`);
       }
-      if (deliveryFee > 0) {
+      if (!isVenuePkg && deliveryFee > 0) {
         rows.push(`<div class="profile-breakdown-row"><span class="profile-breakdown-label">Delivery Fee<small>Excluded from 50% downpayment</small></span><strong class="profile-breakdown-val">${escapeProfileText(fmtPhp(deliveryFee))}</strong></div>`);
       }
       if (depositPaid > 0) {
-        rows.push(`<div class="profile-breakdown-row is-paid-accent"><span class="profile-breakdown-label">50% Downpayment Paid<small>Excludes delivery fee</small></span><strong class="profile-breakdown-val">${escapeProfileText(fmtPhp(depositPaid))}</strong></div>`);
+        rows.push(`<div class="profile-breakdown-row is-paid-accent"><span class="profile-breakdown-label">50% Downpayment Paid${isVenuePkg ? "" : "<small>Excludes delivery fee</small>"}</span><strong class="profile-breakdown-val">${escapeProfileText(fmtPhp(depositPaid))}</strong></div>`);
         if (!isPaid && remainingBalance > 0) {
-          rows.push(`<div class="profile-breakdown-row is-balance-accent"><span class="profile-breakdown-label">Remaining Balance<small>Includes delivery fee</small></span><strong class="profile-breakdown-val">${escapeProfileText(fmtPhp(remainingBalance))}</strong></div>`);
+          rows.push(`<div class="profile-breakdown-row is-balance-accent"><span class="profile-breakdown-label">Remaining Balance${isVenuePkg ? "" : "<small>Includes delivery fee</small>"}</span><strong class="profile-breakdown-val">${escapeProfileText(fmtPhp(remainingBalance))}</strong></div>`);
         }
       } else if (depositRequired >= 20 && !isPaid && !isCancelled && !isCompleted) {
-        rows.push(`<div class="profile-breakdown-row is-balance-accent"><span class="profile-breakdown-label">50% Downpayment Required<small>Excludes delivery fee</small></span><strong class="profile-breakdown-val">${escapeProfileText(fmtPhp(depositRequired))}</strong></div>`);
+        rows.push(`<div class="profile-breakdown-row is-balance-accent"><span class="profile-breakdown-label">50% Downpayment Required${isVenuePkg ? "" : "<small>Excludes delivery fee</small>"}</span><strong class="profile-breakdown-val">${escapeProfileText(fmtPhp(depositRequired))}</strong></div>`);
       }
       if (isPartialPaid && !isOrderConfirmed && !isCancelled && !isCompleted) {
         rows.push(`<div class="profile-partial-wait">Awaiting bakery confirmation before remaining balance unlocks.</div>`);

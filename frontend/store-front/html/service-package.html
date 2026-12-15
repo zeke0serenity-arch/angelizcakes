@@ -16,7 +16,7 @@
         <p data-package-description></p>
         <div class="service-package-price"><span>Price</span><strong data-package-price></strong></div>
         <div class="service-package-discount-breakdown" data-package-discount-breakdown hidden style="margin-top:6px;font-size:0.84rem;color:#0d7a6c;font-weight:600;line-height:1.45;"></div>
-        <p class="service-package-price-disclaimer" style="margin-top:8px;font-size:0.8rem;color:#7a4e5e;line-height:1.45;">Disclaimer: Package prices are starting estimates and not fixed. Final pricing may vary based on guest count (pax), selected items, add-ons, and delivery fee, subject to bakery confirmation.</p>
+        <p class="service-package-price-disclaimer" data-package-price-disclaimer style="margin-top:8px;font-size:0.8rem;color:#7a4e5e;line-height:1.45;">Disclaimer: Package prices are starting estimates and not fixed. Final pricing may vary based on guest count (pax), selected items, add-ons, and delivery fee, subject to bakery confirmation.</p>
       </div>
     </section>
 
@@ -97,7 +97,7 @@
             </div>
           </div>
 
-          <fieldset class="service-package-field service-package-fulfillment">
+          <fieldset class="service-package-field service-package-fulfillment" data-package-fulfillment-fieldset>
             <legend>Delivery or pickup <span aria-hidden="true">*</span></legend>
             <label class="service-package-choice">
               <input type="radio" name="fulfillment" value="delivery" checked required>
@@ -109,7 +109,7 @@
             </label>
           </fieldset>
           <div class="service-package-field" data-delivery-address-field>
-            <label for="packageDeliveryAddress">Delivery address <span aria-hidden="true">*</span></label>
+            <label for="packageDeliveryAddress" data-delivery-address-label>Delivery address <span aria-hidden="true">*</span></label>
             <input id="packageDeliveryAddress" name="deliveryAddress" type="text" autocomplete="street-address" placeholder="House/building, street, barangay, city">
           </div>
           <div class="service-package-field" data-pickup-location-field hidden>
@@ -146,7 +146,7 @@
               <option value="Credit or debit card">Credit or debit card</option>
             </select>
           </div>
-          <p class="package-estimated-note" style="margin:0 0 8px;font-size:0.84rem;color:#7a4e5e;font-weight:600;">Note: All prices shown are estimated and subject to final confirmation. Priced packages require an online 50% downpayment (excluding delivery fee); packages without a price estimation require no upfront downpayment.</p>
+          <p class="package-estimated-note" data-package-estimated-note style="margin:0 0 8px;font-size:0.84rem;color:#7a4e5e;font-weight:600;">Note: All prices shown are estimated and subject to final confirmation. Priced packages require an online 50% downpayment (excluding delivery fee); packages without a price estimation require no upfront downpayment.</p>
           <p class="legal-inline-note">By booking this package, you agree to our <a href="/shared/legal/terms-and-conditions.html" target="_blank" rel="noopener">Terms &amp; Conditions</a> and <a href="/shared/legal/privacy-policy.html" target="_blank" rel="noopener">Privacy Policy</a>.</p>
           <button class="service-package-primary" type="button" data-package-place-order>Book Package</button>
         </div>

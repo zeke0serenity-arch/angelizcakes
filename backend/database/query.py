@@ -6790,6 +6790,12 @@ def _send_quote_confirmation_email(
         return False
 
 
+def _is_food_bundle_category(category: Any, category_label: Any = "") -> bool:
+    cat = str(category or "").strip().lower()
+    lbl = str(category_label or "").strip().lower()
+    return cat in {"bundle", "bundles"} or "bundle" in cat or "food bundle" in lbl
+
+
 @api.patch("/admin/bookings/<booking_id>/status")
 def update_owner_booking_status(booking_id: str):
     auth_error = _authorize_resource(RESOURCES["catering-bookings"], write=True)
@@ -6889,10 +6895,33 @@ def update_owner_booking_status(booking_id: str):
             raise PermissionError("You can only update bookings assigned to your branch")
         prev_status = str(existing.status or "").strip().lower()
         prev_bstatus = str(existing.bookingStatus or "").strip().lower()
+        existing_menu_init = existing.menu if isinstance(existing.menu, dict) else {}
+        is_venue_only_booking = (
+            str(existing.fulfillmentMethod or "").strip().lower() == "venue"
+            or existing_menu_init.get("isFoodBundle") is False
+            or (
+                existing_menu_init.get("packageCategory") not in (None, "")
+                and not _is_food_bundle_category(existing_menu_init.get("packageCategory"))
+            )
+        )
+        if not is_venue_only_booking and getattr(existing, "packageId", None):
+            try:
+                linked_pkg = await client.cateringpackage.find_unique(where={"id": existing.packageId})
+                if linked_pkg is not None and not _is_food_bundle_category(linked_pkg.category):
+                    is_venue_only_booking = True
+            except Exception:
+                pass
 
-        if "fulfillmentMethod" in data and isinstance(data.get("fulfillmentMethod"), str):
+        if is_venue_only_booking:
+            update_payload["fulfillmentMethod"] = "venue"
+            if "deliveryAddress" in data:
+                addr_in = str(data.get("deliveryAddress") or "").strip()
+                if addr_in:
+                    update_payload["deliveryAddress"] = addr_in
+                    update_payload["venue"] = addr_in
+        elif "fulfillmentMethod" in data and isinstance(data.get("fulfillmentMethod"), str):
             fm = data["fulfillmentMethod"].strip().lower()
-            if fm in {"pickup", "delivery"}:
+            if fm in {"pickup", "delivery", "venue"}:
                 update_payload["fulfillmentMethod"] = fm
                 if fm == "pickup":
                     update_payload["deliveryAddress"] = None
@@ -6910,7 +6939,7 @@ def update_owner_booking_status(booking_id: str):
             if addr_in:
                 update_payload["deliveryAddress"] = addr_in
 
-        if price_change_note is not None or eta_text is not None or parsed_booking_ship is not None or "fulfillmentMethod" in data:
+        if price_change_note is not None or eta_text is not None or parsed_booking_ship is not None or "fulfillmentMethod" in data or is_venue_only_booking:
             merged_menu = dict(existing.menu) if isinstance(existing.menu, dict) else {}
             if price_change_note is not None:
                 if price_change_note:
@@ -6923,8 +6952,10 @@ def update_owner_booking_status(booking_id: str):
                 else:
                     merged_menu.pop("estimatedArrivalTime", None)
             next_fm_lc = str(update_payload.get("fulfillmentMethod") or existing.fulfillmentMethod or "").strip().lower()
-            if next_fm_lc == "pickup":
+            if is_venue_only_booking or next_fm_lc in {"pickup", "venue"}:
                 merged_menu["deliveryFee"] = "0.00"
+                if is_venue_only_booking:
+                    merged_menu["isFoodBundle"] = False
             elif parsed_booking_ship is not None:
                 merged_menu["deliveryFee"] = str(parsed_booking_ship)
             update_payload["menu"] = Json(merged_menu)
@@ -6943,7 +6974,7 @@ def update_owner_booking_status(booking_id: str):
                 prev_book_ship = max(Decimal("0.00"), Decimal(str(existing_menu_cash.get("deliveryFee") or 0)))
             except Exception:
                 prev_book_ship = Decimal("0.00")
-            eff_book_ship = Decimal("0.00") if next_fm_for_rem == "pickup" else (parsed_booking_ship if parsed_booking_ship is not None else prev_book_ship)
+            eff_book_ship = Decimal("0.00") if (is_venue_only_booking or next_fm_for_rem in {"pickup", "venue"}) else (parsed_booking_ship if parsed_booking_ship is not None else prev_book_ship)
             rem_total_dec = (booking_dep_paid + parsed_booking_remaining + eff_book_ship).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
             update_payload["confirmedPrice"] = rem_total_dec
             update_payload["total"] = rem_total_dec
@@ -7032,6 +7063,10 @@ def update_owner_booking_status(booking_id: str):
     if isinstance(serialized.get("customer"), dict):
         _strip_customer_secrets(serialized["customer"])
     cust = serialized.get("customer") if isinstance(serialized.get("customer"), dict) else {}
+    b_fm_raw = str(serialized.get("fulfillmentMethod") or "").strip().lower()
+    b_menu_out = serialized.get("menu") if isinstance(serialized.get("menu"), dict) else {}
+    b_is_venue = b_fm_raw == "venue" or b_menu_out.get("isFoodBundle") is False
+    b_fulfillment_email = "Venue Setup" if b_is_venue else str(serialized.get("fulfillmentMethod") or "")
     ready_email_sent = False
     if became_ready:
         ready_email_sent = _send_order_ready_email(
@@ -7040,14 +7075,14 @@ def update_owner_booking_status(booking_id: str):
             str(serialized.get("bookingNumber") or serialized.get("id") or booking_id),
             str(serialized.get("packageTitle") or serialized.get("eventType") or "Event Package"),
             branch_name=str((serialized.get("branch") or {}).get("name") or ""),
-            fulfillment=str(serialized.get("fulfillmentMethod") or ""),
+            fulfillment=b_fulfillment_email,
             requested_date=str(serialized.get("eventDate") or "")[:10],
             requested_time=str(serialized.get("eventTime") or ""),
             is_package=True,
         )
     email_sent = False
     if price_confirmed_now:
-        b_menu = serialized.get("menu") if isinstance(serialized.get("menu"), dict) else {}
+        b_menu = b_menu_out
         b_dep_paid = serialized.get("deposit") if float(serialized.get("deposit") or 0) > 0 else b_menu.get("depositPaid")
         email_sent = _send_quote_confirmation_email(
             serialized.get("email") or cust.get("email"),
@@ -7057,9 +7092,9 @@ def update_owner_booking_status(booking_id: str):
             serialized.get("confirmedPrice") if serialized.get("confirmedPrice") is not None else serialized.get("total"),
             requested_date=str(serialized.get("eventDate") or "")[:10],
             requested_time=str(serialized.get("eventTime") or ""),
-            fulfillment=str(serialized.get("fulfillmentMethod") or ""),
+            fulfillment=b_fulfillment_email,
             deposit_paid=b_dep_paid,
-            delivery_fee=b_menu.get("deliveryFee"),
+            delivery_fee=None if b_is_venue else b_menu.get("deliveryFee"),
             is_package=True,
         )
     return jsonify({"item": serialized, "readyEmailSent": ready_email_sent, "emailSent": email_sent})
@@ -8660,10 +8695,11 @@ def create_public_catering_booking():
             else Decimal("0.00")
         )
         estimated_base = max(Decimal("0.00"), (raw_total - discount_amt).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
-        is_pickup_booking = str(data.get("fulfillmentMethod") or "").strip().lower() == "pickup"
+        is_food_bundle_pkg = _is_food_bundle_category(pkg_cat_key, pkg_cat_map.get(pkg_cat_key, ""))
+        is_pickup_booking = is_food_bundle_pkg and str(data.get("fulfillmentMethod") or "").strip().lower() == "pickup"
         raw_b_fee = data.get("shippingFee") if data.get("shippingFee") is not None else data.get("deliveryFee")
         booking_delivery_fee = Decimal("0.00")
-        if not is_pickup_booking and raw_b_fee not in (None, ""):
+        if is_food_bundle_pkg and not is_pickup_booking and raw_b_fee not in (None, ""):
             if isinstance(raw_b_fee, bool):
                 raise ValueError("Delivery fee must be a valid non-negative amount")
             try:
@@ -8705,6 +8741,8 @@ def create_public_catering_booking():
             "menu": {
                 "packageId": package.id,
                 "packageTitle": package.title,
+                "packageCategory": pkg_cat_key,
+                "isFoodBundle": is_food_bundle_pkg,
                 "priceOption": selected_option,
                 "originalTotal": str(raw_total),
                 "discountAmount": str(discount_amt),
@@ -8724,6 +8762,12 @@ def create_public_catering_booking():
                 cleaned = value.strip() if isinstance(value, str) else value
                 if cleaned != "":
                     record_data[field] = cleaned
+        if not is_food_bundle_pkg:
+            record_data["fulfillmentMethod"] = "venue"
+            venue_val = str(record_data.get("venue") or record_data.get("deliveryAddress") or "").strip()
+            if venue_val:
+                record_data["venue"] = venue_val
+                record_data["deliveryAddress"] = venue_val
         if is_for_someone_else:
             for field in ("recipientName", "recipientContact", "recipientAddress"):
                 value = data.get(field)

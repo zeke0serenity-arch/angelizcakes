@@ -282,8 +282,14 @@ function renderHomepage() {
     ? storefront.locations
     : [storefront.location];
   locationCard.classList.toggle("single-location", branchCards.length <= 1);
+  const resolveBranchMapUrl = branch => {
+    const manual = String(branch?.mapUrl || "").trim();
+    if (/^https?:\/\//i.test(manual)) return manual;
+    const query = [branch?.name, branch?.address || branch?.description].filter(Boolean).join(" ").trim();
+    return query ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}` : "";
+  };
   locationCard.innerHTML = branchCards.map((branch, idx) => {
-    const hasMapUrl = /^https?:\/\//i.test(String(branch.mapUrl || ""));
+    const mapHref = resolveBranchMapUrl(branch);
     const descParts = [branch.description || branch.address, branch.hours ? `Hours: ${branch.hours}` : ""].filter(Boolean);
     return `
       <article class="branch-card interactive-card">
@@ -294,7 +300,7 @@ function renderHomepage() {
           <h3>${escapeHTML(branch.name || "Angeliz Cakes Bakery")}</h3>
           <p>${escapeHTML(descParts.join(" · "))}</p>
         </div>
-        ${hasMapUrl ? `<button class="btn btn-pink-hero full-width view-map-btn" type="button" data-branch-map-idx="${idx}">View Map</button>` : ""}
+        ${mapHref ? `<button class="btn btn-pink-hero full-width view-map-btn" type="button" data-branch-map-idx="${idx}">View Map</button>` : ""}
       </article>
     `;
   }).join("");
@@ -302,8 +308,9 @@ function renderHomepage() {
   locationCard.querySelectorAll(".view-map-btn").forEach(btn => {
     const idx = Number(btn.dataset.branchMapIdx);
     const branch = branchCards[idx];
-    if (branch && /^https?:\/\//i.test(String(branch.mapUrl || ""))) {
-      btn.addEventListener("click", () => window.open(branch.mapUrl, "_blank", "noopener,noreferrer"));
+    const mapHref = resolveBranchMapUrl(branch);
+    if (mapHref) {
+      btn.addEventListener("click", () => window.open(mapHref, "_blank", "noopener,noreferrer"));
     }
   });
 
@@ -317,7 +324,9 @@ function renderHomepage() {
   aboutImage.alt = `${storefront.about.name} bakery`;
   const locationSubtitle = document.querySelector("#locations .section-subtext");
   if (locationSubtitle) {
-    locationSubtitle.textContent = String(storefront.location.description || "").replace(/\.\s*offering\b.*$/i, ".").trim();
+    locationSubtitle.textContent = branchCards.length > 1
+      ? "Visit any of our Angeliz Cakes branches to explore our freshly baked cakes and pastries."
+      : String(storefront.location.description || storefront.location.address || "").replace(/\.\s*offering\b.*$/i, ".").trim();
   }
 
   document.getElementById("contactCards").innerHTML = `

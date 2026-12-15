@@ -38,8 +38,12 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
   const recipientToggle = root.querySelector("[data-recipient-toggle]");
   const recipientFields = root.querySelector("[data-recipient-fields]");
   const deliveryAddressField = root.querySelector("[data-delivery-address-field]");
+  const deliveryAddressLabel = root.querySelector("[data-delivery-address-label]");
   const deliveryAddress = root.querySelector("#packageDeliveryAddress");
   const pickupLocationField = root.querySelector("[data-pickup-location-field]");
+  const fulfillmentFieldset = root.querySelector("[data-package-fulfillment-fieldset]");
+  const priceDisclaimerEl = root.querySelector("[data-package-price-disclaimer]");
+  const estimatedNoteEl = root.querySelector("[data-package-estimated-note]");
   const placeOrderButton = root.querySelector("[data-package-place-order]");
   const receiptOrder = root.querySelector("[data-receipt-order]");
   const receiptReference = root.querySelector("[data-receipt-reference]");
@@ -146,6 +150,33 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
       }
     }
   }
+  const pkgCatNorm = String(packageOffering.category || "").trim().toLowerCase();
+  const pkgCatLabelNorm = String(packageOffering.categoryLabel || "").trim().toLowerCase();
+  const isFoodBundle = pkgCatNorm === "bundle" || pkgCatNorm === "bundles" || pkgCatNorm.includes("bundle") || pkgCatLabelNorm.includes("food bundle");
+  if (!isFoodBundle) {
+    if (priceDisclaimerEl) {
+      priceDisclaimerEl.textContent = "Disclaimer: Package prices are starting estimates and not fixed. Final pricing may vary based on guest count (pax), selected items, and add-ons, subject to bakery confirmation.";
+    }
+    if (estimatedNoteEl) {
+      estimatedNoteEl.textContent = "Note: All prices shown are estimated and subject to final confirmation. Priced packages require an online 50% downpayment; packages without a price estimation require no upfront downpayment.";
+    }
+    if (fulfillmentFieldset) {
+      fulfillmentFieldset.hidden = true;
+      fulfillmentFieldset.querySelectorAll('input[name="fulfillment"]').forEach(el => { el.required = false; });
+    }
+    if (pickupLocationField) pickupLocationField.hidden = true;
+    if (deliveryAddressField) {
+      deliveryAddressField.hidden = false;
+      deliveryAddressField.classList.add("service-package-field-wide");
+    }
+    if (deliveryAddressLabel) {
+      deliveryAddressLabel.innerHTML = 'Venue address <span aria-hidden="true">*</span>';
+    }
+    if (deliveryAddress) {
+      deliveryAddress.placeholder = "Venue name, street, barangay, city";
+      deliveryAddress.required = true;
+    }
+  }
   const pkgDepositDueNow = pkgEstimatedBase > 0 ? Math.round(pkgEstimatedBase * 50) / 100 : 0;
   const pkgRequiresDownpayment = pkgDepositDueNow >= 20;
   const pkgBreakdownEl = root.querySelector("[data-package-payment-breakdown]");
@@ -156,6 +187,19 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
   function renderPackageBreakdown() {
     if (!pkgBreakdownEl) return;
     if (pkgEstimatedBase > 0) {
+      if (!isFoodBundle) {
+        const remNoDelivery = Math.max(0, Math.round((pkgEstimatedBase - pkgDepositDueNow) * 100) / 100);
+        pkgBreakdownEl.innerHTML = `<dl class="pkg-breakdown-dl">${[
+          pkgDiscountAmt > 0
+            ? `<div><dt>Original Package Estimate</dt><dd>${fmtPkg(pkgOriginalBase)}</dd></div><div><dt>Promo Discount (${pkgPromoLabel})</dt><dd class="is-discount">−${fmtPkg(pkgDiscountAmt)}</dd></div>`
+            : "",
+          `<div><dt>${pkgDiscountAmt > 0 ? "Discounted Package Estimate" : "Estimated Package Price"}</dt><dd>${fmtPkg(pkgEstimatedBase)}</dd></div>`,
+          `<div><dt>Estimated Total</dt><dd>${fmtPkg(pkgEstimatedBase)}</dd></div>`,
+          `<div class="is-deposit"><dt>50% Downpayment Due Now<small class="pkg-line-sub">Based on discounted estimate</small></dt><dd>${fmtPkg(pkgDepositDueNow)}</dd></div>`,
+          `<div class="is-balance"><dt>Estimated Remaining Balance<small class="pkg-line-sub">Due after confirmation</small></dt><dd>${fmtPkg(remNoDelivery)}</dd></div>`
+        ].filter(Boolean).join("")}</dl>`;
+        return;
+      }
       const isPickupNow = orderForm?.elements?.fulfillment?.value === "pickup";
       const hasQuotedFee = !isPickupNow && activePackageQuote && activePackageQuote.inRange && Number(activePackageQuote.shippingFee) > 0;
       const feeNum = isPickupNow ? 0 : (hasQuotedFee ? Number(activePackageQuote.shippingFee) : 0);
@@ -353,14 +397,24 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
   }
 
   const packageShippingCtrl = window.angelizAttachDeliveryAutocomplete?.(deliveryAddress, {
-    getIsDelivery: () => orderForm.elements.fulfillment.value !== "pickup",
+    quoteFee: isFoodBundle,
+    enforceRange: isFoodBundle,
+    getIsDelivery: () => (isFoodBundle ? orderForm.elements.fulfillment.value !== "pickup" : true),
     onQuote: quote => {
-      activePackageQuote = quote;
+      activePackageQuote = isFoodBundle ? quote : null;
       renderPackageBreakdown();
     }
   });
 
   function updateFulfillmentFields() {
+    if (!isFoodBundle) {
+      deliveryAddressField.hidden = false;
+      pickupLocationField.hidden = true;
+      deliveryAddress.required = true;
+      activePackageQuote = null;
+      renderPackageBreakdown();
+      return;
+    }
     const pickup = orderForm.elements.fulfillment.value === "pickup";
     deliveryAddressField.hidden = pickup;
     pickupLocationField.hidden = !pickup;
@@ -444,9 +498,15 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
             return;
           }
           const placedAt = new Date();
-          const fulfillment = orderForm.elements.fulfillment.value === "pickup" ? "Pickup" : "Delivery";
+          const fulfillment = isFoodBundle
+            ? (orderForm.elements.fulfillment.value === "pickup" ? "Pickup" : "Delivery")
+            : "Venue Setup";
           const orderValues = Object.fromEntries(new FormData(orderForm).entries());
-          const pkgShippingNote = packageShippingCtrl?.getSummaryNote?.() || "";
+          if (!isFoodBundle) {
+            orderValues.fulfillment = "venue";
+            orderValues.venue = String(orderValues.deliveryAddress || "").trim();
+          }
+          const pkgShippingNote = isFoodBundle ? (packageShippingCtrl?.getSummaryNote?.() || "") : "";
           if (pkgShippingNote) {
             orderValues.additionalInformation = [String(orderValues.additionalInformation || "").trim(), pkgShippingNote]
               .filter(Boolean)
@@ -463,7 +523,7 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
             ? String(pkgMethodSelect?.value || "GCash")
             : "";
           if (chosenPkgMethod) orderValues.paymentMethod = chosenPkgMethod;
-          orderValues.shippingFee = fulfillment === "Delivery" && activePackageQuote?.inRange
+          orderValues.shippingFee = isFoodBundle && fulfillment === "Delivery" && activePackageQuote?.inRange
             ? Number(activePackageQuote.shippingFee || 0)
             : 0;
           Promise.resolve(onOrderPlaced?.({
@@ -586,7 +646,7 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
     }
     if (deliveryAddress && !deliveryAddress.value.trim() && profileData.address) {
       deliveryAddress.value = profileData.address;
-      if (orderForm.elements.fulfillment.value !== "pickup") {
+      if (isFoodBundle && orderForm.elements.fulfillment.value !== "pickup") {
         packageShippingCtrl?.refresh?.();
       }
     }

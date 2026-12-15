@@ -406,13 +406,21 @@
       }).join(' | ');
     };
 
-    const isBookingPickup = String(booking.fulfillmentMethod || '').trim().toLowerCase() === 'pickup';
+    const bookingMenuForCat = booking.menu && typeof booking.menu === 'object' ? booking.menu : {};
+    const bCatNorm = String(bookingMenuForCat.packageCategory || booking.packageDetails?.category || '').trim().toLowerCase();
+    const bCatLblNorm = String(booking.packageDetails?.categoryLabel || '').trim().toLowerCase();
+    const venueOnlyBooking = String(booking.fulfillmentMethod || '').trim().toLowerCase() === 'venue'
+      || bookingMenuForCat.isFoodBundle === false
+      || (bookingMenuForCat.isFoodBundle !== true && (bCatNorm || bCatLblNorm) && !(bCatNorm === 'bundle' || bCatNorm === 'bundles' || bCatNorm.includes('bundle') || bCatLblNorm.includes('food bundle')));
+    const isBookingPickup = !venueOnlyBooking && String(booking.fulfillmentMethod || '').trim().toLowerCase() === 'pickup';
     const paxText = booking.guestCount != null
       ? `${booking.guestCount} pax`
       : (booking.menu?.priceOption?.label || '');
-    const fulfillmentLabel = isBookingPickup
-      ? 'Pickup'
-      : (booking.fulfillmentMethod ? String(booking.fulfillmentMethod).replace(/^\w/, c => c.toUpperCase()) : 'Delivery');
+    const fulfillmentLabel = venueOnlyBooking
+      ? 'Venue Setup'
+      : (isBookingPickup
+          ? 'Pickup'
+          : (booking.fulfillmentMethod ? String(booking.fulfillmentMethod).replace(/^\w/, c => c.toUpperCase()) : 'Delivery'));
 
     orderDetailsSections.replaceChildren();
     orderDetailsSections.append(createOrderDetailCard('Booking Summary', [
@@ -469,12 +477,19 @@
     const showVenue = venueText && venueText.toLowerCase() !== addressText.toLowerCase() && venueText.toLowerCase() !== 'branch pickup' && venueText.toLowerCase() !== 'to be confirmed';
     const hasBookingRecipient = Boolean(booking.isForSomeoneElse || booking.recipientName || booking.recipientContact || booking.recipientAddress || booking.giftMessage);
 
-    orderDetailsSections.append(createOrderDetailCard('Schedule & Fulfillment', [
+    orderDetailsSections.append(createOrderDetailCard(venueOnlyBooking ? 'Schedule & Venue' : 'Schedule & Fulfillment', [
       { label: 'Event Date', value: formatDateValue(booking.eventDate) },
       { label: 'Event Time', value: booking.eventTime || 'Not provided' },
-      { label: 'Fulfillment', value: fulfillmentLabel },
-      ...(!isBookingPickup ? [{ label: 'Delivery Address', value: addressText || venueText || 'Not provided' }] : []),
-      ...(showVenue ? [{ label: 'Venue', value: venueText }] : []),
+      ...(venueOnlyBooking
+        ? [
+            { label: 'Event Setup', value: 'Venue Setup' },
+            { label: 'Venue Address', value: addressText || venueText || 'Not provided' }
+          ]
+        : [
+            { label: 'Fulfillment', value: fulfillmentLabel },
+            ...(!isBookingPickup ? [{ label: 'Delivery Address', value: addressText || venueText || 'Not provided' }] : []),
+            ...(showVenue ? [{ label: 'Venue', value: venueText }] : [])
+          ]),
       ...(hasBookingRecipient ? [
         { label: 'Recipient Name', value: booking.recipientName || 'Not provided' },
         ...(booking.recipientContact ? [{ label: 'Recipient Contact', value: booking.recipientContact }] : []),
@@ -487,7 +502,7 @@
     const origPriceNum = Number(pkgBasePrice || 0);
     const afterDiscountNum = Math.max(0, Math.round((origPriceNum - pkgDiscount) * 100) / 100);
     const finalBookingNum = Number(booking.confirmedPrice ?? booking.total ?? 0);
-    const derivedBookingDelivery = !isBookingPickup && origPriceNum > 0 && finalBookingNum > afterDiscountNum
+    const derivedBookingDelivery = (!venueOnlyBooking && !isBookingPickup && origPriceNum > 0 && finalBookingNum > afterDiscountNum)
       ? Math.round((finalBookingNum - afterDiscountNum) * 100) / 100
       : 0;
     const menuObj = booking.menu && typeof booking.menu === 'object' ? booking.menu : {};
@@ -509,15 +524,15 @@
         { label: 'Promo Discount', value: `-${fmtMoney(pkgDiscount)}` },
         { label: 'After Discount', value: fmtMoney(afterDiscountNum) }
       ] : []),
-      ...(derivedBookingDelivery > 0 ? [{ label: 'Delivery Fee (excl. from 50% downpayment)', value: fmtMoney(derivedBookingDelivery) }] : []),
+      ...(!venueOnlyBooking && derivedBookingDelivery > 0 ? [{ label: 'Delivery Fee (excl. from 50% downpayment)', value: fmtMoney(derivedBookingDelivery) }] : []),
       ...(booking.confirmedPrice != null
         ? [{ label: 'Confirmed Price', value: fmtMoney(booking.confirmedPrice) }]
         : [{ label: 'Estimated Total', value: booking.total != null && Number(booking.total) > 0 ? fmtMoney(booking.total) : 'To be confirmed' }]),
       ...(bookingDepositPaid > 0
-        ? [{ label: '50% Downpayment Paid (excl. delivery fee)', value: fmtMoney(bookingDepositPaid) }]
-        : (bookingDepositReq > 0 ? [{ label: '50% Downpayment Required (excl. delivery fee)', value: fmtMoney(bookingDepositReq) }] : [])),
+        ? [{ label: venueOnlyBooking ? '50% Downpayment Paid' : '50% Downpayment Paid (excl. delivery fee)', value: fmtMoney(bookingDepositPaid) }]
+        : (bookingDepositReq > 0 ? [{ label: venueOnlyBooking ? '50% Downpayment Required' : '50% Downpayment Required (excl. delivery fee)', value: fmtMoney(bookingDepositReq) }] : [])),
       ...((bookingDepositPaid > 0 || bookingDepositReq > 0) && finalBookingNum > 0
-        ? [{ label: 'Remaining Balance Due (incl. delivery fee)', value: fmtMoney(bookingRemaining) }]
+        ? [{ label: venueOnlyBooking ? 'Remaining Balance Due' : 'Remaining Balance Due (incl. delivery fee)', value: fmtMoney(bookingRemaining) }]
         : []),
       ...(priceNoteText ? [{ label: 'Price Change Note', value: priceNoteText }] : []),
       { label: 'Notes', value: bookingNotes || 'None' }

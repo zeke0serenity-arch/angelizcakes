@@ -291,7 +291,8 @@
         }
         return String(raw);
       };
-      return branches.map(branch => ({
+      const mainNameLc = String(window.angelizSystemSettings?.mainBranchName || "Angeliz Cakes Main Branch").trim().toLowerCase();
+      const mapped = branches.map(branch => ({
         id: branch.id,
         name: branch.name || "Branch",
         address: branch.location || branch.address || "",
@@ -304,6 +305,11 @@
           ? branch.mapUrl.trim()
           : ""
       }));
+      const isMain = b => {
+        const n = String(b.name || "").trim().toLowerCase();
+        return (mainNameLc && (n === mainNameLc || n.includes(mainNameLc) || mainNameLc.includes(n))) || n.includes("main branch");
+      };
+      return mapped.sort((a, b) => Number(isMain(b)) - Number(isMain(a)));
   }
 
   function mapProducts(catalog) {
@@ -661,20 +667,24 @@
     }
 
     if (cleanPath === "/api/storefront/locations") {
+      await systemSettingsReady;
       const catalog = await loadCatalog();
       return mapBranches(catalog);
     }
 
     if (cleanPath === "/api/storefront/location") {
+      await systemSettingsReady;
       const catalog = await loadCatalog();
-      return mapBranches(catalog)[0] || {
+      const branches = mapBranches(catalog);
+      const mainBranch = getMainBranchInfo();
+      return branches[0] || {
         id: null,
-        name: "",
-        address: "",
-        phone: "",
-        email: "",
-        hours: "",
-        description: "Branch locations will be listed here soon.",
+        name: mainBranch.name || "Angeliz Cakes Main Branch",
+        address: mainBranch.address || "",
+        phone: mainBranch.phone || "",
+        email: mainBranch.email || "",
+        hours: mainBranch.hours || "",
+        description: mainBranch.address || "Branch locations will be listed here soon.",
         image: "location.jpg",
         mapUrl: ""
       };
@@ -769,7 +779,9 @@
           : Math.max(0, Math.round((Number(b.total || 0)) * 100) / 100);
         const effTotalNum = confirmed ?? (Number(b.total || 0) || 0);
         const isPickupBooking = String(b.fulfillmentMethod || "").trim().toLowerCase() === "pickup";
-        const delivFeeNum = isPickupBooking
+        const isVenuePackage = String(b.fulfillmentMethod || "").trim().toLowerCase() === "venue"
+          || bMenu.isFoodBundle === false;
+        const delivFeeNum = (isPickupBooking || isVenuePackage)
           ? 0
           : (bMenu.deliveryFee != null
               ? Number(bMenu.deliveryFee) || 0
@@ -800,7 +812,8 @@
           createdAt: b.createdAt,
           deliveryDate: b.eventDate ? String(b.eventDate).slice(0, 10) : "",
           deliveryTime: b.eventTime || "",
-          fulfillment: b.fulfillmentMethod || "booking",
+          fulfillment: isVenuePackage ? "Venue Setup" : (b.fulfillmentMethod || "booking"),
+          isVenuePackage,
           deliveryAddress: b.deliveryAddress || b.venue || "",
           recipientName: b.recipientName || "",
           recipientContact: b.recipientContact || "",
@@ -969,6 +982,10 @@
                 return qty > 1 ? `${label} x${qty}` : label;
               })
             : undefined);
+        const pkgCatRaw = String(payload.packageOffering?.category || "").trim().toLowerCase();
+        const pkgCatLblRaw = String(payload.packageOffering?.categoryLabel || "").trim().toLowerCase();
+        const isFoodBundlePkg = pkgCatRaw === "bundle" || pkgCatRaw === "bundles" || pkgCatRaw.includes("bundle") || pkgCatLblRaw.includes("food bundle");
+        const resolvedFulfillment = isFoodBundlePkg ? (orderInfo.fulfillment || undefined) : "venue";
         const data = await mutateJson("POST", `${API_BASE}/public/catering-bookings`, {
           branchId,
           clientName: orderInfo.customerName || "Customer",
@@ -977,12 +994,12 @@
           eventDate: orderInfo.deliveryDate || new Date().toISOString().slice(0, 10),
           eventTime: orderInfo.deliveryTime || undefined,
           eventType: payload.packageOffering?.title || "Event Package",
-          venue: orderInfo.deliveryAddress || (orderInfo.fulfillment === "pickup" ? "Branch Pickup" : "To be confirmed"),
+          venue: orderInfo.deliveryAddress || (isFoodBundlePkg && orderInfo.fulfillment === "pickup" ? "Branch Pickup" : "To be confirmed"),
           packageId: String(payload.packageOffering?.dbId || payload.packageOffering?.id || payload.packageId || ""),
           priceOptionLabel: paxLabel,
-          fulfillmentMethod: orderInfo.fulfillment || undefined,
+          fulfillmentMethod: resolvedFulfillment,
           deliveryAddress: orderInfo.deliveryAddress || undefined,
-          shippingFee: orderInfo.fulfillment === "pickup" ? 0 : (Number(orderInfo.shippingFee || 0) || undefined),
+          shippingFee: (!isFoodBundlePkg || orderInfo.fulfillment === "pickup") ? 0 : (Number(orderInfo.shippingFee || 0) || undefined),
           paymentMethod: orderInfo.paymentMethod ? normalizePaymentMethod(orderInfo.paymentMethod) : undefined,
           isForSomeoneElse: forSomeoneElse,
           recipientName: forSomeoneElse ? (orderInfo.recipientName || undefined) : undefined,
@@ -1278,7 +1295,8 @@
 
     const getIsDelivery = typeof options.getIsDelivery === "function" ? options.getIsDelivery : () => true;
     const onQuote = typeof options.onQuote === "function" ? options.onQuote : () => {};
-    const enforceRange = options.enforceRange !== false;
+    const quoteFee = options.quoteFee !== false;
+    const enforceRange = quoteFee && options.enforceRange !== false;
 
     const wrapEl = document.createElement("div");
     wrapEl.className = "sf-addr-ac-wrap";
@@ -1354,10 +1372,20 @@
       inputEl.value = item.label || "";
       hideList();
       inputEl.dispatchEvent(new Event("change", { bubbles: true }));
-      runQuote({ address: item.label, lat: item.lat, lng: item.lng });
+      if (quoteFee) {
+        runQuote({ address: item.label, lat: item.lat, lng: item.lng });
+      }
     }
 
     async function runQuote({ address, lat, lng }) {
+      if (!quoteFee) {
+        currentQuote = null;
+        lastQuotedAddress = "";
+        inputEl.setCustomValidity("");
+        setFeedback("", "");
+        onQuote(null);
+        return null;
+      }
       if (!getIsDelivery()) {
         clearState();
         return null;
@@ -1480,11 +1508,14 @@
             main.className = "sf-addr-ac-main";
             main.textContent = item.label || "";
 
-            const badge = document.createElement("span");
-            badge.className = `sf-addr-ac-pill ${item.inRange ? "is-in" : "is-out"}`;
-            badge.textContent = item.inRange ? "In Range" : "Outside Range";
-
-            btn.append(main, badge);
+            if (quoteFee) {
+              const badge = document.createElement("span");
+              badge.className = `sf-addr-ac-pill ${item.inRange ? "is-in" : "is-out"}`;
+              badge.textContent = item.inRange ? "In Range" : "Outside Range";
+              btn.append(main, badge);
+            } else {
+              btn.append(main);
+            }
             btn.addEventListener("mouseenter", () => highlightOption(idx));
             btn.addEventListener("mousedown", e => {
               e.preventDefault();
@@ -1509,7 +1540,7 @@
       window.setTimeout(() => {
         if (document.activeElement === inputEl) return;
         hideList();
-        if (!getIsDelivery()) return;
+        if (!quoteFee || !getIsDelivery()) return;
         const val = inputEl.value.trim();
         if (val.length >= 2 && val !== lastQuotedAddress) {
           runQuote({ address: val });
@@ -1519,6 +1550,12 @@
 
     const controller = {
       refresh() {
+        if (!quoteFee) {
+          inputEl.setCustomValidity("");
+          setFeedback("", "");
+          onQuote(null);
+          return Promise.resolve(null);
+        }
         if (!getIsDelivery()) {
           clearState();
           return Promise.resolve(null);
@@ -1533,7 +1570,7 @@
         return Promise.resolve(null);
       },
       async ensureQuoted() {
-        if (!getIsDelivery()) {
+        if (!quoteFee || !getIsDelivery()) {
           inputEl.setCustomValidity("");
           return null;
         }
@@ -1548,7 +1585,7 @@
         return currentQuote;
       },
       getSummaryNote() {
-        if (!getIsDelivery() || !currentQuote || !currentQuote.inRange) return "";
+        if (!quoteFee || !getIsDelivery() || !currentQuote || !currentQuote.inRange) return "";
         const km = Number(currentQuote.distanceKm || 0).toFixed(2);
         const m = Number(currentQuote.distanceMeters || 0).toLocaleString("en-PH");
         const origin = currentQuote.origin?.branchName || "Main Branch";

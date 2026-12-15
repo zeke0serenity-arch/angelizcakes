@@ -663,6 +663,19 @@
     ]));
   }
 
+  function isVenueOnlyBooking(booking) {
+    if (!booking || typeof booking !== "object") return false;
+    const fm = String(booking.fulfillmentMethod || "").trim().toLowerCase();
+    if (fm === "venue") return true;
+    const menuObj = booking.menu && typeof booking.menu === "object" ? booking.menu : {};
+    if (menuObj.isFoodBundle === false) return true;
+    if (menuObj.isFoodBundle === true) return false;
+    const cat = String(menuObj.packageCategory || booking.packageDetails?.category || "").trim().toLowerCase();
+    const catLbl = String(booking.packageDetails?.categoryLabel || "").trim().toLowerCase();
+    if (!cat && !catLbl) return false;
+    return !(cat === "bundle" || cat === "bundles" || cat.includes("bundle") || catLbl.includes("food bundle"));
+  }
+
   function renderBackendBookingDetails(booking) {
     activeBackendBooking = booking;
     activeBackendOrder = null;
@@ -677,15 +690,20 @@
     bookingStatusSelect.value = bookingStatuses.includes(booking.bookingStatus) ? booking.bookingStatus : "Pending";
     const quoteInput = document.getElementById("bookingQuotePrice");
     const bookingShippingInput = document.getElementById("bookingShippingFee");
+    const bookingShippingWrap = document.getElementById("bookingShippingFeeWrap");
     const bookingFulfSelect = document.getElementById("bookingFulfillmentSelect");
+    const bookingFulfWrap = document.getElementById("bookingFulfillmentWrap");
     const bookingEtaInput = document.getElementById("bookingEtaInput");
     const bookingNoteWrap = document.getElementById("bookingPriceChangeNoteWrap");
     const bookingNoteInput = document.getElementById("bookingPriceChangeNote");
-    const isBookingPickup = String(booking.fulfillmentMethod || "").trim().toLowerCase() === "pickup";
+    const venueOnlyBooking = isVenueOnlyBooking(booking);
+    const isBookingPickup = !venueOnlyBooking && String(booking.fulfillmentMethod || "").trim().toLowerCase() === "pickup";
     const bookingMenuObj = booking.menu && typeof booking.menu === "object" ? booking.menu : {};
-    const existingBookingShip = isBookingPickup
+    const existingBookingShip = (isBookingPickup || venueOnlyBooking)
       ? 0
       : Math.max(0, Number(bookingMenuObj.deliveryFee || 0));
+    if (bookingFulfWrap) bookingFulfWrap.hidden = venueOnlyBooking;
+    if (bookingShippingWrap) bookingShippingWrap.hidden = venueOnlyBooking;
     if (bookingFulfSelect) bookingFulfSelect.value = isBookingPickup ? "pickup" : "delivery";
     if (bookingEtaInput) bookingEtaInput.value = bookingMenuObj.estimatedArrivalTime || "";
     if (bookingNoteInput) bookingNoteInput.value = bookingMenuObj.priceChangeNote || buildDefaultPriceChangeNote(pkgTitle);
@@ -716,7 +734,7 @@
     }
     updateBookingFinalTotalPreview();
     const bAddr = booking.deliveryAddress || [booking.customer?.address, booking.customer?.city, booking.customer?.postalCode].filter(Boolean).join(", ");
-    if (!isBookingPickup && existingBookingShip === 0 && bAddr) {
+    if (!venueOnlyBooking && !isBookingPickup && existingBookingShip === 0 && bAddr) {
       fetch("/api/v1/public/shipping/quote", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -770,9 +788,11 @@
     const paxText = booking.guestCount != null
       ? `${booking.guestCount} pax`
       : (booking.menu?.priceOption?.label || "");
-    const fulfillmentLabel = isBookingPickup
-      ? "Pickup"
-      : (booking.fulfillmentMethod ? String(booking.fulfillmentMethod).replace(/^\w/, c => c.toUpperCase()) : "Delivery");
+    const fulfillmentLabel = venueOnlyBooking
+      ? "Venue Setup"
+      : (isBookingPickup
+          ? "Pickup"
+          : (booking.fulfillmentMethod ? String(booking.fulfillmentMethod).replace(/^\w/, c => c.toUpperCase()) : "Delivery"));
 
     details.append(createOrderCard("Booking Summary", [
       { label: "Booking #", value: bookingNum },
@@ -828,12 +848,19 @@
     const showVenue = venueText && venueText.toLowerCase() !== addressText.toLowerCase() && venueText.toLowerCase() !== "branch pickup" && venueText.toLowerCase() !== "to be confirmed";
     const hasBookingRecipient = Boolean(booking.isForSomeoneElse || booking.recipientName || booking.recipientContact || booking.recipientAddress || booking.giftMessage);
 
-    details.append(createOrderCard("Schedule & Fulfillment", [
+    details.append(createOrderCard(venueOnlyBooking ? "Schedule & Venue" : "Schedule & Fulfillment", [
       { label: "Event Date", value: formatDateValue(booking.eventDate) },
       { label: "Event Time", value: booking.eventTime || "Not provided" },
-      { label: "Fulfillment", value: fulfillmentLabel },
-      ...(!isBookingPickup ? [{ label: "Delivery Address", value: addressText || venueText || "Not provided" }] : []),
-      ...(showVenue ? [{ label: "Venue", value: venueText }] : []),
+      ...(venueOnlyBooking
+        ? [
+            { label: "Event Setup", value: "Venue Setup" },
+            { label: "Venue Address", value: addressText || venueText || "Not provided" }
+          ]
+        : [
+            { label: "Fulfillment", value: fulfillmentLabel },
+            ...(!isBookingPickup ? [{ label: "Delivery Address", value: addressText || venueText || "Not provided" }] : []),
+            ...(showVenue ? [{ label: "Venue", value: venueText }] : [])
+          ]),
       ...(hasBookingRecipient ? [
         { label: "Recipient Name", value: booking.recipientName || "Not provided" },
         ...(booking.recipientContact ? [{ label: "Recipient Contact", value: booking.recipientContact }] : []),
@@ -846,7 +873,7 @@
     const origPriceNum = Number(pkgBasePrice || 0);
     const afterDiscountNum = Math.max(0, Math.round((origPriceNum - pkgDiscount) * 100) / 100);
     const finalBookingNum = Number(booking.confirmedPrice ?? booking.total ?? 0);
-    const derivedBookingDelivery = !isBookingPickup && origPriceNum > 0 && finalBookingNum > afterDiscountNum
+    const derivedBookingDelivery = (!venueOnlyBooking && !isBookingPickup && origPriceNum > 0 && finalBookingNum > afterDiscountNum)
       ? Math.round((finalBookingNum - afterDiscountNum) * 100) / 100
       : 0;
     const priceNoteText = booking.menu && typeof booking.menu === "object" ? String(booking.menu.priceChangeNote || "").trim() : "";
@@ -868,15 +895,15 @@
         { label: "Promo Discount", value: `-${formatMoney(pkgDiscount)}` },
         { label: "After Discount", value: formatMoney(afterDiscountNum) }
       ] : []),
-      ...(derivedBookingDelivery > 0 ? [{ label: "Delivery Fee (excl. from 50% downpayment)", value: formatMoney(derivedBookingDelivery) }] : []),
+      ...(!venueOnlyBooking && derivedBookingDelivery > 0 ? [{ label: "Delivery Fee (excl. from 50% downpayment)", value: formatMoney(derivedBookingDelivery) }] : []),
       ...(booking.confirmedPrice != null
         ? [{ label: "Confirmed Price", value: formatMoney(booking.confirmedPrice) }]
         : [{ label: "Estimated Total", value: booking.total != null && Number(booking.total) > 0 ? formatMoney(booking.total) : "To be confirmed" }]),
       ...(bookingDepositPaid > 0
-        ? [{ label: "50% Downpayment Paid (excl. delivery fee)", value: formatMoney(bookingDepositPaid) }]
-        : (bookingDepositReq > 0 ? [{ label: "50% Downpayment Required (excl. delivery fee)", value: formatMoney(bookingDepositReq) }] : [])),
+        ? [{ label: venueOnlyBooking ? "50% Downpayment Paid" : "50% Downpayment Paid (excl. delivery fee)", value: formatMoney(bookingDepositPaid) }]
+        : (bookingDepositReq > 0 ? [{ label: venueOnlyBooking ? "50% Downpayment Required" : "50% Downpayment Required (excl. delivery fee)", value: formatMoney(bookingDepositReq) }] : [])),
       ...((bookingDepositPaid > 0 || bookingDepositReq > 0) && finalBookingNum > 0
-        ? [{ label: "Remaining Balance Due (incl. delivery fee)", value: formatMoney(bookingRemaining) }]
+        ? [{ label: venueOnlyBooking ? "Remaining Balance Due" : "Remaining Balance Due (incl. delivery fee)", value: formatMoney(bookingRemaining) }]
         : []),
       ...(priceNoteText ? [{ label: "Price Change Note", value: priceNoteText }] : []),
       { label: "Notes", value: bookingNotes || "None" }
@@ -1615,19 +1642,23 @@
     if (!el) return;
     const rawStr = String(document.getElementById("bookingQuotePrice")?.value ?? "").trim();
     const inputVal = Math.max(0, Number(rawStr) || 0);
-    const ship = Math.max(0, Number(document.getElementById("bookingShippingFee")?.value) || 0);
+    const venueOnly = isVenueOnlyBooking(activeBackendBooking);
+    const ship = venueOnly ? 0 : Math.max(0, Number(document.getElementById("bookingShippingFee")?.value) || 0);
     const menuObj = activeBackendBooking?.menu && typeof activeBackendBooking.menu === "object" ? activeBackendBooking.menu : {};
     const depPaid = Math.max(Number(activeBackendBooking?.deposit || 0) || 0, Number(menuObj.depositPaid || 0) || 0);
     const payBucket = normalizePaymentBucket(activeBackendBooking?.paymentStatus);
     if (depPaid > 0 && rawStr !== "") {
       const remDue = Math.max(0, Math.round((inputVal + ship) * 100) / 100);
       const total = Math.max(0, Math.round((depPaid + inputVal + ship) * 100) / 100);
+      const feePart = venueOnly ? "" : ` + Delivery Fee ${formatMoney(ship)}`;
       el.textContent = payBucket === "paid"
-        ? `Paid in Full · Final Total: ${formatMoney(total)} (Partial Payment Paid ${formatMoney(depPaid)} + Balance ${formatMoney(inputVal)} + Delivery Fee ${formatMoney(ship)})`
-        : `Auto Remaining Balance Due: ${formatMoney(remDue)} (Balance ${formatMoney(inputVal)} + Delivery Fee ${formatMoney(ship)}) · Partial Payment Paid: ${formatMoney(depPaid)} · Final Total: ${formatMoney(total)}`;
+        ? `Paid in Full · Final Total: ${formatMoney(total)} (Partial Payment Paid ${formatMoney(depPaid)} + Balance ${formatMoney(inputVal)}${feePart})`
+        : `Auto Remaining Balance Due: ${formatMoney(remDue)}${venueOnly ? "" : ` (Balance ${formatMoney(inputVal)} + Delivery Fee ${formatMoney(ship)})`} · Partial Payment Paid: ${formatMoney(depPaid)} · Final Total: ${formatMoney(total)}`;
     } else if (inputVal > 0) {
       const total = Math.round((inputVal + ship) * 100) / 100;
-      el.textContent = `Final Total: ${formatMoney(total)} (Price ${formatMoney(inputVal)} + Delivery Fee ${formatMoney(ship)}) · Remaining Balance: ${formatMoney(total)} (no partial payment yet)`;
+      el.textContent = venueOnly
+        ? `Final Total: ${formatMoney(total)} · Remaining Balance: ${formatMoney(total)} (no partial payment yet)`
+        : `Final Total: ${formatMoney(total)} (Price ${formatMoney(inputVal)} + Delivery Fee ${formatMoney(ship)}) · Remaining Balance: ${formatMoney(total)} (no partial payment yet)`;
     } else {
       el.textContent = "";
     }
@@ -1715,25 +1746,27 @@
         const csrfToken = await fetchCsrfToken();
         const nextStatus = bookingStatusSelect.value;
         const quoteVal = String(document.getElementById("bookingQuotePrice")?.value || "").trim();
-        const shipAmt = Math.max(0, Number(document.getElementById("bookingShippingFee")?.value) || 0);
-        const fulfVal = document.getElementById("bookingFulfillmentSelect")?.value || "delivery";
+        const venueOnly = isVenueOnlyBooking(activeBackendBooking);
+        const shipAmt = venueOnly ? 0 : Math.max(0, Number(document.getElementById("bookingShippingFee")?.value) || 0);
+        const fulfVal = venueOnly ? "venue" : (document.getElementById("bookingFulfillmentSelect")?.value || "delivery");
+        const effShipAmt = (venueOnly || fulfVal === "pickup") ? 0 : shipAmt;
         const etaVal = String(document.getElementById("bookingEtaInput")?.value || "").trim();
         const noteVal = String(document.getElementById("bookingPriceChangeNote")?.value || "").trim();
         const priceChanged = Boolean(quoteVal && quoteVal !== initialBookingQuotePrice);
         const body = {
           bookingStatus: nextStatus,
           fulfillmentMethod: fulfVal,
-          shippingFee: fulfVal === "pickup" ? 0 : shipAmt,
+          shippingFee: effShipAmt,
           estimatedArrivalTime: etaVal
         };
         const bookMenu = activeBackendBooking?.menu && typeof activeBackendBooking.menu === "object" ? activeBackendBooking.menu : {};
         const bookDepPaid = Math.max(Number(activeBackendBooking?.deposit || 0) || 0, Number(bookMenu.depositPaid || 0) || 0);
         if (bookDepPaid > 0 && quoteVal !== "" && Number.isFinite(Number(quoteVal)) && Number(quoteVal) >= 0) {
           body.remainingBalance = Math.round(Number(quoteVal) * 100) / 100;
-          body.confirmedPrice = Math.round((bookDepPaid + Number(quoteVal) + (fulfVal === "pickup" ? 0 : shipAmt)) * 100) / 100;
+          body.confirmedPrice = Math.round((bookDepPaid + Number(quoteVal) + effShipAmt) * 100) / 100;
           body.priceStatus = "confirmed";
         } else if (quoteVal && Number(quoteVal) > 0) {
-          body.confirmedPrice = Math.round((Number(quoteVal) + (fulfVal === "pickup" ? 0 : shipAmt)) * 100) / 100;
+          body.confirmedPrice = Math.round((Number(quoteVal) + effShipAmt) * 100) / 100;
           body.priceStatus = "confirmed";
         }
         if (priceChanged && noteVal) body.priceChangeNote = noteVal;
