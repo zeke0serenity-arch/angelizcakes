@@ -419,6 +419,7 @@ function openCakeModal() {
   document.getElementById('cakeImgPreview').innerHTML = 'No image selected';
   document.getElementById('cakeImage').value = '';
   document.getElementById('cakeName').value = '';
+  document.getElementById('cakeDescription').value = '';
   document.getElementById('cakePrice').value = '';
   document.getElementById('cakeClassification').value = 'Wedding';
   fillDetails({ canvas: '', layers: '', flavor: '', frosting: '', theme: '', personalize: '' });
@@ -436,6 +437,7 @@ function editCake(id) {
   document.getElementById('cakeImgPreview').innerHTML = cake.image ? `<img src="${escapeStepText(cake.image)}" alt="Preview">` : 'No image selected';
   document.getElementById('cakeImage').value = '';
   document.getElementById('cakeName').value = cake.name;
+  document.getElementById('cakeDescription').value = cake.description || '';
   document.getElementById('cakePrice').value = cake.price;
   document.getElementById('cakeClassification').value = cake.category || cake.classification || 'Birthday';
   fillDetails(cake.details);
@@ -446,6 +448,7 @@ function editCake(id) {
 
 async function saveCake() {
   const name = document.getElementById('cakeName').value.trim();
+  const description = document.getElementById('cakeDescription').value.trim();
   const price = document.getElementById('cakePrice').value;
   const category = document.getElementById('cakeClassification').value;
   const details = readDetails();
@@ -463,7 +466,7 @@ async function saveCake() {
   const body = {
     sku,
     name,
-    description: `${category} · ${details.canvas || ''} · ${details.theme || ''}`.trim(),
+    description: description || [category, details.canvas, details.theme].filter(Boolean).join(' · '),
     basePrice: Number(price),
     category,
     subCategory: category,
@@ -1218,6 +1221,7 @@ renderPromotions();
         id: p.id,
         sku: p.sku,
         name: p.name,
+        description: p.description || '',
         price: Number(p.basePrice || 0),
         status: p.isActive === false ? 'Draft' : 'Active',
         image: p.imageUrl || (Array.isArray(p.imageUrls) && p.imageUrls[0] ? `/api/v1${p.imageUrls[0]}` : placeholderImg),
