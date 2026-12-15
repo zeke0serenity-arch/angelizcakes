@@ -689,7 +689,7 @@
         hours: mainBranch.hours,
         availability: "Accepting online orders, custom cake inquiries, and event bookings.",
         location: mainBranch.address,
-        image: "bakery-about.jpg"
+        image: "about-us-picture.jpg"
       };
     }
 

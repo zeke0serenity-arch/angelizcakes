@@ -535,7 +535,7 @@
 
 #storefrontCheckout .checkout-submit-area [data-checkout-downpayment-method-wrap],
 #storefrontCheckout .checkout-submit-area .checkout-estimated-note {
-  flex: 1 1 100%;
+  flex: 0 0 100%;
   width: 100%;
 }
 
@@ -544,7 +544,8 @@
 }
 
 #storefrontCheckout .checkout-submit-note {
-  flex: 1 1 100%;
+  flex: 0 0 100%;
+  width: 100%;
   max-width: none;
   margin: 0;
   color: var(--checkout-muted);
@@ -777,13 +778,26 @@
 
   #storefrontCheckout .checkout-submit-area {
     flex-direction: column;
+    flex-wrap: nowrap;
     align-items: stretch;
     gap: 12px;
     padding: 16px;
   }
 
+  #storefrontCheckout .checkout-submit-area [data-checkout-downpayment-method-wrap],
+  #storefrontCheckout .checkout-submit-area .checkout-estimated-note,
+  #storefrontCheckout .checkout-submit-area .checkout-submit-note,
   #storefrontCheckout .checkout-submit-area .legal-inline-note {
     flex: 0 0 auto;
+    width: 100%;
+    margin-bottom: 0 !important;
+  }
+
+  #storefrontCheckout #checkoutDownpaymentMethod {
+    max-width: 100%;
+  }
+
+  #storefrontCheckout .checkout-submit-area .legal-inline-note {
     text-align: center;
   }
 
@@ -791,7 +805,7 @@
     width: 100%;
     max-width: none;
     margin-left: 0;
-    flex-basis: auto;
+    flex: 0 0 auto;
   }
 
   #storefrontCheckout .checkout-receipt {

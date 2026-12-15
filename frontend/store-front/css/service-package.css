@@ -402,7 +402,7 @@
 #storefrontServicePackage .service-package-order-actions [data-package-payment-breakdown],
 #storefrontServicePackage .service-package-order-actions [data-package-downpayment-method-wrap],
 #storefrontServicePackage .service-package-order-actions .package-estimated-note {
-  flex: 1 1 100%;
+  flex: 0 0 100%;
   width: 100%;
 }
 
@@ -1004,12 +1004,25 @@
   #storefrontServicePackage .service-package-actions {
     display: flex;
     flex-direction: column;
+    flex-wrap: nowrap;
     align-items: stretch;
     gap: 12px;
   }
 
+  #storefrontServicePackage .service-package-order-actions [data-package-payment-breakdown],
+  #storefrontServicePackage .service-package-order-actions [data-package-downpayment-method-wrap],
+  #storefrontServicePackage .service-package-order-actions .package-estimated-note,
   #storefrontServicePackage .service-package-order-actions .legal-inline-note {
     flex: 0 0 auto;
+    width: 100%;
+    margin-bottom: 0 !important;
+  }
+
+  #storefrontServicePackage #packageDownpaymentMethod {
+    max-width: 100%;
+  }
+
+  #storefrontServicePackage .service-package-order-actions .legal-inline-note {
     text-align: center;
   }
 
@@ -1017,6 +1030,7 @@
     min-width: 0;
     width: 100%;
     margin-left: 0;
+    flex: 0 0 auto;
   }
 
   #storefrontServicePackage .service-package-receipt {
