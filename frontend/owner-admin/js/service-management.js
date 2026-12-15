@@ -66,20 +66,21 @@ function renderSteps() {
 }
 
 let draftOptions = [];
+let activeManageStepId = null;
 
 function openManageStepsModal(stepId) {
-  const select = document.getElementById('stepSelect');
   const editableSteps = steps.filter(s => !s.fixed);
-  select.innerHTML = editableSteps.map(s => `<option value="${s.id}">Step ${s.id} · ${escapeStepText(s.name)}</option>`).join('');
-  if (stepId && editableSteps.some(s => s.id === Number(stepId))) {
-    select.value = stepId;
-  }
+  const targetStep = (stepId && editableSteps.find(s => s.id === Number(stepId))) || editableSteps[0];
+  if (!targetStep) return;
+  activeManageStepId = targetStep.id;
+  const titleEl = document.getElementById('manageStepsModalTitle');
+  if (titleEl) titleEl.textContent = `Manage Options — Step ${targetStep.id} · ${targetStep.name}`;
   loadStepOptions();
   openModal('manageStepsModal');
 }
 
 function loadStepOptions() {
-  const id = Number(document.getElementById('stepSelect').value);
+  const id = Number(activeManageStepId);
   const step = steps.find(s => s.id === id);
   const priced = stepHasPricing(step);
   const isShapeSizes = Boolean(step?.isShapeSizes);
@@ -103,7 +104,7 @@ function loadStepOptions() {
 }
 
 function renderOptionsList() {
-  const id = Number(document.getElementById('stepSelect').value);
+  const id = Number(activeManageStepId);
   const step = steps.find(s => s.id === id);
   const priced = stepHasPricing(step);
   const isShapeSizes = Boolean(step?.isShapeSizes);
@@ -157,7 +158,7 @@ function removeOption(i) {
 }
 
 function addOption() {
-  const id = Number(document.getElementById('stepSelect').value);
+  const id = Number(activeManageStepId);
   const step = steps.find(s => s.id === id);
   const priced = stepHasPricing(step);
   const isShapeSizes = Boolean(step?.isShapeSizes);
@@ -195,7 +196,7 @@ function addOption() {
 let isSavingStepOptions = false;
 async function saveStepOptions() {
   if (isSavingStepOptions) return;
-  const id = Number(document.getElementById('stepSelect').value);
+  const id = Number(activeManageStepId);
   const step = steps.find(s => s.id === id);
   if (!step || step.fixed) return;
   const priced = stepHasPricing(step);

@@ -1603,13 +1603,7 @@ def create_stock_request():
     if qty < 1 or qty > 10000:
         return _json_error("Requested quantity must be between 1 and 10,000", 400)
 
-    raw_target = data.get("targetBranchId")
     target_branch_id: int | None = None
-    if raw_target not in (None, "", "owner"):
-        try:
-            target_branch_id = int(raw_target)
-        except (TypeError, ValueError):
-            return _json_error("Selected target branch is invalid", 400)
 
     ref = str(data.get("ref") or "").strip()[:60]
     product_id = str(data.get("productId") or "").strip()[:80]
@@ -1622,9 +1616,6 @@ def create_stock_request():
     except ValueError as error:
         return _json_error(str(error), 403)
 
-    if target_branch_id is not None and source_branch_id is not None and target_branch_id == source_branch_id:
-        return _json_error("Please choose another branch to request stock from", 400)
-
     async def save_request(client: Prisma):
         source_branch = (
             await client.branch.find_unique(where={"id": source_branch_id})
@@ -1634,11 +1625,7 @@ def create_stock_request():
         source_name = source_branch.name if source_branch else "Branch"
 
         target_branch = None
-        if target_branch_id is not None:
-            target_branch = await client.branch.find_unique(where={"id": target_branch_id})
-            if target_branch is None or not target_branch.isActive:
-                raise ValueError("Selected branch was not found or is inactive")
-        target_name = target_branch.name if target_branch else "Owner / Main Supply"
+        target_name = "Owner / Main Supply"
 
         notif_branch_id = target_branch.id if target_branch else source_branch_id
         notif_id = f"stock-req-{int(datetime.now().timestamp() * 1000)}-{secrets.token_hex(3)}"

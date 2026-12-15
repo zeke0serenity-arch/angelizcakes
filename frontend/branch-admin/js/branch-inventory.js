@@ -606,14 +606,9 @@
   }
 
   function fillRequestBranchSelect(){
-    const sel = $('#reqBranch');
-    if (!sel) return;
-    const opts = otherBranches.map(b => (
-      '<option value="' + esc(b.id) + '">' + esc(b.name || ('Branch #' + b.id)) + '</option>'
-    ));
-    opts.push('<option value="owner">Owner / Main Supply</option>');
-    sel.innerHTML = opts.join('');
-    sel.value = otherBranches.length ? String(otherBranches[0].id) : 'owner';
+    const inp = $('#reqBranch');
+    if (!inp) return;
+    inp.value = 'Owner / Main Supply';
   }
 
   function openRequestModal(productId){
@@ -639,10 +634,8 @@
     const productId = $('#reqProduct').value;
     const rawQty = String($('#reqQty').value || '').trim();
     const qty = Number(rawQty);
-    const branchSelect = $('#reqBranch');
-    const rawBranchVal = branchSelect ? branchSelect.value : 'owner';
-    const targetBranchId = rawBranchVal && rawBranchVal !== 'owner' ? Number(rawBranchVal) : null;
-    const targetBranchName = branchSelect?.selectedOptions?.[0]?.textContent || 'Owner / Main Supply';
+    const targetBranchId = null;
+    const targetBranchName = 'Owner / Main Supply';
     const prefDate = $('#reqDate').value || '';
     const reasonText = $('#reqReason').value.trim();
 
