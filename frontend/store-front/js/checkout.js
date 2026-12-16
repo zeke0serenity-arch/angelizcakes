@@ -243,10 +243,10 @@ window.initializeCheckoutFragment = function initializeCheckoutFragment(root, pr
           });
           if (payRes?.checkoutUrl) return;
         } catch (payErr) {
-          console.error("Could not start PayMongo 50% downpayment checkout.", payErr);
+          console.error("Could not start online 50% downpayment checkout.", payErr);
           const noteEl = receipt.querySelector(".checkout-receipt-note");
           if (noteEl) {
-            noteEl.textContent = `Your booking was saved, but the online payment page could not open right now (${payErr?.message || "please try again"}). Please open Profile → Active Orders to settle your 50% downpayment (${formatPrice(depositAmount)}).`;
+            noteEl.textContent = `Your booking was saved, but online payment could not be opened right now. ${payErr?.message || "Please try again."} You can retry your 50% downpayment (${formatPrice(depositAmount)}) anytime from Profile → Active Orders.`;
           }
         }
       }

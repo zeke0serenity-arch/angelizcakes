@@ -2319,6 +2319,7 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
 
         clearObjectUrls();
         window.__angelizGeneratedCakePreview = null;
+        let paymentWarning = "";
         if (depositDueNow >= 20 && placement?.id && window.storefrontApi?.startDownpaymentCheckout) {
           try {
             statusEl.textContent = `Custom cake request saved! Redirecting to secure online payment for your 50% downpayment (${formatMoney(depositDueNow)})…`;
@@ -2330,10 +2331,11 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
             if (payRes?.checkoutUrl) return;
           } catch (payErr) {
             console.error("Could not start 50% downpayment checkout.", payErr);
-            statusEl.textContent = `Request saved. ${payErr?.message || "Complete your 50% downpayment from Profile -> Active Orders."}`;
+            paymentWarning = payErr?.message || "Online payment is temporarily unavailable. You can complete your 50% downpayment from Profile -> Active Orders.";
+            statusEl.textContent = `Request saved. ${paymentWarning}`;
           }
         }
-        renderReceipt(placement, pricing);
+        renderReceipt(placement, pricing, paymentWarning);
       } catch (err) {
         statusEl.textContent = err?.message || "Could not submit your custom cake request. Please try again.";
       } finally {
@@ -2344,7 +2346,7 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
     });
   }
 
-  function renderReceipt(placement, pricing) {
+  function renderReceipt(placement, pricing, paymentWarning = "") {
     const orderNumber = placement?.orderNumber || placement?.item?.requestNumber || "Submitted";
     const d = state.details;
     const isPickup = d.fulfillment === "pickup";
@@ -2358,17 +2360,22 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
       : (pricing && pricing.total > 0
         ? `${formatMoney(pricing.total)} (subject to bakery confirmation)`
         : "To be quoted by the bakery");
+    const paymentWarningHtml = paymentWarning
+      ? `<div role="alert" style="margin:12px 0 0;padding:12px 14px;border-radius:12px;background:#fef3c7;border:1px solid #f59e0b;color:#92400e;font-size:13px;font-weight:600;line-height:1.5;">Your request has been saved, but online payment could not be completed right now: ${esc(paymentWarning)} You may retry your 50% downpayment anytime under <strong>Profile → Active Orders</strong>.</div>`
+      : "";
 
     summary.innerHTML = `
       <div class="customization-wizard-summary-card">
         <p class="customization-wizard-step-eyebrow">Request Received</p>
         <h2 class="customization-wizard-step-title">Custom Cake Request Submitted</h2>
         <p class="customization-wizard-step-subtitle">Your custom cake request has been received and is now queued for review by the Angeliz Cakes team. An email notification will be sent once your design and final price are confirmed.</p>
+        ${paymentWarningHtml}
         <dl class="customization-wizard-summary-dl" style="margin-top:16px;">
           <div><dt>Reference Number</dt><dd><strong>${esc(orderNumber)}</strong></dd></div>
           <div><dt>Order Status</dt><dd>Pending Bakery Review &amp; Price Confirmation</dd></div>
           <div><dt>Requested Schedule</dt><dd>${esc(scheduleText)}</dd></div>
           <div><dt>Fulfillment</dt><dd>${esc(fulfillmentText)}</dd></div>
+          <div><dt>Tax</dt><dd>₱0.00</dd></div>
           <div><dt>Estimated Amount</dt><dd>${esc(estimateText)}</dd></div>
           <div><dt>Next Steps</dt><dd>Once confirmed, visit your <strong>Profile</strong> to review the finalized price and proceed with payment.</dd></div>
         </dl>

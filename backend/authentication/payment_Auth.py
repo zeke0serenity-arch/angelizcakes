@@ -19,7 +19,83 @@ from prisma import Json, Prisma
 
 PAYMONGO_PAYMENT_INTENTS_URL = "https://api.paymongo.com/v1/payment_intents"
 PAYMONGO_CHECKOUT_SESSIONS_URL = "https://api.paymongo.com/v1/checkout_sessions"
+XENDIT_INVOICES_URL = "https://api.xendit.co/v2/invoices"
+BOTH_GATEWAYS_UNAVAILABLE_MSG = (
+    "Online payment is temporarily unavailable. Both our primary and backup payment gateways "
+    "could not process your request right now. Please try again in a few moments or contact "
+    "Angeliz Cakes support for assistance."
+)
 payment_webhook = Blueprint("payment_webhook", __name__)
+
+
+def _xendit_mode() -> str:
+    default_mode = "live" if os.getenv("APP_ENV") == "production" else "test"
+    raw = (os.getenv("XENDIT_MODE") or os.getenv("PAYMONGO_MODE") or default_mode).strip().lower()
+    if raw not in {"test", "live"}:
+        raise RuntimeError("XENDIT_MODE must be either test or live")
+    return raw
+
+
+def _xendit_secret_key(mode: str) -> str:
+    mode_key = os.getenv(f"XENDIT_{mode.upper()}_SECRET_KEY", "").strip()
+    generic_key = os.getenv("XENDIT_SECRET_KEY", "").strip()
+    secret_key = mode_key or generic_key
+    if not secret_key:
+        raise RuntimeError(f"XENDIT_{mode.upper()}_SECRET_KEY or XENDIT_SECRET_KEY must be configured")
+    expected_prefix = "xnd_development_" if mode == "test" else "xnd_production_"
+    if mode_key and not mode_key.startswith(expected_prefix):
+        raise RuntimeError(f"XENDIT_{mode.upper()}_SECRET_KEY must start with {expected_prefix}")
+    if not secret_key.startswith(("xnd_development_", "xnd_production_")):
+        raise RuntimeError("Xendit secret key must start with xnd_development_ or xnd_production_")
+    return secret_key
+
+
+def _xendit_headers(mode: str) -> dict[str, str]:
+    secret_key = _xendit_secret_key(mode)
+    credentials = base64.b64encode(f"{secret_key}:".encode("utf-8")).decode("ascii")
+    return {
+        "Authorization": f"Basic {credentials}",
+        "Content-Type": "application/json",
+    }
+
+
+def _xendit_webhook_token(mode: str) -> str:
+    token = (
+        os.getenv(f"XENDIT_{mode.upper()}_WEBHOOK_TOKEN", "").strip()
+        or os.getenv("XENDIT_WEBHOOK_TOKEN", "").strip()
+    )
+    if not token:
+        raise RuntimeError(f"XENDIT_{mode.upper()}_WEBHOOK_TOKEN or XENDIT_WEBHOOK_TOKEN must be configured")
+    return token
+
+
+def _xendit_method_types_for(label: str) -> list[str]:
+    norm = str(label or "").strip().lower()
+    if "gcash" in norm:
+        return ["GCASH", "QRPH", "PAYMAYA", "CREDIT_CARD"]
+    if "maya" in norm:
+        return ["PAYMAYA", "GCASH", "QRPH", "CREDIT_CARD"]
+    if "qrph" in norm or "qr" in norm or "gotyme" in norm or "tonik" in norm or "maribank" in norm:
+        return ["QRPH", "GCASH", "PAYMAYA", "CREDIT_CARD"]
+    if "bpi" in norm or "bank" in norm:
+        return ["DD_BPI", "QRPH", "GCASH", "CREDIT_CARD"]
+    if "card" in norm or "credit" in norm or "debit" in norm:
+        return ["CREDIT_CARD", "GCASH", "PAYMAYA"]
+    return ["GCASH", "PAYMAYA", "QRPH", "CREDIT_CARD"]
+
+
+def _is_xendit_ref(ref_id: str | None, stored_blob: dict[str, Any] | None = None) -> bool:
+    ref_str = str(ref_id or "").strip()
+    if ref_str.startswith("xnd_"):
+        return True
+    if isinstance(stored_blob, dict) and str(stored_blob.get("paymentProvider") or "").strip().lower() == "xendit":
+        return True
+    return False
+
+
+def _raw_xendit_invoice_id(ref_id: str) -> str:
+    ref_str = str(ref_id or "").strip()
+    return ref_str[4:] if ref_str.startswith("xnd_") else ref_str
 
 
 def _run_shared_db(operation):
@@ -661,6 +737,93 @@ async def _fetch_and_verify_paymongo_ref(
     return True, attrs, provider_payment_id, payment_stage, verified_decimal
 
 
+async def _fetch_and_verify_xendit_ref(
+    ref_id: str,
+    entity_type: str,
+    record: Any,
+    expected_customer_id: int | None,
+    mode: str,
+    headers: dict[str, str],
+) -> tuple[bool, dict[str, Any], str | None, str, Decimal]:
+    """Fetch an invoice from Xendit and verify status, amount, currency, stage, and metadata."""
+    invoice_id = _raw_xendit_invoice_id(ref_id)
+    if not invoice_id or not re.fullmatch(r"[A-Za-z0-9_-]+", invoice_id):
+        raise ValueError("Invalid Xendit invoice reference.")
+    response = await asyncio.to_thread(
+        requests.get,
+        f"{XENDIT_INVOICES_URL}/{invoice_id}",
+        headers=headers,
+        timeout=30,
+    )
+    if response.status_code >= 400:
+        response.raise_for_status()
+    inv = response.json()
+    if not isinstance(inv, dict):
+        raise ValueError("Xendit returned an invalid invoice response.")
+
+    inv_status = str(inv.get("status") or "").strip().upper()
+    if inv_status not in {"PAID", "SETTLED"}:
+        return False, inv, None, "", Decimal("0.00")
+
+    metadata = inv.get("metadata") if isinstance(inv.get("metadata"), dict) else {}
+    stored_blob = (
+        (record.menu if isinstance(getattr(record, "menu", None), dict) else {})
+        if entity_type == "booking"
+        else (record.retouches if isinstance(getattr(record, "retouches", None), dict) else {})
+    )
+    known_deposit_refs = {
+        str(stored_blob.get("depositPaymentRef") or "").strip(),
+        str(stored_blob.get("depositSessionId") or "").strip(),
+    } - {""}
+    if ref_id in known_deposit_refs or invoice_id in known_deposit_refs:
+        payment_stage = "deposit"
+    else:
+        payment_stage = str(
+            metadata.get("payment_stage")
+            or stored_blob.get("pendingPaymentStage")
+            or ("balance" if str(getattr(record, "paymentStatus", "") or "").strip().lower() == "partial_paid" else "full")
+        ).strip().lower()
+    if payment_stage not in {"deposit", "balance", "full"}:
+        payment_stage = "full"
+
+    expected_centavos = _expected_amount_for_stage_centavos(entity_type, record, payment_stage)
+    expected_pesos = (Decimal(expected_centavos) / Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+    currency = str(inv.get("currency") or "").strip().upper()
+    if currency != "PHP":
+        raise ValueError("Online payment currency does not match PHP.")
+
+    raw_paid = inv.get("paid_amount") if inv.get("paid_amount") is not None else inv.get("amount")
+    try:
+        verified_decimal = Decimal(str(raw_paid)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    except (InvalidOperation, TypeError, ValueError) as err:
+        raise ValueError("Xendit returned an invalid paid amount.") from err
+    if verified_decimal < expected_pesos:
+        raise ValueError("The online payment amount does not cover the required payment.")
+
+    ext_id = str(inv.get("external_id") or "").strip()
+    expected_ext_prefix = f"{entity_type}-{record.id}-"
+    if ext_id and not ext_id.startswith(expected_ext_prefix):
+        raise ValueError("Online payment reference does not match this order.")
+
+    if metadata:
+        meta_mode = str(metadata.get("payment_mode") or "").strip().lower()
+        if meta_mode and meta_mode != mode:
+            raise ValueError("Online payment environment does not match this order.")
+        meta_entity_type = str(metadata.get("entity_type") or "").strip().lower()
+        if meta_entity_type and meta_entity_type != entity_type:
+            raise ValueError("Online payment record type does not match this order.")
+        meta_entity_id = str(metadata.get("entity_id") or metadata.get("order_id") or "").strip()
+        if meta_entity_id and meta_entity_id != str(record.id):
+            raise ValueError("Online payment reference does not match this order.")
+        meta_customer_id = str(metadata.get("customer_id") or "").strip()
+        if expected_customer_id is not None and meta_customer_id and meta_customer_id != str(expected_customer_id):
+            raise ValueError("Online payment customer does not match this order.")
+
+    provider_payment_id = str(inv.get("payment_id") or inv.get("id") or invoice_id)
+    return True, inv, provider_payment_id, payment_stage, verified_decimal
+
+
 async def _apply_verified_payment_to_record(
     db: Prisma,
     entity_type: str,
@@ -1046,6 +1209,137 @@ def _receive_paymongo_webhook(mode: str):
     return jsonify(result), 200
 
 
+async def _handle_xendit_webhook(
+    event: dict[str, Any],
+    mode: str,
+) -> dict[str, Any]:
+    invoice_id = str(event.get("id") or "").strip()
+    inv_status = str(event.get("status") or "").strip().upper()
+    if not invoice_id or not re.fullmatch(r"[A-Za-z0-9_-]+", invoice_id):
+        raise ValueError("Xendit webhook is missing a valid invoice ID")
+    if inv_status not in {"PAID", "SETTLED", "EXPIRED"}:
+        return {"received": True, "processed": False}
+
+    dedup_key = f"xnd:{invoice_id}:{inv_status}"
+    if _is_duplicate_webhook_event({"data": {"id": dedup_key}}):
+        return {"received": True, "processed": False, "reason": "Duplicate webhook event"}
+
+    lookup_ids = [f"xnd_{invoice_id}", invoice_id]
+
+    async def handle_with_client(db: Prisma):
+        order = await db.order.find_first(where={"paymentIntentId": {"in": lookup_ids}})
+        booking = None
+        if order is None:
+            booking = await db.cateringbooking.find_first(where={"paymentIntentId": {"in": lookup_ids}})
+        if order is None and booking is None:
+            return {"received": True, "processed": False, "reason": "No matching order or booking"}
+
+        if booking is not None:
+            if booking.paymentEnvironment and booking.paymentEnvironment != mode:
+                raise ValueError("Webhook environment does not match the stored booking payment")
+            if str(booking.status or "").strip().lower() == "cancelled":
+                return {"received": True, "processed": False, "reason": "Booking is cancelled"}
+            if inv_status in {"PAID", "SETTLED"}:
+                verify_ref = booking.paymentIntentId or f"xnd_{invoice_id}"
+                is_paid, _, provider_payment_id, pay_stage, verified_dec = await _fetch_and_verify_xendit_ref(
+                    verify_ref, "booking", booking, booking.customerId, mode, _xendit_headers(mode)
+                )
+                if not is_paid:
+                    raise RuntimeError("Xendit webhook reported paid but API verification did not confirm payment")
+                await _apply_verified_payment_to_record(
+                    db, "booking", booking, verify_ref, mode, provider_payment_id, pay_stage, verified_dec, event_type=f"xendit.invoice.{inv_status.lower()}"
+                )
+            elif inv_status == "EXPIRED":
+                await db.cateringbooking.update_many(
+                    where={
+                        "id": booking.id,
+                        "paymentStatus": {"in": ["pending", "unpaid"]},
+                        "status": {"not": "cancelled"},
+                    },
+                    data={"paymentStatus": "failed"},
+                )
+            return {"received": True, "processed": True, "booking_id": booking.id, "provider": "xendit", "status": inv_status}
+
+        if order.paymentEnvironment and order.paymentEnvironment != mode:
+            raise ValueError("Webhook environment does not match the stored payment")
+        if str(order.status or "").strip().lower() == "cancelled":
+            return {"received": True, "processed": False, "reason": "Order is cancelled"}
+        if inv_status in {"PAID", "SETTLED"}:
+            verify_ref = order.paymentIntentId or f"xnd_{invoice_id}"
+            is_paid, _, provider_payment_id, pay_stage, verified_dec = await _fetch_and_verify_xendit_ref(
+                verify_ref, "order", order, order.customerId, mode, _xendit_headers(mode)
+            )
+            if not is_paid:
+                raise RuntimeError("Xendit webhook reported paid but API verification did not confirm payment")
+            await _apply_verified_payment_to_record(
+                db, "order", order, verify_ref, mode, provider_payment_id, pay_stage, verified_dec, event_type=f"xendit.invoice.{inv_status.lower()}"
+            )
+        elif inv_status == "EXPIRED":
+            await db.order.update_many(
+                where={
+                    "id": order.id,
+                    "paymentStatus": {"in": ["pending", "unpaid"]},
+                    "status": {"not": "cancelled"},
+                },
+                data={"paymentStatus": "failed"},
+            )
+        return {"received": True, "processed": True, "order_id": order.id, "provider": "xendit", "status": inv_status}
+
+    return await handle_with_client(await _get_payment_db_client())
+
+
+def _receive_xendit_webhook(mode: str):
+    try:
+        expected_token = _xendit_webhook_token(mode)
+    except RuntimeError as error:
+        current_app.logger.error("Xendit webhook token configuration error: %s", error)
+        return jsonify({"error": "Payment webhook is not configured"}), 500
+    provided_token = request.headers.get("X-CALLBACK-TOKEN", "").strip()
+    if not provided_token or not hmac.compare_digest(provided_token, expected_token):
+        return jsonify({"error": "Invalid webhook signature"}), 401
+
+    event = request.get_json(silent=True)
+    if not isinstance(event, dict):
+        return jsonify({"error": "Invalid JSON payload"}), 400
+
+    try:
+        result = _run_shared_db(lambda _client: _handle_xendit_webhook(event, mode))
+    except ValueError as error:
+        return jsonify({"error": str(error)}), 400
+    except requests.RequestException:
+        current_app.logger.exception("Could not verify Xendit webhook payment")
+        return jsonify({"error": "Could not verify payment with Xendit"}), 502
+    except Exception:
+        current_app.logger.exception("Could not persist Xendit webhook payment")
+        return jsonify({"error": "Could not record Xendit payment"}), 500
+
+    return jsonify(result), 200
+
+
+@payment_webhook.route("/webhooks/xendit", methods=["POST"])
+def xendit_webhook():
+    try:
+        mode = _xendit_mode()
+    except RuntimeError as error:
+        current_app.logger.error("Xendit webhook mode error: %s", error)
+        return jsonify({"error": "Payment webhook is not configured"}), 500
+    return _receive_xendit_webhook(mode)
+
+
+@payment_webhook.route("/webhooks/xendit/<mode>", methods=["POST"])
+def xendit_webhook_for_mode(mode: str):
+    if mode not in {"test", "live"}:
+        return jsonify({"error": "Payment environment must be test or live"}), 404
+    try:
+        active_mode = _xendit_mode()
+    except RuntimeError as error:
+        current_app.logger.error("Xendit webhook mode error: %s", error)
+        return jsonify({"error": "Payment webhook is not configured"}), 500
+    if mode != active_mode:
+        return jsonify({"error": "Webhook mode does not match active payment environment"}), 404
+    return _receive_xendit_webhook(mode)
+
+
 def _customer_identity(write: bool = False):
     identity = session.get("identity")
     if not isinstance(identity, dict) or identity.get("role") != "customer" or identity.get("id") is None:
@@ -1077,15 +1371,38 @@ def customer_payment_config():
     _, error = _customer_identity()
     if error:
         return error
+    xendit_ready = False
+    xendit_env = None
     try:
-        mode = _payment_mode()
-        return jsonify({
-            "environment": mode,
-            "publicKey": _payment_public_key(mode),
-        })
-    except RuntimeError as error:
-        current_app.logger.error("PayMongo public config error: %s", error)
-        return jsonify({"error": "Online payment is not configured for this environment"}), 503
+        xendit_env = _xendit_mode()
+        _xendit_secret_key(xendit_env)
+        xendit_ready = True
+    except RuntimeError:
+        xendit_ready = False
+
+    paymongo_ready = False
+    paymongo_env = None
+    paymongo_pk = None
+    try:
+        paymongo_env = _payment_mode()
+        paymongo_pk = _payment_public_key(paymongo_env)
+        _paymongo_headers(paymongo_env)
+        paymongo_ready = True
+    except RuntimeError:
+        paymongo_ready = False
+
+    if not xendit_ready and not paymongo_ready:
+        return jsonify({"error": BOTH_GATEWAYS_UNAVAILABLE_MSG}), 503
+    return jsonify({
+        "environment": xendit_env if xendit_ready else paymongo_env,
+        "primaryProvider": "xendit" if xendit_ready else "paymongo",
+        "fallbackProvider": "paymongo" if (xendit_ready and paymongo_ready) else None,
+        "providers": {
+            "xendit": xendit_ready,
+            "paymongo": paymongo_ready,
+        },
+        **({"publicKey": paymongo_pk} if paymongo_pk else {}),
+    })
 
 
 def _paymongo_method_types_for(label: str) -> list[str]:
@@ -1104,6 +1421,7 @@ def _paymongo_method_types_for(label: str) -> list[str]:
 
 
 @payment_webhook.post("/api/v1/customer/paymongo/checkout")
+@payment_webhook.post("/api/v1/customer/payment/checkout")
 def customer_paymongo_checkout():
     identity, error = _customer_identity(write=True)
     if error:
@@ -1193,7 +1511,6 @@ def customer_paymongo_checkout():
             return jsonify({"error": "Could not update payment method"}), 500
 
     async def create_checkout(db: Prisma):
-        mode = _payment_mode()
         if entity_type == "booking":
             booking = await db.cateringbooking.find_first(
                 where={
@@ -1243,81 +1560,201 @@ def customer_paymongo_checkout():
             meta_id = str(order.id)
             record_ref = order
 
-        headers = _paymongo_headers(mode)
-
         if amount_centavos < 2000:
             raise ValueError("Online payment requires a minimum amount of ₱20.00")
 
         base_return = return_url or f"{request.url_root.rstrip('/')}/store-front/"
         sep = "&" if "?" in base_return else "?"
-        success_url = f"{base_return}{sep}paymongo=success&entityType={entity_type}&entityId={meta_id}&stage={payment_stage}#profile"
-        cancel_url = f"{base_return}{sep}paymongo=cancelled&entityType={entity_type}&entityId={meta_id}&stage={payment_stage}#profile"
 
-        method_types = _paymongo_method_types_for(payment_method)
-        billing = {"name": billing_name, "email": billing_email}
-        if billing_phone:
-            billing["phone"] = billing_phone
+        async def _try_xendit() -> dict[str, Any]:
+            x_mode = _xendit_mode()
+            x_headers = _xendit_headers(x_mode)
+            x_success = f"{base_return}{sep}paymongo=success&provider=xendit&entityType={entity_type}&entityId={meta_id}&stage={payment_stage}#profile"
+            x_cancel = f"{base_return}{sep}paymongo=cancelled&provider=xendit&entityType={entity_type}&entityId={meta_id}&stage={payment_stage}#profile"
+            ext_id = f"{entity_type}-{meta_id}-{payment_stage}-{secrets.token_hex(4)}"
+            x_methods = _xendit_method_types_for(payment_method)
+            x_customer: dict[str, Any] = {"given_names": billing_name}
+            if billing_email:
+                x_customer["email"] = billing_email
+            if billing_phone:
+                x_customer["mobile_number"] = billing_phone
 
-        def _build_payload(methods: list[str]) -> dict[str, Any]:
-            return {
-                "data": {
-                    "attributes": {
-                        "billing": billing,
-                        "send_email_receipt": True,
-                        "show_description": True,
-                        "show_line_items": True,
-                        "description": description,
-                        "line_items": [
-                            {
-                                "currency": "PHP",
-                                "amount": amount_centavos,
-                                "name": item_name,
-                                "quantity": 1,
-                            }
-                        ],
-                        "payment_method_types": methods,
-                        "success_url": success_url,
-                        "cancel_url": cancel_url,
-                        "metadata": {
-                            "entity_type": entity_type,
-                            "entity_id": meta_id,
-                            **({"order_id": meta_id} if entity_type == "order" else {}),
-                            "customer_id": str(identity["id"]),
-                            "payment_mode": mode,
-                            "payment_stage": payment_stage,
-                        },
-                    }
+            def _build_xendit_payload(methods: list[str] | None) -> dict[str, Any]:
+                body_out: dict[str, Any] = {
+                    "external_id": ext_id,
+                    "amount": float(amount_dec),
+                    "currency": "PHP",
+                    "description": description,
+                    "customer": x_customer,
+                    "success_redirect_url": x_success,
+                    "failure_redirect_url": x_cancel,
+                    "items": [
+                        {
+                            "name": item_name[:255],
+                            "quantity": 1,
+                            "price": float(amount_dec),
+                        }
+                    ],
+                    "metadata": {
+                        "entity_type": entity_type,
+                        "entity_id": meta_id,
+                        **({"order_id": meta_id} if entity_type == "order" else {}),
+                        "customer_id": str(identity["id"]),
+                        "payment_mode": x_mode,
+                        "payment_stage": payment_stage,
+                    },
                 }
+                if billing_email:
+                    body_out["payer_email"] = billing_email
+                if methods:
+                    body_out["payment_methods"] = methods
+                return body_out
+
+            x_resp = await asyncio.to_thread(
+                requests.post,
+                XENDIT_INVOICES_URL,
+                headers=x_headers,
+                json=_build_xendit_payload(x_methods),
+                timeout=20,
+            )
+            if x_resp.status_code == 400:
+                x_resp = await asyncio.to_thread(
+                    requests.post,
+                    XENDIT_INVOICES_URL,
+                    headers=x_headers,
+                    json=_build_xendit_payload(None),
+                    timeout=20,
+                )
+            if x_resp.status_code >= 400:
+                current_app.logger.warning("Xendit invoice creation error %s: %s", x_resp.status_code, x_resp.text[:400])
+                x_resp.raise_for_status()
+            x_body = x_resp.json() if x_resp.content else {}
+            inv_id = str(x_body.get("id") or "").strip() if isinstance(x_body, dict) else ""
+            inv_url = str(x_body.get("invoice_url") or "").strip() if isinstance(x_body, dict) else ""
+            if not inv_id or not inv_url:
+                raise RuntimeError("Xendit did not return a valid invoice URL")
+            return {
+                "provider": "xendit",
+                "mode": x_mode,
+                "checkout_url": inv_url,
+                "session_id": inv_id,
+                "stored_ref_id": f"xnd_{inv_id}",
             }
 
-        response = await asyncio.to_thread(
-            requests.post,
-            PAYMONGO_CHECKOUT_SESSIONS_URL,
-            headers=headers,
-            json=_build_payload(method_types),
-            timeout=30,
-        )
-        if response.status_code == 400 and method_types != ["gcash", "paymaya", "card"]:
+        async def _try_paymongo() -> dict[str, Any]:
+            pm_mode = _payment_mode()
+            pm_headers = _paymongo_headers(pm_mode)
+            pm_success = f"{base_return}{sep}paymongo=success&provider=paymongo&entityType={entity_type}&entityId={meta_id}&stage={payment_stage}#profile"
+            pm_cancel = f"{base_return}{sep}paymongo=cancelled&provider=paymongo&entityType={entity_type}&entityId={meta_id}&stage={payment_stage}#profile"
+            method_types = _paymongo_method_types_for(payment_method)
+            billing = {"name": billing_name, "email": billing_email}
+            if billing_phone:
+                billing["phone"] = billing_phone
+
+            def _build_payload(methods: list[str]) -> dict[str, Any]:
+                return {
+                    "data": {
+                        "attributes": {
+                            "billing": billing,
+                            "send_email_receipt": True,
+                            "show_description": True,
+                            "show_line_items": True,
+                            "description": description,
+                            "line_items": [
+                                {
+                                    "currency": "PHP",
+                                    "amount": amount_centavos,
+                                    "name": item_name,
+                                    "quantity": 1,
+                                }
+                            ],
+                            "payment_method_types": methods,
+                            "success_url": pm_success,
+                            "cancel_url": pm_cancel,
+                            "metadata": {
+                                "entity_type": entity_type,
+                                "entity_id": meta_id,
+                                **({"order_id": meta_id} if entity_type == "order" else {}),
+                                "customer_id": str(identity["id"]),
+                                "payment_mode": pm_mode,
+                                "payment_stage": payment_stage,
+                            },
+                        }
+                    }
+                }
+
             response = await asyncio.to_thread(
                 requests.post,
                 PAYMONGO_CHECKOUT_SESSIONS_URL,
-                headers=headers,
-                json=_build_payload(["gcash", "paymaya", "card"]),
-                timeout=30,
+                headers=pm_headers,
+                json=_build_payload(method_types),
+                timeout=20,
             )
-        if response.status_code >= 400:
-            current_app.logger.warning("PayMongo checkout session error %s: %s", response.status_code, response.text[:400])
-            response.raise_for_status()
+            if response.status_code == 400 and method_types != ["gcash", "paymaya", "card"]:
+                response = await asyncio.to_thread(
+                    requests.post,
+                    PAYMONGO_CHECKOUT_SESSIONS_URL,
+                    headers=pm_headers,
+                    json=_build_payload(["gcash", "paymaya", "card"]),
+                    timeout=20,
+                )
+            if response.status_code >= 400:
+                current_app.logger.warning("PayMongo checkout session error %s: %s", response.status_code, response.text[:400])
+                response.raise_for_status()
 
-        body = response.json()
-        cs_data = body.get("data") if isinstance(body, dict) else None
-        cs_attrs = cs_data.get("attributes") if isinstance(cs_data, dict) else None
-        checkout_url = cs_attrs.get("checkout_url") if isinstance(cs_attrs, dict) else None
-        session_id = cs_data.get("id") if isinstance(cs_data, dict) else None
-        pi_obj = cs_attrs.get("payment_intent") if isinstance(cs_attrs, dict) and isinstance(cs_attrs.get("payment_intent"), dict) else {}
-        stored_ref_id = pi_obj.get("id") or session_id
-        if not checkout_url or not stored_ref_id:
-            raise ValueError("The online payment service did not return a checkout link. Please try again.")
+            body = response.json()
+            cs_data = body.get("data") if isinstance(body, dict) else None
+            cs_attrs = cs_data.get("attributes") if isinstance(cs_data, dict) else None
+            checkout_url = cs_attrs.get("checkout_url") if isinstance(cs_attrs, dict) else None
+            session_id = cs_data.get("id") if isinstance(cs_data, dict) else None
+            pi_obj = cs_attrs.get("payment_intent") if isinstance(cs_attrs, dict) and isinstance(cs_attrs.get("payment_intent"), dict) else {}
+            stored_ref_id = pi_obj.get("id") or session_id
+            if not checkout_url or not stored_ref_id:
+                raise RuntimeError("PayMongo did not return a valid checkout URL")
+            return {
+                "provider": "paymongo",
+                "mode": pm_mode,
+                "checkout_url": checkout_url,
+                "session_id": session_id,
+                "stored_ref_id": stored_ref_id,
+            }
+
+        gateway_result: dict[str, Any] | None = None
+        fallback_used = False
+        xendit_err: Exception | None = None
+        paymongo_err: Exception | None = None
+
+        try:
+            gateway_result = await _try_xendit()
+        except Exception as err:
+            xendit_err = err
+            current_app.logger.warning(
+                "Primary payment gateway (Xendit) failed for %s %s (%s); falling back to PayMongo.",
+                entity_type,
+                meta_id,
+                err,
+            )
+
+        if gateway_result is None:
+            try:
+                gateway_result = await _try_paymongo()
+                fallback_used = True
+            except Exception as err:
+                paymongo_err = err
+                current_app.logger.error(
+                    "Both payment gateways failed for %s %s — Xendit: %s | PayMongo: %s",
+                    entity_type,
+                    meta_id,
+                    xendit_err,
+                    paymongo_err,
+                )
+                raise RuntimeError(BOTH_GATEWAYS_UNAVAILABLE_MSG) from err
+
+        provider_name = gateway_result["provider"]
+        mode = gateway_result["mode"]
+        checkout_url = gateway_result["checkout_url"]
+        session_id = gateway_result["session_id"]
+        stored_ref_id = gateway_result["stored_ref_id"]
 
         cur_pay_status = str(getattr(record_ref, "paymentStatus", "") or "").strip().lower()
         preserved_status = "partial_paid" if cur_pay_status == "partial_paid" else "pending"
@@ -1325,6 +1762,7 @@ def customer_paymongo_checkout():
         if entity_type == "booking":
             cur_menu = dict(record_ref.menu) if isinstance(getattr(record_ref, "menu", None), dict) else {}
             cur_menu["pendingPaymentStage"] = payment_stage
+            cur_menu["paymentProvider"] = provider_name
             if session_id:
                 cur_menu["lastCheckoutSessionId"] = session_id
             updated_count = await db.cateringbooking.update_many(
@@ -1346,6 +1784,7 @@ def customer_paymongo_checkout():
         else:
             cur_ret = dict(record_ref.retouches) if isinstance(getattr(record_ref, "retouches", None), dict) else {}
             cur_ret["pendingPaymentStage"] = payment_stage
+            cur_ret["paymentProvider"] = provider_name
             if session_id:
                 cur_ret["lastCheckoutSessionId"] = session_id
             updated_count = await db.order.update_many(
@@ -1372,6 +1811,8 @@ def customer_paymongo_checkout():
             "paymentStage": payment_stage,
             "amount": float(amount_dec),
             "environment": mode,
+            "provider": provider_name,
+            "fallbackUsed": fallback_used,
         }
 
     try:
@@ -1379,18 +1820,22 @@ def customer_paymongo_checkout():
         return jsonify(result), 201
     except ValueError as err:
         return jsonify({"error": str(err)}), 400
-    except requests.RequestException:
-        current_app.logger.exception("PayMongo checkout session request failed")
-        return jsonify({"error": "Could not connect to the online payment service right now. Please try again."}), 502
     except RuntimeError as err:
-        current_app.logger.error("PayMongo configuration error: %s", err)
-        return jsonify({"error": "Online payment is not configured for this environment."}), 503
+        msg = str(err)
+        if msg == BOTH_GATEWAYS_UNAVAILABLE_MSG:
+            return jsonify({"error": msg, "gatewaysAttempted": ["xendit", "paymongo"]}), 503
+        current_app.logger.error("Payment gateway configuration error: %s", err)
+        return jsonify({"error": BOTH_GATEWAYS_UNAVAILABLE_MSG, "gatewaysAttempted": ["xendit", "paymongo"]}), 503
+    except requests.RequestException:
+        current_app.logger.exception("Online payment checkout request failed")
+        return jsonify({"error": BOTH_GATEWAYS_UNAVAILABLE_MSG, "gatewaysAttempted": ["xendit", "paymongo"]}), 502
     except Exception:
-        current_app.logger.exception("Could not create PayMongo checkout session")
-        return jsonify({"error": "Could not start online payment."}), 500
+        current_app.logger.exception("Could not start online payment checkout")
+        return jsonify({"error": BOTH_GATEWAYS_UNAVAILABLE_MSG, "gatewaysAttempted": ["xendit", "paymongo"]}), 500
 
 
 @payment_webhook.post("/api/v1/customer/paymongo/verify")
+@payment_webhook.post("/api/v1/customer/payment/verify")
 def customer_paymongo_verify():
     identity, error = _customer_identity(write=True)
     if error:
@@ -1456,6 +1901,23 @@ def customer_paymongo_verify():
                 "remainingBalance": float(bd["remaining"]),
             }
 
+        if _is_xendit_ref(ref_id, stored_blob):
+            x_mode = record.paymentEnvironment or _xendit_mode()
+            headers = _xendit_headers(x_mode)
+            any_paid, _, provider_payment_id, pay_stage, verified_dec = await _fetch_and_verify_xendit_ref(
+                ref_id,
+                entity_type,
+                record,
+                identity["id"],
+                x_mode,
+                headers,
+            )
+            if any_paid:
+                return await _apply_verified_payment_to_record(
+                    db, entity_type, record, ref_id, x_mode, provider_payment_id, pay_stage, verified_dec
+                )
+            return {"paid": False, "paymentStatus": str(record.paymentStatus or "pending")}
+
         headers = _paymongo_headers(mode)
         any_paid, _, provider_payment_id, pay_stage, verified_dec = await _fetch_and_verify_paymongo_ref(
             ref_id,
@@ -1477,5 +1939,5 @@ def customer_paymongo_verify():
     except ValueError as err:
         return jsonify({"error": str(err)}), 400
     except Exception:
-        current_app.logger.exception("Could not verify PayMongo payment")
+        current_app.logger.exception("Could not verify online payment")
         return jsonify({"error": "Could not verify payment status right now."}), 502

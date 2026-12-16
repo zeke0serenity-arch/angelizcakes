@@ -401,10 +401,14 @@ function renderProfileOrders(panel, orders, actions = {}) {
                 parsedCheckoutUrl = null;
               }
               const host = parsedCheckoutUrl ? parsedCheckoutUrl.hostname.toLowerCase() : "";
-              const isAllowedPaymongoHost = parsedCheckoutUrl
+              const isAllowedGatewayHost = parsedCheckoutUrl
                 && parsedCheckoutUrl.protocol === "https:"
-                && (host === "paymongo.com" || host.endsWith(".paymongo.com") || host === "pm.link" || host.endsWith(".pm.link"));
-              if (!isAllowedPaymongoHost) {
+                && (
+                  host === "xendit.co" || host.endsWith(".xendit.co")
+                  || host === "paymongo.com" || host.endsWith(".paymongo.com")
+                  || host === "pm.link" || host.endsWith(".pm.link")
+                );
+              if (!isAllowedGatewayHost) {
                 throw new Error("Received an invalid payment checkout URL. Please try again.");
               }
               message.textContent = "Redirecting to secure payment…";

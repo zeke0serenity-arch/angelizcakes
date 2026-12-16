@@ -3857,6 +3857,7 @@ def create_pos_sale():
             + "\n----------------------------------------\n"
             f"Subtotal: PHP {Decimal(result['subtotal']):,.2f}\n"
             f"{discount_line}"
+            "Tax: PHP 0.00\n"
             f"TOTAL PAID: PHP {Decimal(result['totalAmount']):,.2f}\n"
             "----------------------------------------\n\n"
             "Thank you for choosing Angeliz Cakes!\n"

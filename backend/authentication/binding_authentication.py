@@ -101,6 +101,28 @@ if app_environment == 'production':
             'FRONTEND_ORIGINS must include the public HTTPS DOMAIN origin'
         )
 
+    xendit_mode = (os.getenv('XENDIT_MODE') or os.getenv('PAYMONGO_MODE') or 'live').strip().lower()
+    if xendit_mode not in {'test', 'live'}:
+        raise RuntimeError('XENDIT_MODE must be either test or live')
+    xendit_mode_key_name = f'XENDIT_{xendit_mode.upper()}_SECRET_KEY'
+    xendit_mode_key = os.getenv(xendit_mode_key_name, '').strip()
+    xendit_generic_key = os.getenv('XENDIT_SECRET_KEY', '').strip()
+    xendit_webhook_name = f'XENDIT_{xendit_mode.upper()}_WEBHOOK_TOKEN'
+    xendit_webhook_token = os.getenv(xendit_webhook_name, '').strip() or os.getenv('XENDIT_WEBHOOK_TOKEN', '').strip()
+    xendit_configured = bool(xendit_mode_key or xendit_generic_key)
+    if xendit_configured:
+        expected_xendit_prefix = 'xnd_development_' if xendit_mode == 'test' else 'xnd_production_'
+        effective_xendit_key = xendit_mode_key or xendit_generic_key
+        xendit_key_label = xendit_mode_key_name if xendit_mode_key else 'XENDIT_SECRET_KEY'
+        if (
+            (xendit_mode_key and not xendit_mode_key.startswith(expected_xendit_prefix))
+            or not effective_xendit_key.startswith(('xnd_development_', 'xnd_production_'))
+            or any(marker in effective_xendit_key.lower() for marker in placeholder_markers)
+        ):
+            raise RuntimeError(f'Invalid payment credentials for: {xendit_key_label}')
+        if xendit_webhook_token and any(marker in xendit_webhook_token.lower() for marker in placeholder_markers):
+            raise RuntimeError(f'Invalid payment credentials for: {xendit_webhook_name}')
+
     payment_mode = os.getenv('PAYMONGO_MODE', 'live').strip().lower()
     if payment_mode not in {'test', 'live'}:
         raise RuntimeError('PAYMONGO_MODE must be either test or live')
@@ -109,32 +131,43 @@ if app_environment == 'production':
         f'PAYMONGO_{payment_mode.upper()}_SECRET_KEY',
         f'PAYMONGO_{payment_mode.upper()}_WEBHOOK_SECRET',
     )
-    missing_payment_environment = [
-        name for name in required_payment_environment if not os.getenv(name)
-    ]
-    if missing_payment_environment:
+    paymongo_present = [name for name in required_payment_environment if os.getenv(name)]
+    paymongo_configured = False
+    if paymongo_present:
+        missing_payment_environment = [
+            name for name in required_payment_environment if not os.getenv(name)
+        ]
+        if missing_payment_environment:
+            raise RuntimeError(
+                'Missing required payment environment variables: '
+                + ', '.join(missing_payment_environment)
+            )
+        expected_payment_prefixes = {
+            f'PAYMONGO_{payment_mode.upper()}_PUBLIC_KEY': (f'pk_{payment_mode}_',),
+            f'PAYMONGO_{payment_mode.upper()}_SECRET_KEY': (f'sk_{payment_mode}_',),
+            f'PAYMONGO_{payment_mode.upper()}_WEBHOOK_SECRET': ('whsk_', 'whsec_'),
+        }
+        invalid_payment_environment = [
+            name
+            for name, prefixes in expected_payment_prefixes.items()
+            if not os.environ[name].strip().startswith(prefixes)
+            or any(
+                marker in os.environ[name].strip().lower()
+                for marker in placeholder_markers
+            )
+        ]
+        if invalid_payment_environment:
+            raise RuntimeError(
+                'Invalid payment credentials for: '
+                + ', '.join(invalid_payment_environment)
+            )
+        paymongo_configured = True
+
+    if not xendit_configured and not paymongo_configured:
         raise RuntimeError(
-            'Missing required payment environment variables: '
-            + ', '.join(missing_payment_environment)
-        )
-    expected_payment_prefixes = {
-        f'PAYMONGO_{payment_mode.upper()}_PUBLIC_KEY': (f'pk_{payment_mode}_',),
-        f'PAYMONGO_{payment_mode.upper()}_SECRET_KEY': (f'sk_{payment_mode}_',),
-        f'PAYMONGO_{payment_mode.upper()}_WEBHOOK_SECRET': ('whsk_', 'whsec_'),
-    }
-    invalid_payment_environment = [
-        name
-        for name, prefixes in expected_payment_prefixes.items()
-        if not os.environ[name].strip().startswith(prefixes)
-        or any(
-            marker in os.environ[name].strip().lower()
-            for marker in placeholder_markers
-        )
-    ]
-    if invalid_payment_environment:
-        raise RuntimeError(
-            'Invalid payment credentials for: '
-            + ', '.join(invalid_payment_environment)
+            'Missing required payment environment variables: configure Xendit '
+            f'({xendit_mode_key_name} or XENDIT_SECRET_KEY) and/or PayMongo '
+            + '(' + ', '.join(required_payment_environment) + ')'
         )
 
 app = Flask(__name__)
@@ -212,7 +245,7 @@ def add_api_cors_headers(response):
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com; "
         "font-src 'self' data: https://fonts.gstatic.com https://cdnjs.cloudflare.com; "
         "img-src 'self' data: blob: https:; "
-        "connect-src 'self' https://api.paymongo.com https://checkout.paymongo.com; "
+        "connect-src 'self' https://api.xendit.co https://checkout.xendit.co https://checkout-staging.xendit.co https://api.paymongo.com https://checkout.paymongo.com; "
         "frame-ancestors 'self'; base-uri 'self'; object-src 'none'",
     )
     if request.path.startswith(('/owner-admin', '/branch-admin', '/api/v1/admin', '/api/v1/auth', '/api/v1/customer')):

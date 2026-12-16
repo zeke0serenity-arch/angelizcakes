@@ -206,7 +206,7 @@
 
   function describeAction(method, url) {
     const path = String(url || "").toLowerCase();
-    if (path.includes("/paymongo/checkout")) {
+    if (path.includes("/paymongo/checkout") || path.includes("/payment/checkout")) {
       return {
         loadingTitle: "Processing Payment…",
         loadingMessage: "Please wait while we process your payment.",

@@ -1265,7 +1265,11 @@
         const host = parsed ? parsed.hostname.toLowerCase() : "";
         const allowed = parsed
           && parsed.protocol === "https:"
-          && (host === "paymongo.com" || host.endsWith(".paymongo.com") || host === "pm.link" || host.endsWith(".pm.link"));
+          && (
+            host === "xendit.co" || host.endsWith(".xendit.co")
+            || host === "paymongo.com" || host.endsWith(".paymongo.com")
+            || host === "pm.link" || host.endsWith(".pm.link")
+          );
         if (!allowed) throw new Error("Received an invalid online payment URL. Please try again.");
         window.location.href = parsed.toString();
       }

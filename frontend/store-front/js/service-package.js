@@ -549,6 +549,7 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
             order: orderValues,
             placedAt
           })).then(async placement => {
+            let packagePaymentWarning = "";
             if (pkgRequiresDownpayment && placement?.id && window.storefrontApi?.startDownpaymentCheckout) {
               try {
                 status.classList.remove("is-error");
@@ -561,9 +562,24 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
                 if (payRes?.checkoutUrl) return;
               } catch (payErr) {
                 console.error("Could not start 50% downpayment checkout.", payErr);
+                packagePaymentWarning = payErr?.message || "Online payment is temporarily unavailable. Please try again from Profile -> Active Orders.";
                 status.classList.add("is-error");
-                status.textContent = `Booking saved (${placement.orderNumber || ""}). ${payErr?.message || "Pay your 50% downpayment in Profile -> Active Orders."}`;
+                status.textContent = `Booking saved (${placement.orderNumber || ""}). ${packagePaymentWarning}`;
               }
+            }
+            let receiptWarnBanner = receipt.querySelector("[data-package-payment-warning]");
+            if (packagePaymentWarning) {
+              if (!receiptWarnBanner) {
+                receiptWarnBanner = document.createElement("div");
+                receiptWarnBanner.dataset.packagePaymentWarning = "";
+                receiptWarnBanner.setAttribute("role", "alert");
+                receiptWarnBanner.style.cssText = "margin:12px 0;padding:12px 14px;border-radius:12px;background:#fef3c7;border:1px solid #f59e0b;color:#92400e;font-size:13px;font-weight:600;line-height:1.5;";
+                receiptTitle.insertAdjacentElement("afterend", receiptWarnBanner);
+              }
+              receiptWarnBanner.textContent = `Your booking was saved, but online payment could not be opened right now: ${packagePaymentWarning} You can settle your 50% downpayment (${fmtPkg(pkgDepositDueNow)}) anytime from Profile → Active Orders.`;
+              receiptWarnBanner.hidden = false;
+            } else if (receiptWarnBanner) {
+              receiptWarnBanner.hidden = true;
             }
             receiptOrder.textContent = placement?.orderNumber || "Pending confirmation";
             receiptReference.textContent = placement?.referenceNumber || "Pending confirmation";

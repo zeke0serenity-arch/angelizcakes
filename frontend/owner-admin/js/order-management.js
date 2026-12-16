@@ -600,7 +600,7 @@
       "depositPaymentRef", "depositSessionId", "lastCheckoutSessionId", "pendingPaymentStage", "balancePaid", "balancePaidAt",
       "balancePaymentRef", "balancePaymentMethod", "priceChangeNote", "priceConfirmed",
       "estimatedArrivalTime", "paymongoRef", "paymongoCheckoutId", "paymongoPaidAt",
-      "paymentMethod", "cashSelectedAt", "paymentStatus", "cancelledByCustomer"
+      "paymentMethod", "paymentProvider", "cashSelectedAt", "paymentStatus", "cancelledByCustomer"
     ]);
     if (order.retouches) {
       const retouchEntries = typeof order.retouches === "object"
