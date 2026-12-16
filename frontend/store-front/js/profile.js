@@ -462,7 +462,69 @@ function renderProfileOrders(panel, orders, actions = {}) {
     feedbackDialog.className = "profile-order-dialog profile-order-feedback-dialog";
     const feedbackForm = document.createElement("form");
     feedbackForm.className = "profile-order-feedback";
-    feedbackForm.innerHTML = `<div class="profile-order-dialog-header"><h3>How was your order?</h3><button type="button" data-close-feedback>Cancel</button></div><label>Rating <select name="rating" class="profile-rating-select" required><option value="">Select a rating</option><option value="5">★★★★★</option><option value="4">★★★★☆</option><option value="3">★★★☆☆</option><option value="2">★★☆☆☆</option><option value="1">★☆☆☆☆</option></select></label><label>Your feedback <textarea name="comment" required maxlength="1000"></textarea></label><button type="submit">Submit feedback</button><p role="status" aria-live="polite"></p>`;
+    feedbackForm.innerHTML = `<div class="profile-order-dialog-header"><h3>How was your order?</h3><button type="button" data-close-feedback>Cancel</button></div><div class="profile-rating-field"><span class="profile-rating-label">Rating</span><div class="profile-star-picker" role="radiogroup" aria-label="Rating">${[1, 2, 3, 4, 5].map(n => `<button type="button" class="profile-star-btn" data-star-value="${n}" role="radio" aria-checked="false" aria-label="${n} star${n === 1 ? "" : "s"}">★</button>`).join("")}<span class="profile-star-caption" data-star-caption>Tap a star to rate</span></div><input type="hidden" name="rating" value=""></div><label>Your feedback <textarea name="comment" required maxlength="1000"></textarea></label><button type="submit">Submit feedback</button><p role="status" aria-live="polite"></p>`;
+    const ratingInput = feedbackForm.querySelector('input[name="rating"]');
+    const starPicker = feedbackForm.querySelector(".profile-star-picker");
+    const starButtons = [...feedbackForm.querySelectorAll(".profile-star-btn")];
+    const starCaption = feedbackForm.querySelector("[data-star-caption]");
+    let selectedStars = 0;
+    let hoveredStars = 0;
+    const renderStarPicker = () => {
+      const displayCount = hoveredStars || selectedStars;
+      starButtons.forEach(btn => {
+        const val = Number(btn.dataset.starValue || 0);
+        btn.classList.toggle("is-filled", val <= displayCount);
+        btn.classList.toggle("is-selected", val <= selectedStars);
+        btn.setAttribute("aria-checked", String(val === selectedStars));
+      });
+      if (starCaption) {
+        starCaption.textContent = selectedStars > 0
+          ? `${selectedStars} / 5 star${selectedStars === 1 ? "" : "s"}`
+          : "Tap a star to rate";
+      }
+    };
+    const setStarRating = val => {
+      selectedStars = Math.max(0, Math.min(5, Number(val) || 0));
+      hoveredStars = 0;
+      if (ratingInput) ratingInput.value = selectedStars > 0 ? String(selectedStars) : "";
+      renderStarPicker();
+    };
+    starButtons.forEach(btn => {
+      const val = Number(btn.dataset.starValue || 0);
+      btn.addEventListener("click", () => {
+        setStarRating(val);
+        const stEl = feedbackForm.querySelector('[role="status"]');
+        if (stEl && /select a star rating/i.test(stEl.textContent || "")) stEl.textContent = "";
+      });
+      btn.addEventListener("pointerenter", e => {
+        if (e.pointerType === "mouse") {
+          hoveredStars = val;
+          renderStarPicker();
+        }
+      });
+      btn.addEventListener("keydown", e => {
+        if (e.key === "ArrowRight" || e.key === "ArrowUp") {
+          e.preventDefault();
+          const next = Math.min(5, (selectedStars || 0) + 1);
+          setStarRating(next);
+          starButtons[next - 1]?.focus();
+        } else if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
+          e.preventDefault();
+          const prev = Math.max(1, (selectedStars || 2) - 1);
+          setStarRating(prev);
+          starButtons[prev - 1]?.focus();
+        }
+      });
+    });
+    starPicker?.addEventListener("pointerleave", () => {
+      if (hoveredStars) {
+        hoveredStars = 0;
+        renderStarPicker();
+      }
+    });
+    feedbackForm.addEventListener("reset", () => {
+      setStarRating(0);
+    });
     feedbackForm.querySelector("[data-close-feedback]").addEventListener("click", () => feedbackDialog.close());
     feedbackDialog.addEventListener("click", e => { if (e.target === feedbackDialog) feedbackDialog.close(); });
     let receivedConfirmed = false;
@@ -474,12 +536,18 @@ function renderProfileOrders(panel, orders, actions = {}) {
     feedbackDialog.append(feedbackForm);
     feedbackForm.addEventListener("submit", event => {
       event.preventDefault();
+      const message = feedbackForm.querySelector('[role="status"]');
+      if (selectedStars < 1 || selectedStars > 5) {
+        window.angelizLoadingOverlay?.hide?.();
+        if (message) message.textContent = "Please select a star rating (1–5).";
+        starButtons[0]?.focus();
+        return;
+      }
       if (!feedbackForm.reportValidity() || !actions.onReview) return;
       const formData = new FormData(feedbackForm);
-      const message = feedbackForm.querySelector('[role="status"]');
       const submit = feedbackForm.querySelector('button[type="submit"]');
       submit.disabled = true;
-      actions.onReview(order, { rating: Number(formData.get("rating")), comment: String(formData.get("comment") || "").trim() })
+      actions.onReview(order, { rating: selectedStars, comment: String(formData.get("comment") || "").trim() })
         .then(async result => {
           receivedConfirmed = false;
           order.hasFeedback = true;
@@ -512,6 +580,7 @@ function renderProfileOrders(panel, orders, actions = {}) {
           Object.assign(order, updated);
           receivedConfirmed = true;
           status.textContent = "Received";
+          feedbackForm.reset();
           feedbackDialog.showModal();
         } catch (error) {
           console.error("Could not mark the order received.", error);
