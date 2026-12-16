@@ -114,12 +114,19 @@
       .sort((a,b) => a - b)[0];
 
     $('#kpiUnits').textContent = units;
-    $('#kpiUnitsFoot').textContent = 'Across ' + catalog.length + ' products';
+    const unitsLabelEl = $('#kpiUnits')?.nextElementSibling;
+    if (unitsLabelEl) unitsLabelEl.textContent = units === 1 ? 'unit' : 'units';
+    $('#kpiUnitsFoot').textContent = 'Across ' + catalog.length + ' ' + (catalog.length === 1 ? 'product' : 'products');
 
-    $('#kpiRestock').textContent = outCount + lowCount;
+    const restockTotal = outCount + lowCount;
+    $('#kpiRestock').textContent = restockTotal;
+    const restockLabelEl = $('#kpiRestock')?.nextElementSibling;
+    if (restockLabelEl) restockLabelEl.textContent = restockTotal === 1 ? 'product' : 'products';
     $('#kpiRestockFoot').textContent = outCount + ' out of stock · ' + lowCount + ' low stock';
 
     $('#kpiExpiring').textContent = expiring.length;
+    const expiringLabelEl = $('#kpiExpiring')?.nextElementSibling;
+    if (expiringLabelEl) expiringLabelEl.textContent = expiring.length === 1 ? 'product' : 'products';
     $('#kpiExpiringFoot').textContent = expiring.length
       ? 'Earliest: ' + (earliest <= 0 ? 'expires today' : 'expires tomorrow (1 day left)')
       : 'Nothing expiring within 1 day';

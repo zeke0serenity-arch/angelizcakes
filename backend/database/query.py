@@ -5341,10 +5341,13 @@ def collection(resource_name: str):
             if branch_id is not None and requested_branch_id != branch_id:
                 return _json_error("Select a different branch using the branch selector", 403)
             branch_id = requested_branch_id
-        branch_filter = _branch_filter_for_model(resource["model"], branch_id)
-        if branch_id is not None and not branch_filter and identity["role"] == "admin":
-            return _json_error("This resource is not available in a branch context", 403)
-        where.update(branch_filter)
+        if resource["model"] == "customer":
+            branch_filter = {}
+        else:
+            branch_filter = _branch_filter_for_model(resource["model"], branch_id)
+            if branch_id is not None and not branch_filter and identity["role"] == "admin":
+                return _json_error("This resource is not available in a branch context", 403)
+            where.update(branch_filter)
         registered_only_customers = (
             resource["model"] == "customer"
             and request.args.get("registeredOnly") == "true"
@@ -5379,10 +5382,8 @@ def collection(resource_name: str):
             elif resource["model"] in {"branchinventory", "inventorylot"}:
                 include = {"product": True}
             elif resource["model"] == "customer":
-                order_filter = {"branchId": branch_id} if identity["role"] == "admin" else None
                 include = {
                     "orders": {
-                        **({"where": order_filter} if order_filter else {}),
                         "take": 5,
                         "order_by": {"createdAt": "desc"},
                         "include": {

@@ -132,7 +132,8 @@
   }
 
   let chartData = { labels: [], pos: [], web: [] };
-  let chartAnim = 0;
+  let chartAnim = 1;
+  let chartRafId = 0;
 
   function buildChartData(period){
     if(period === 'today'){
@@ -187,7 +188,8 @@
     const ctx = canvas.getContext('2d');
     const dpr = window.devicePixelRatio || 1;
     const rect = canvas.parentElement.getBoundingClientRect();
-    const W = rect.width, H = rect.height;
+    const W = Math.floor(rect.width), H = Math.floor(rect.height);
+    if (!W || !H || W < 10 || H < 10) return;
     canvas.width = W * dpr;
     canvas.height = H * dpr;
     canvas.style.width = W + 'px';
@@ -304,16 +306,31 @@
   }
 
   function animateChart(){
+    if (chartRafId) {
+      cancelAnimationFrame(chartRafId);
+      chartRafId = 0;
+    }
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      chartAnim = 1;
+      drawChart(false);
+      return;
+    }
     chartAnim = 0;
     const start = performance.now();
-    const dur = 650;
+    const dur = 260;
     function tick(now){
-      const t = Math.min((now - start) / dur, 1);
-      chartAnim = t;
+      const rawT = Math.min((now - start) / dur, 1);
+      chartAnim = 1 - Math.pow(1 - rawT, 3);
       drawChart(true);
-      if(t < 1) requestAnimationFrame(tick);
+      if (rawT < 1) {
+        chartRafId = requestAnimationFrame(tick);
+      } else {
+        chartRafId = 0;
+        chartAnim = 1;
+        drawChart(false);
+      }
     }
-    requestAnimationFrame(tick);
+    chartRafId = requestAnimationFrame(tick);
   }
 
   function renderProductTable(records){
@@ -351,8 +368,12 @@
       hasAnimatedChartOnce = true;
       animateChart();
     } else {
+      if (chartRafId) {
+        cancelAnimationFrame(chartRafId);
+        chartRafId = 0;
+      }
       chartAnim = 1;
-      drawChart(true);
+      drawChart(false);
     }
     renderProductTable(records);
   }
@@ -369,7 +390,14 @@
   let resizeTimer;
   window.addEventListener('resize', () => {
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => drawChart(false), 120);
+    resizeTimer = setTimeout(() => {
+      if (chartRafId) {
+        cancelAnimationFrame(chartRafId);
+        chartRafId = 0;
+      }
+      chartAnim = 1;
+      drawChart(false);
+    }, 120);
   });
 
   $('#exportBtn').addEventListener('click', () => {
@@ -433,7 +461,7 @@
       orders.forEach(o => {
         const dt = toLocalDateStr(o.createdAt || o.orderDate);
         const isPos = String(o.channel || '').toLowerCase() === 'pos' || String(o.orderType || '').toLowerCase() === 'pos';
-        if (myBranchId > 0 && Number(o.branchId || 0) !== myBranchId) return;
+        if (isPos && myBranchId > 0 && Number(o.branchId || 0) !== myBranchId) return;
         const type = isPos ? 'POS' : 'Web';
         const payment = o.paymentMethod || 'Cash';
         const items = Array.isArray(o.items) && o.items.length ? o.items : null;
@@ -464,7 +492,6 @@
         }
       });
       bookings.forEach(b => {
-        if (myBranchId > 0 && Number(b.branchId || 0) !== myBranchId) return;
         const dt = toLocalDateStr(b.createdAt || b.eventDate);
         rows.push({
           id: b.bookingNumber || `PKG-${b.id}`,

@@ -114,10 +114,20 @@
     return card;
   }
 
+  function formatOrderTypeLabel(rawType, rawChannel) {
+    const raw = String(rawType || rawChannel || 'Website Order').trim();
+    const lc = raw.toLowerCase();
+    if (lc === 'menu' || lc === 'product') return 'Menu';
+    if (lc === 'custom-cake' || lc === 'custom_cake' || lc === 'custom') return 'Custom Cake';
+    if (lc === 'pos' || lc === 'walk-in' || lc === 'walk_in') return 'POS';
+    if (lc === 'package' || lc === 'catering') return 'Package';
+    return raw.charAt(0).toUpperCase() + raw.slice(1);
+  }
+
   function renderBranchOrderDetails(order) {
     const orderNum = order.orderNumber || `#ORD-${order.id}`;
     const customerName = order.customer?.name || 'Customer';
-    const orderTypeLabel = order.orderType || order.channel || 'Website Order';
+    const orderTypeLabel = formatOrderTypeLabel(order.orderType, order.channel);
     $('#orderDetailsTitle').textContent = `Order ${orderNum}`;
     $('#orderDetailsSubtitle').textContent = `${customerName} · ${orderTypeLabel}`;
 
@@ -223,8 +233,9 @@
         if (ingredientsText) {
           itemFields.push({ label: `${prefix}Ingredients`, value: ingredientsText });
         }
-        if (prod?.allergens && String(prod.allergens).trim()) {
-          itemFields.push({ label: `${prefix}Allergens`, value: String(prod.allergens).trim() });
+        const allergensText = String(prod?.allergens || '').trim();
+        if (allergensText && allergensText.toLowerCase() !== ingredientsText.trim().toLowerCase()) {
+          itemFields.push({ label: `${prefix}Allergens`, value: allergensText });
         }
       });
       orderDetailsSections.append(createOrderDetailCard('Order Items', itemFields));
@@ -698,7 +709,9 @@
     return 'badge-amber';
   }
 
-  async function loadBranchOrdersAndBookings() {
+  let lastBranchOrdersFingerprint = '';
+
+  async function loadBranchOrdersAndBookings(options = {}) {
     try {
       const payload = window.branchAdminApi?.getOrdersAndBookings
         ? await window.branchAdminApi.getOrdersAndBookings()
@@ -718,8 +731,17 @@
           return (Number(b.id) || 0) - (Number(a.id) || 0);
         });
       const bookings = Array.isArray(payload.bookings) ? payload.bookings : [];
+      const fingerprint = JSON.stringify({
+        o: orders.map(o => [o.id, o.status, o.productionStatus, o.paymentStatus, o.totalAmount, o.updatedAt, o.priceConfirmed]),
+        p: posOrders.map(o => [o.id, o.status, o.paymentStatus, o.totalAmount]),
+        b: bookings.map(b => [b.id, b.status, b.bookingStatus, b.paymentStatus, b.confirmedPrice, b.total, b.updatedAt, b.priceConfirmed])
+      });
       backendOrders = orders;
       backendBookings = bookings;
+      if (options?.silent && fingerprint === lastBranchOrdersFingerprint) {
+        return;
+      }
+      lastBranchOrdersFingerprint = fingerprint;
       const viewBtnLabel = 'View';
 
       const orderTbody = $('#ordTable tbody');
@@ -732,7 +754,7 @@
             tr.dataset.backendOrderId = String(order.id);
             const orderNum = order.orderNumber || `#ORD-${order.id}`;
             const customerName = order.customer?.name || 'Customer';
-            const orderType = order.orderType || order.channel || 'Order';
+            const orderType = formatOrderTypeLabel(order.orderType, order.channel);
             const amountText = fmtMoney(order.totalAmount);
             const paymentText = formatBranchPaymentLabel(order.paymentStatus);
             const prodStatus = order.productionStatus || order.status || 'Preparing';

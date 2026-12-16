@@ -503,7 +503,10 @@
   function closeMsgPanel() {
     msgState.open = false;
     if (msgOverlay) msgOverlay.classList.remove("show");
-    if (msgPanel) msgPanel.classList.remove("show");
+    if (msgPanel) {
+      msgPanel.classList.remove("show");
+      msgPanel.setAttribute("aria-hidden", "true");
+    }
   }
 
   function isConversationArchived(c) {
@@ -549,6 +552,7 @@
     msgPanel.id = "branchMsgPanel";
     msgPanel.setAttribute("role", "dialog");
     msgPanel.setAttribute("aria-label", "Messages");
+    msgPanel.setAttribute("aria-hidden", "true");
     msgPanel.innerHTML = `
       <div class="ac-msg-header">
         <div class="ac-msg-header-left">
@@ -876,6 +880,8 @@
 
   if (commTrigger) {
     commTrigger.addEventListener("click", () => {
+      if (commTooltip) commTooltip.hidden = true;
+      if (notifTooltip) notifTooltip.hidden = true;
       closeNotifPopover();
       ensureMsgPanelDom();
       if (msgState.open) {
@@ -885,6 +891,7 @@
       msgState.open = true;
       msgOverlay.classList.add("show");
       msgPanel.classList.add("show");
+      msgPanel.setAttribute("aria-hidden", "false");
       loadMsgPanelData();
       if (mobileBreakpoint.matches) {
         setMobileOpen(false);
@@ -895,6 +902,8 @@
   let notifRequestId = 0;
   if (notifTrigger) {
     notifTrigger.addEventListener("click", async () => {
+      if (notifTooltip) notifTooltip.hidden = true;
+      if (commTooltip) commTooltip.hidden = true;
       closeMsgPanel();
       if (mobileBreakpoint.matches) {
         setMobileOpen(false);
