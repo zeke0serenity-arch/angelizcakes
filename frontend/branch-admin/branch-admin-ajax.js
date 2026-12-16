@@ -528,9 +528,11 @@
           ? `${unreadNotifs.length} unread notification${unreadNotifs.length === 1 ? "" : "s"}`
           : "No new notifications";
       }
-      const openConvs = (convRes.items || []).filter(c => !isConversationArchived(c) && Number(c.unreadCount || 0) > 0);
+      const unreadCustMsgs = (convRes.items || [])
+        .filter(c => !isConversationArchived(c))
+        .reduce((sum, c) => sum + Math.max(0, Number(c.unreadCount || 0)), 0);
       const unreadInternal = Number(internalRes.totalUnread || 0);
-      const totalUnreadMsgs = openConvs.length + unreadInternal;
+      const totalUnreadMsgs = unreadCustMsgs + unreadInternal;
       setIconBadge(commTrigger, totalUnreadMsgs);
       if (commTooltip) {
         commTooltip.textContent = totalUnreadMsgs
@@ -697,7 +699,15 @@
     }).join("")}</div>`;
     container.querySelectorAll("[data-open-conv]").forEach(btn => {
       btn.addEventListener("click", () => {
-        msgState.selectedConvId = btn.dataset.openConv;
+        const cid = btn.dataset.openConv;
+        msgState.selectedConvId = cid;
+        const conv = msgState.conversations.find(c => String(c.id) === String(cid));
+        if (conv && Number(conv.unreadCount || 0) > 0) {
+          conv.unreadCount = 0;
+          window.branchAdminApi?.markConversationRead?.(cid)
+            ?.then(() => refreshHeaderBadges())
+            ?.catch(() => {});
+        }
         renderMsgPanelBody();
       });
     });

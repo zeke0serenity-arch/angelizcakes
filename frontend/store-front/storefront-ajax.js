@@ -579,12 +579,99 @@
     document.addEventListener("customer:session-changed", syncHeaderCustomerState);
 
     const msgTrigger = document.getElementById("navMsgIcon");
+    const msgBadge = document.getElementById("msgCount");
     const msgOverlay = document.getElementById("msgOverlay");
     const msgRecipientSelect = document.getElementById("sfMsgRecipientSelect");
     const msgThreadList = document.getElementById("sfMsgThreadList");
     const msgSendForm = document.getElementById("sfMsgSendForm");
     const msgInput = document.getElementById("sfMsgInput");
     let directMsgState = { branches: [], conversations: [] };
+
+    function getMsgSeenStorageKey() {
+      const uid = window.angelizAuthenticatedCustomer?.id;
+      return uid ? `angeliz_sf_msg_seen_v1_${uid}` : "";
+    }
+
+    function readMsgSeenMap() {
+      const key = getMsgSeenStorageKey();
+      if (!key) return {};
+      try {
+        const parsed = JSON.parse(localStorage.getItem(key) || "{}");
+        return parsed && typeof parsed === "object" ? parsed : {};
+      } catch (_e) {
+        return {};
+      }
+    }
+
+    function writeMsgSeenMap(map) {
+      const key = getMsgSeenStorageKey();
+      if (!key) return;
+      try { localStorage.setItem(key, JSON.stringify(map)); } catch (_e) {}
+    }
+
+    function msgTimestampMs(m) {
+      const raw = m?.sentAt || m?.createdAt || "";
+      const ts = raw ? new Date(raw).getTime() : 0;
+      return Number.isFinite(ts) ? ts : 0;
+    }
+
+    function convThreadKey(conv) {
+      return conv?.branchId == null ? "owner" : String(conv.branchId);
+    }
+
+    function countUnreadRepliesForConv(conv, seenMap) {
+      const msgs = Array.isArray(conv?.messages) ? conv.messages : [];
+      if (!msgs.length) return 0;
+      const key = convThreadKey(conv);
+      const seenTs = Number(seenMap[key] || 0);
+      let lastCustomerTs = 0;
+      msgs.forEach(m => {
+        const dir = String(m.direction || "").toLowerCase();
+        if (dir === "incoming" || dir === "in") {
+          lastCustomerTs = Math.max(lastCustomerTs, msgTimestampMs(m));
+        }
+      });
+      const cutoffTs = Math.max(seenTs, lastCustomerTs);
+      let unread = 0;
+      msgs.forEach(m => {
+        const dir = String(m.direction || "").toLowerCase();
+        const isAdminReply = dir === "out" || dir === "outgoing";
+        if (isAdminReply && msgTimestampMs(m) > cutoffTs) {
+          unread += 1;
+        }
+      });
+      return unread;
+    }
+
+    function markThreadSeen(targetVal) {
+      const targetBranchId = targetVal === "owner" ? null : Number(targetVal);
+      const conv = (directMsgState.conversations || []).find(c =>
+        targetBranchId === null ? (c.branchId == null) : (Number(c.branchId) === targetBranchId)
+      );
+      const msgs = Array.isArray(conv?.messages) ? conv.messages : [];
+      let maxTs = Date.now();
+      msgs.forEach(m => { maxTs = Math.max(maxTs, msgTimestampMs(m)); });
+      const seenMap = readMsgSeenMap();
+      seenMap[targetVal || "owner"] = maxTs;
+      writeMsgSeenMap(seenMap);
+      syncMsgBadge();
+    }
+
+    function syncMsgBadge() {
+      if (!msgBadge) return;
+      if (!window.angelizAuthenticatedCustomer) {
+        msgBadge.textContent = "0";
+        msgBadge.hidden = true;
+        return;
+      }
+      const seenMap = readMsgSeenMap();
+      let totalUnread = 0;
+      (directMsgState.conversations || []).forEach(conv => {
+        totalUnread += countUnreadRepliesForConv(conv, seenMap);
+      });
+      msgBadge.textContent = totalUnread > 99 ? "99+" : String(totalUnread);
+      msgBadge.hidden = totalUnread === 0;
+    }
 
     function closeMsgPanel() {
       if (!msgOverlay) return;
@@ -606,7 +693,7 @@
       if (!msgs.length) {
         const empty = document.createElement("p");
         empty.style.cssText = "font-size:0.86rem;color:#6b5058;";
-        empty.textContent = `Start a conversation with ${msgRecipientSelect.options[msgRecipientSelect.selectedIndex]?.textContent || "Owner"}.`;
+        empty.textContent = `Start a conversation with ${(msgRecipientSelect.options[msgRecipientSelect.selectedIndex]?.textContent || "Owner").replace(/\s*\(\d+\s+new\)$/i, "")}.`;
         msgThreadList.append(empty);
         return;
       }
@@ -621,11 +708,49 @@
         msgThreadList.append(bubble);
       });
       msgThreadList.scrollTop = msgThreadList.scrollHeight;
+      if (msgOverlay?.classList.contains("is-open")) {
+        markThreadSeen(targetVal);
+      }
     }
 
-    async function loadDirectMessages(silent = false) {
-      if (!msgThreadList) return;
-      if (!silent) {
+    function syncRecipientOptions(autoSelectUnread = false) {
+      if (!msgRecipientSelect) return;
+      const prev = msgRecipientSelect.value || "owner";
+      const seenMap = readMsgSeenMap();
+      const unreadByKey = {};
+      (directMsgState.conversations || []).forEach(conv => {
+        unreadByKey[convThreadKey(conv)] = countUnreadRepliesForConv(conv, seenMap);
+      });
+      msgRecipientSelect.replaceChildren();
+      const ownerOpt = document.createElement("option");
+      ownerOpt.value = "owner";
+      ownerOpt.textContent = unreadByKey.owner ? `Owner (Main Cake Shop) (${unreadByKey.owner} new)` : "Owner (Main Cake Shop)";
+      msgRecipientSelect.append(ownerOpt);
+      directMsgState.branches.forEach(b => {
+        const opt = document.createElement("option");
+        const k = String(b.id);
+        opt.value = k;
+        opt.textContent = unreadByKey[k] ? `${b.name} (${unreadByKey[k]} new)` : b.name;
+        msgRecipientSelect.append(opt);
+      });
+      let nextVal = [...msgRecipientSelect.options].some(o => o.value === prev) ? prev : "owner";
+      if (autoSelectUnread && !unreadByKey[nextVal]) {
+        const unreadKey = Object.keys(unreadByKey).find(k => unreadByKey[k] > 0);
+        if (unreadKey && [...msgRecipientSelect.options].some(o => o.value === unreadKey)) {
+          nextVal = unreadKey;
+        }
+      }
+      msgRecipientSelect.value = nextVal;
+    }
+
+    async function loadDirectMessages(silent = false, { autoSelectUnread = false } = {}) {
+      if (!window.angelizAuthenticatedCustomer) {
+        directMsgState = { branches: [], conversations: [] };
+        syncMsgBadge();
+        return;
+      }
+      const isOpen = Boolean(msgOverlay?.classList.contains("is-open"));
+      if (!silent && isOpen && msgThreadList) {
         msgThreadList.innerHTML = '<div class="sf-skeleton-card" aria-hidden="true" style="gap:8px;padding:12px;"><div class="sf-skel sf-skel-line" style="width:62%;height:14px;"></div><div class="sf-skel sf-skel-line" style="width:48%;height:14px;align-self:flex-end;"></div><div class="sf-skel sf-skel-line" style="width:70%;height:14px;"></div></div>';
       }
       try {
@@ -636,27 +761,19 @@
           branches: Array.isArray(data.branches) ? data.branches : [],
           conversations: Array.isArray(data.conversations) ? data.conversations : []
         };
-        if (msgRecipientSelect) {
-          const prev = msgRecipientSelect.value || "owner";
-          msgRecipientSelect.replaceChildren();
-          const ownerOpt = document.createElement("option");
-          ownerOpt.value = "owner";
-          ownerOpt.textContent = "Owner (Main Cake Shop)";
-          msgRecipientSelect.append(ownerOpt);
-          directMsgState.branches.forEach(b => {
-            const opt = document.createElement("option");
-            opt.value = String(b.id);
-            opt.textContent = b.name;
-            msgRecipientSelect.append(opt);
-          });
-          msgRecipientSelect.value = [...msgRecipientSelect.options].some(o => o.value === prev) ? prev : "owner";
+        if (isOpen) {
+          syncRecipientOptions(autoSelectUnread);
+          renderDirectMsgThread();
+          syncRecipientOptions(false);
         }
-        renderDirectMsgThread();
+        syncMsgBadge();
       } catch (err) {
-        const errP = document.createElement("p");
-        errP.style.cssText = "font-size:0.86rem;color:#b71c1c;";
-        errP.textContent = err?.message || "Could not load messages.";
-        msgThreadList.replaceChildren(errP);
+        if (isOpen && !silent && msgThreadList) {
+          const errP = document.createElement("p");
+          errP.style.cssText = "font-size:0.86rem;color:#b71c1c;";
+          errP.textContent = err?.message || "Could not load messages.";
+          msgThreadList.replaceChildren(errP);
+        }
       }
     }
 
@@ -671,19 +788,23 @@
         openCustomerAuthPage("login", { stayOnView: true });
         return;
       }
+      window.angelizAuthenticatedCustomer = user;
       if (!msgOverlay) return;
       msgOverlay.classList.add("is-open");
       msgOverlay.setAttribute("aria-hidden", "false");
       msgTrigger.setAttribute("aria-expanded", "true");
       document.body.classList.add("panel-open");
-      loadDirectMessages();
+      loadDirectMessages(false, { autoSelectUnread: true });
       msgInput?.focus();
     });
 
     msgOverlay?.addEventListener("click", e => {
       if (e.target === msgOverlay || e.target.closest("[data-close-msg-panel]")) closeMsgPanel();
     });
-    msgRecipientSelect?.addEventListener("change", renderDirectMsgThread);
+    msgRecipientSelect?.addEventListener("change", () => {
+      renderDirectMsgThread();
+      syncRecipientOptions(false);
+    });
     msgSendForm?.addEventListener("submit", async e => {
       e.preventDefault();
       const text = String(msgInput?.value || "").trim();
@@ -729,6 +850,16 @@
       }
     });
       window.angelizRefreshCustomerMessages = () => loadDirectMessages(true);
+      document.addEventListener("storefront:auth-changed", () => loadDirectMessages(true));
+      document.addEventListener("customer:session-changed", () => loadDirectMessages(true));
+      fetchCustomerSession().then(u => {
+        if (u) {
+          window.angelizAuthenticatedCustomer = u;
+          loadDirectMessages(true);
+        } else {
+          syncMsgBadge();
+        }
+      }).catch(() => {});
     })();
 
   function syncViewUrl(hash, { stripPaymongo = false } = {}) {
@@ -1552,8 +1683,7 @@
         }
       }
       if (window.angelizAuthenticatedCustomer && !isTyping) {
-        const msgOverlayEl = document.getElementById("msgOverlay");
-        if (msgOverlayEl && msgOverlayEl.classList.contains("is-open") && typeof window.angelizRefreshCustomerMessages === "function") {
+        if (typeof window.angelizRefreshCustomerMessages === "function") {
           await Promise.resolve(window.angelizRefreshCustomerMessages()).catch(() => {});
         }
         if (typeof window.angelizCheckOrderUpdates === "function") {

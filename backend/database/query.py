@@ -8273,7 +8273,6 @@ def create_customer_order():
                 Decimal("0.01"), rounding=ROUND_HALF_UP
             ),
         )
-        delivery_fee = effective_delivery_fee
         order_data = {
             "orderNumber": f"W-{secrets.token_hex(3).upper()}",
             "orderType": "menu",

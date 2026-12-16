@@ -435,6 +435,11 @@
     updateConversation(conversationId, payload) {
       return mutateJson("PATCH", `${API_BASE}/admin/conversations/${encodeURIComponent(conversationId)}`, payload);
     },
+    markConversationRead(conversationId) {
+      return mutateJson("PATCH", `${API_BASE}/admin/conversations/${encodeURIComponent(conversationId)}`, { unreadCount: 0 }, {
+        "X-Skip-Loading-Overlay": "1"
+      });
+    },
     getInternalMessages() {
       return requestJson(`${API_BASE}/admin/internal-messages`);
     },
