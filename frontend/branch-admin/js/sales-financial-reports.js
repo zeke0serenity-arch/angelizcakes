@@ -675,6 +675,7 @@
       tbody.querySelectorAll('[data-view-br-report]').forEach(btn => {
         btn.addEventListener('click', () => openBranchReportDetailModal(btn.dataset.viewBrReport));
       });
+      window.angelizPaginateTable?.(tbody, { pageSize: 10 });
     } catch (err) {
       tbody.innerHTML = `<tr><td colspan="9" class="sbr-empty" style="color:#a8455f;">Could not load submitted reports: ${esc(err.message || 'Connection failed')}</td></tr>`;
     }

@@ -1,4 +1,5 @@
 import asyncio
+import gzip
 import os
 import secrets
 from pathlib import Path, PurePosixPath
@@ -252,15 +253,48 @@ def add_api_cors_headers(response):
         "connect-src 'self' https://api.xendit.co https://checkout.xendit.co https://checkout-staging.xendit.co https://api.paymongo.com https://checkout.paymongo.com; "
         "frame-ancestors 'self'; base-uri 'self'; object-src 'none'",
     )
-    if request.path.startswith(('/owner-admin', '/branch-admin', '/api/v1/admin', '/api/v1/auth', '/api/v1/customer')):
+    is_static_asset = request.path.lower().endswith((
+        '.js', '.css', '.svg', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.ico', '.woff', '.woff2'
+    ))
+    if request.path.startswith(('/api/v1/admin', '/api/v1/auth', '/api/v1/customer')) or (
+        request.path.startswith(('/owner-admin', '/branch-admin')) and not is_static_asset
+    ):
         response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
         response.headers['Pragma'] = 'no-cache'
         response.headers['Expires'] = '0'
+    elif is_static_asset and request.path.startswith(('/store-front/', '/owner-admin/', '/branch-admin/', '/shared/', '/assets/')):
+        if request.path.lower().endswith(('.js', '.css')):
+            response.headers['Cache-Control'] = 'public, max-age=300, stale-while-revalidate=600'
+        else:
+            response.headers['Cache-Control'] = 'public, max-age=86400'
     if app_environment == 'production':
         response.headers.setdefault(
             'Strict-Transport-Security',
             'max-age=31536000; includeSubDomains',
         )
+    if (
+        response.status_code == 200
+        and 'Content-Encoding' not in response.headers
+        and 'gzip' in request.headers.get('Accept-Encoding', '').lower()
+        and (response.mimetype or '').lower() in {
+            'application/json',
+            'text/html',
+            'text/css',
+            'application/javascript',
+            'text/javascript',
+            'image/svg+xml',
+            'text/plain',
+        }
+    ):
+        response.direct_passthrough = False
+        raw_body = response.get_data()
+        if 1024 <= len(raw_body) <= 2_097_152:
+            compressed = gzip.compress(raw_body, compresslevel=5)
+            if len(compressed) < len(raw_body):
+                response.set_data(compressed)
+                response.headers['Content-Encoding'] = 'gzip'
+                response.headers['Content-Length'] = str(len(compressed))
+                response.headers.add('Vary', 'Accept-Encoding')
     return response
 
 oauth = OAuth(app)
@@ -345,7 +379,9 @@ def healthcheck():
 def favicon():
     logo_path = FRONTEND_FOLDER / 'assets' / 'brand-logo.jpg'
     if logo_path.is_file():
-        return send_from_directory(FRONTEND_FOLDER / 'assets', 'brand-logo.jpg')
+        response = send_from_directory(FRONTEND_FOLDER / 'assets', 'brand-logo.jpg')
+        response.headers['Cache-Control'] = 'public, max-age=86400'
+        return response
     return '', 204
 
 

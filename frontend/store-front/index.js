@@ -86,11 +86,50 @@ function renderHomepage() {
 
   let activeMenuCategoryIndex = 0;
   let activeServiceCategoryIndex = 0;
+  const MENU_PAGE_SIZE = 8;
+  const SERVICE_PAGE_SIZE = 6;
+  const FEEDBACK_PAGE_SIZE = 6;
+  let activeMenuPage = 1;
+  let activeServicePage = 1;
+  let activeFeedbackPage = 1;
 
-  function renderMenuCategory(categoryIndex) {
+  function renderSectionPagination(anchorEl, key, totalItems, pageSize, currentPage, onPageChange) {
+    if (!anchorEl) return;
+    let bar = anchorEl.parentElement?.querySelector(`[data-sf-pager="${key}"]`);
+    const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+    if (totalItems <= pageSize) {
+      if (bar) bar.remove();
+      return;
+    }
+    if (!bar) {
+      bar = document.createElement("nav");
+      bar.className = "sf-pagination-bar";
+      bar.dataset.sfPager = key;
+      bar.setAttribute("aria-label", `${key} pagination`);
+      anchorEl.insertAdjacentElement("afterend", bar);
+    }
+    const safePage = Math.max(1, Math.min(totalPages, currentPage));
+    const startItem = (safePage - 1) * pageSize + 1;
+    const endItem = Math.min(totalItems, safePage * pageSize);
+    bar.innerHTML = `
+      <button type="button" class="sf-page-btn" data-sf-prev ${safePage <= 1 ? "disabled" : ""} aria-label="Previous page">Prev</button>
+      <span class="sf-page-meta">Showing ${startItem}–${endItem} of ${totalItems} · Page ${safePage} / ${totalPages}</span>
+      <button type="button" class="sf-page-btn" data-sf-next ${safePage >= totalPages ? "disabled" : ""} aria-label="Next page">Next</button>
+    `;
+    bar.querySelector("[data-sf-prev]")?.addEventListener("click", () => {
+      if (safePage > 1) onPageChange(safePage - 1);
+    });
+    bar.querySelector("[data-sf-next]")?.addEventListener("click", () => {
+      if (safePage < totalPages) onPageChange(safePage + 1);
+    });
+  }
+
+  function renderMenuCategory(categoryIndex, page = 1) {
+    if (categoryIndex !== activeMenuCategoryIndex) activeMenuPage = 1;
     activeMenuCategoryIndex = categoryIndex;
     if (!storefront.categories.length) {
       menuProducts.innerHTML = '<p class="catalog-status" role="status">No menu items are available yet.</p>';
+      renderSectionPagination(menuProducts.closest(".side-scroll-shell") || menuProducts, "menu", 0, MENU_PAGE_SIZE, 1, () => {});
       return;
     }
     const category = storefront.categories[categoryIndex];
@@ -104,13 +143,17 @@ function renderHomepage() {
     });
 
     const allowedCats = new Set((category.productCategories || [category.label]).map(c => String(c).toLowerCase()));
+    const filteredProducts = storefront.products
+      .filter(product => allowedCats.has(String(product.category || "").toLowerCase()) && product.available);
+    const totalPages = Math.max(1, Math.ceil(filteredProducts.length / MENU_PAGE_SIZE));
+    activeMenuPage = Math.max(1, Math.min(totalPages, Number(page) || 1));
+    const pageSlice = filteredProducts.slice((activeMenuPage - 1) * MENU_PAGE_SIZE, activeMenuPage * MENU_PAGE_SIZE);
     menuProducts.setAttribute("aria-labelledby", `menu-tab-${categoryIndex}`);
-    menuProducts.innerHTML = storefront.products
-      .filter(product => allowedCats.has(String(product.category || "").toLowerCase()) && product.available)
+    menuProducts.innerHTML = pageSlice
       .map(product => `
         <article class="menu-card home-product-card">
           <div class="home-product-image">
-            <img src="${escapeHTML(imageAsset(product.image))}" alt="${escapeHTML(product.name)}" loading="lazy">
+            <img src="${escapeHTML(imageAsset(product.image))}" alt="${escapeHTML(product.name)}" loading="lazy" decoding="async">
           </div>
           <div class="home-product-copy">
             <h3 class="card-title">${escapeHTML(product.name)}</h3>
@@ -125,6 +168,10 @@ function renderHomepage() {
           </div>
         </article>
       `).join("") || '<p class="catalog-status" role="status">No menu items are available in this category.</p>';
+    menuProducts.scrollLeft = 0;
+    renderSectionPagination(menuProducts.closest(".side-scroll-shell") || menuProducts, "menu", filteredProducts.length, MENU_PAGE_SIZE, activeMenuPage, nextPage => {
+      renderMenuCategory(activeMenuCategoryIndex, nextPage);
+    });
   }
 
   categoryTabs.classList.toggle("is-scrollable", storefront.categories.length > 4);
@@ -166,7 +213,8 @@ function renderHomepage() {
     }));
   });
 
-  function renderServiceCategory(categoryIndex) {
+  function renderServiceCategory(categoryIndex, page = 1) {
+    if (categoryIndex !== activeServiceCategoryIndex) activeServicePage = 1;
     activeServiceCategoryIndex = categoryIndex;
     const category = storefront.serviceCategories[categoryIndex];
     if (!category) throw new RangeError(`Unknown package category index: ${categoryIndex}`);
@@ -180,18 +228,21 @@ function renderHomepage() {
 
     serviceRail.setAttribute("aria-labelledby", `service-tab-${categoryIndex}`);
     const categoryServices = storefront.services.filter(service => service.category === category.id);
-    serviceRail.classList.toggle("is-single-package", categoryServices.length === 1);
+    const totalPages = Math.max(1, Math.ceil(categoryServices.length / SERVICE_PAGE_SIZE));
+    activeServicePage = Math.max(1, Math.min(totalPages, Number(page) || 1));
+    const serviceSlice = categoryServices.slice((activeServicePage - 1) * SERVICE_PAGE_SIZE, activeServicePage * SERVICE_PAGE_SIZE);
+    serviceRail.classList.toggle("is-single-package", serviceSlice.length === 1);
     const formatPaxText = raw => {
       const text = String(raw ?? "").trim();
       if (!text) return "";
       return /\bpax\b/i.test(text) ? text : `${text} pax`;
     };
-    serviceRail.innerHTML = categoryServices.map(service => {
+    serviceRail.innerHTML = serviceSlice.map(service => {
       const paxText = formatPaxText(service.pax);
       return `
       <article class="home-service-card">
         <div class="home-package-image">
-          <img src="${escapeHTML(imageAsset(service.image))}" alt="${escapeHTML(service.title)}" loading="lazy">
+          <img src="${escapeHTML(imageAsset(service.image))}" alt="${escapeHTML(service.title)}" loading="lazy" decoding="async">
         </div>
         <div class="home-package-copy">
           <span class="home-package-label">${escapeHTML(category.label)}</span>
@@ -204,6 +255,10 @@ function renderHomepage() {
       </article>
     `;
     }).join("") || '<p class="catalog-status service-category-empty" role="status">No packages are available in this category yet.</p>';
+    serviceRail.scrollLeft = 0;
+    renderSectionPagination(serviceRail.closest(".side-scroll-shell") || serviceRail, "services", categoryServices.length, SERVICE_PAGE_SIZE, activeServicePage, nextPage => {
+      renderServiceCategory(activeServiceCategoryIndex, nextPage);
+    });
   }
 
   serviceCategoryTabs.classList.toggle("is-scrollable", storefront.serviceCategories.length > 4);
@@ -276,6 +331,15 @@ function renderHomepage() {
       (bottomRowHtml
         ? `<div class="gallery-row-wrap"><div class="gallery-track gallery-track-right" style="--gallery-duration:${bottomDuration}s;">${bottomRowHtml}${bottomRowHtml}</div></div>`
         : "");
+    if ("IntersectionObserver" in window && !gallery.dataset.ioBound) {
+      gallery.dataset.ioBound = "1";
+      const galleryObserver = new IntersectionObserver(entries => {
+        entries.forEach(entry => {
+          gallery.classList.toggle("is-offscreen", !entry.isIntersecting);
+        });
+      }, { rootMargin: "160px 0px" });
+      galleryObserver.observe(gallery);
+    }
   }
 
   const branchCards = Array.isArray(storefront.locations) && storefront.locations.length
@@ -294,7 +358,7 @@ function renderHomepage() {
     return `
       <article class="branch-card interactive-card">
         <div class="branch-img-wrap">
-          <img src="${escapeHTML(imageAsset(branch.image))}" alt="${escapeHTML(branch.name || "Angeliz Cakes")}">
+          <img src="${escapeHTML(imageAsset(branch.image))}" alt="${escapeHTML(branch.name || "Angeliz Cakes")}" loading="lazy" decoding="async">
         </div>
         <div class="branch-content">
           <h3>${escapeHTML(branch.name || "Angeliz Cakes Bakery")}</h3>
@@ -371,9 +435,13 @@ function renderHomepage() {
       });
   });
 
-  function renderFeedbacks(feedbacks) {
-    testimonialCards.classList.toggle("is-single-review", feedbacks.length === 1);
-    testimonialCards.innerHTML = feedbacks.map(feedback => {
+  function renderFeedbacks(feedbacks, page = activeFeedbackPage) {
+    const safeList = Array.isArray(feedbacks) ? feedbacks : [];
+    const totalPages = Math.max(1, Math.ceil(safeList.length / FEEDBACK_PAGE_SIZE));
+    activeFeedbackPage = Math.max(1, Math.min(totalPages, Number(page) || 1));
+    const visibleFeedbacks = safeList.slice((activeFeedbackPage - 1) * FEEDBACK_PAGE_SIZE, activeFeedbackPage * FEEDBACK_PAGE_SIZE);
+    testimonialCards.classList.toggle("is-single-review", visibleFeedbacks.length === 1);
+    testimonialCards.innerHTML = visibleFeedbacks.map(feedback => {
     const safeRating = Math.max(0, Math.min(5, Math.round(Number(feedback.rating) || 0)));
     const stars = Array.from({ length: 5 }, (_, index) => (
       `<i class="fa-${index < safeRating ? "solid" : "regular"} fa-star" aria-hidden="true"></i>`
@@ -388,8 +456,11 @@ function renderHomepage() {
       </article>
     `;
     }).join("");
-    testimonialStatus.hidden = feedbacks.length > 0;
-    testimonialStatus.textContent = feedbacks.length ? "" : "There are no customer reviews yet.";
+    testimonialStatus.hidden = safeList.length > 0;
+    testimonialStatus.textContent = safeList.length ? "" : "There are no customer reviews yet.";
+    renderSectionPagination(testimonialCards, "feedbacks", safeList.length, FEEDBACK_PAGE_SIZE, activeFeedbackPage, nextPage => {
+      renderFeedbacks(safeList, nextPage);
+    });
   }
 
   renderFeedbacks(storefront.feedbacks);
@@ -592,7 +663,9 @@ const heroItems = storefront.heroSlides.map((slide, index) => {
   image.src = imageAsset(slide.image);
   image.alt = slide.name;
   image.draggable = false;
-  image.loading = "eager";
+  image.loading = index === 0 ? "eager" : "lazy";
+  image.decoding = "async";
+  if (index === 0) image.fetchPriority = "high";
   image.addEventListener("error", () => {
     if (!image.dataset.fallbackApplied) {
       image.dataset.fallbackApplied = "true";

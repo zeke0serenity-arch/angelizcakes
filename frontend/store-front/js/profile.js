@@ -91,6 +91,8 @@ function renderProfileOrders(panel, orders, actions = {}) {
     list.className = "profile-favorites-list profile-order-list";
     panel.append(list);
   }
+  const existingPager = panel.querySelector("[data-profile-orders-pager]");
+  if (existingPager) existingPager.remove();
   list.replaceChildren();
   if (!orders.length) {
     const empty = document.createElement("p");
@@ -99,8 +101,22 @@ function renderProfileOrders(panel, orders, actions = {}) {
     list.append(empty);
     return;
   }
+  const PAGE_SIZE = 6;
+  const totalPages = Math.max(1, Math.ceil(orders.length / PAGE_SIZE));
+  const pendingKey = window.__angelizPendingOrderUpdateKey || "";
+  if (pendingKey) {
+    const matchIdx = orders.findIndex(o => `${o.bookingOnly ? "b" : "o"}-${o.id}` === pendingKey);
+    if (matchIdx >= 0) {
+      panel.dataset.ordersPage = String(Math.floor(matchIdx / PAGE_SIZE) + 1);
+    }
+  }
+  let currentPage = Math.max(1, Math.min(totalPages, Number(panel.dataset.ordersPage || 1)));
+  panel.dataset.ordersPage = String(currentPage);
+  const visibleOrders = orders.length > PAGE_SIZE
+    ? orders.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
+    : orders;
   const sfOrders = getSafeStorefront();
-  orders.forEach(order => {
+  visibleOrders.forEach(order => {
     const card = document.createElement("article");
     card.className = "profile-favorite-card profile-order-card";
     card.dataset.orderTrackKey = `${order.bookingOnly ? "b" : "o"}-${order.id}`;
@@ -176,6 +192,7 @@ function renderProfileOrders(panel, orders, actions = {}) {
       photo.src = itemImage;
       photo.alt = linkedProduct || linkedPackage ? itemName : `Customer reference photo for ${itemName}`;
       photo.loading = "lazy";
+      photo.decoding = "async";
       summary.append(photo);
     } else {
       const photoPlaceholder = document.createElement("span");
@@ -630,6 +647,32 @@ function renderProfileOrders(panel, orders, actions = {}) {
     }
     list.append(card);
   });
+  if (orders.length > PAGE_SIZE) {
+    const pager = document.createElement("nav");
+    pager.className = "sf-pagination-bar";
+    pager.dataset.profileOrdersPager = "";
+    pager.setAttribute("aria-label", "Orders pagination");
+    const startItem = (currentPage - 1) * PAGE_SIZE + 1;
+    const endItem = Math.min(orders.length, currentPage * PAGE_SIZE);
+    pager.innerHTML = `
+      <button type="button" class="sf-page-btn" data-po-prev ${currentPage <= 1 ? "disabled" : ""}>Prev</button>
+      <span class="sf-page-meta">Showing ${startItem}–${endItem} of ${orders.length} · Page ${currentPage} / ${totalPages}</span>
+      <button type="button" class="sf-page-btn" data-po-next ${currentPage >= totalPages ? "disabled" : ""}>Next</button>
+    `;
+    pager.querySelector("[data-po-prev]")?.addEventListener("click", () => {
+      if (currentPage > 1) {
+        panel.dataset.ordersPage = String(currentPage - 1);
+        renderProfileOrders(panel, orders, actions);
+      }
+    });
+    pager.querySelector("[data-po-next]")?.addEventListener("click", () => {
+      if (currentPage < totalPages) {
+        panel.dataset.ordersPage = String(currentPage + 1);
+        renderProfileOrders(panel, orders, actions);
+      }
+    });
+    list.insertAdjacentElement("afterend", pager);
+  }
 }
 
 window.initializeProfileFragment = async function initializeProfileFragment(root) {

@@ -389,7 +389,7 @@ function renderCakeTable() {
   tbody.innerHTML = filtered.map(c => {
     const badge = c.status === 'Active' ? 'badge-teal' : 'badge-gray';
     return `<tr>
-      <td><img class="table-img" src="${escapeStepText(c.image || placeholderImg)}" alt="${escapeStepText(c.name)}"></td>
+      <td><img class="table-img" src="${escapeStepText(c.image || placeholderImg)}" alt="${escapeStepText(c.name)}" loading="lazy" decoding="async"></td>
       <td class="strong">${escapeStepText(c.name)}</td>
       <td><span class="badge badge-gray">${escapeStepText(c.category || 'Uncategorized')}</span></td>
       <td>₱${Number(c.price).toLocaleString()}</td>
@@ -402,6 +402,7 @@ function renderCakeTable() {
       </td>
     </tr>`;
   }).join('');
+  window.angelizPaginateTable?.(tbody, { pageSize: 10 });
 }
 
 async function deleteCake(id) {
@@ -1160,6 +1161,8 @@ renderPromotions();
         image.className = 'product-table-image';
         image.src = product.image;
         image.alt = product.name;
+        image.loading = 'lazy';
+        image.decoding = 'async';
         image.onerror = () => {
           imageCell.textContent = '—';
           image.remove();
@@ -1184,6 +1187,7 @@ renderPromotions();
       row.appendChild(actionCell);
       rows.appendChild(row);
     });
+    window.angelizPaginateTable?.(rows, { pageSize: 12 });
   }
 
   let isPublishingProduct = false;

@@ -28,7 +28,7 @@
     return cell;
   }
 
-  function applySearchFilter() {
+  function applySearchFilter(resetPage = false) {
     const query = (accountSearch?.value || '').trim().toLowerCase();
     let visibleRows = 0;
 
@@ -45,6 +45,7 @@
       emptyRow.innerHTML = `<td colspan="5" class="muted">${rows.length ? 'No registered accounts match your search.' : 'No customer accounts found.'}</td>`;
       emptyRow.hidden = visibleRows > 0;
     }
+    window.angelizPaginateTable?.(accountRows, { pageSize: 15, resetPage });
   }
 
   function renderCustomers(customers) {
@@ -85,7 +86,7 @@
     }
   }
 
-  accountSearch?.addEventListener('input', applySearchFilter);
+  accountSearch?.addEventListener('input', () => applySearchFilter(true));
 
   window.refreshBranchCustomers = loadCustomersFromDb;
   loadCustomersFromDb();

@@ -1101,7 +1101,7 @@
         } finally {
           livePollInFlight = false;
         }
-      }, 5000);
+      }, 8000);
     }
     navigateToView(views[initialView] ? initialView : "dashboard");
   };

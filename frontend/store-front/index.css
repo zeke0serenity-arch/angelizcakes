@@ -7154,3 +7154,59 @@ body.storefront-page .navbar .profile-update-badge {
   outline: 2px solid #9a4560;
   box-shadow: 0 0 0 4px rgba(154, 69, 96, 0.16);
 }
+
+#menu,
+#customize,
+#services,
+#gallery,
+#locations,
+#about,
+#contact,
+#feedbacks {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 620px;
+}
+
+.gallery-six-grid.is-offscreen .gallery-track {
+  animation-play-state: paused !important;
+}
+
+.sf-pagination-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.sf-page-btn {
+  min-width: 72px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid #e4c5d0;
+  background: #fff;
+  color: #8c3b58;
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.sf-page-btn:hover:not(:disabled) {
+  background: #fdf0f3;
+  border-color: #c56f91;
+}
+
+.sf-page-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.sf-page-meta {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #6b5058;
+}

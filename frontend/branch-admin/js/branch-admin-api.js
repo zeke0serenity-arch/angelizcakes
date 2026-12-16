@@ -13,7 +13,7 @@
 
   const getResponseCache = new Map();
   const inFlightGetRequests = new Map();
-  const GET_CACHE_TTL_MS = 1800;
+  const GET_CACHE_TTL_MS = 3000;
 
   function invalidateGetCache() {
     getResponseCache.clear();

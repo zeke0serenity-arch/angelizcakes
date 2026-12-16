@@ -215,6 +215,7 @@
           '<td><button type="button" class="btn-mini" data-request="' + esc(p.id) + '">Request</button></td>' +
         '</tr>';
     }).join('');
+    window.angelizPaginateTable?.(tbody, { pageSize: 12 });
   }
 
   function renderAll(){

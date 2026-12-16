@@ -83,7 +83,7 @@
     applyCustomerSearchFilter();
   }
 
-  function applyCustomerSearchFilter() {
+  function applyCustomerSearchFilter(resetPage = false) {
     const query = accountSearch.value.trim().toLowerCase();
     let visibleRows = 0;
     accountRows.forEach(row => {
@@ -95,6 +95,7 @@
       if (matches) visibleRows += 1;
     });
     accountSearchEmpty.hidden = visibleRows > 0;
+    window.angelizPaginateTable?.(accountRowsBody, { pageSize: 15, resetPage });
   }
 
   async function loadCustomersFromDb() {
@@ -110,7 +111,7 @@
     }
   }
 
-  accountSearch.addEventListener('input', applyCustomerSearchFilter);
+  accountSearch.addEventListener('input', () => applyCustomerSearchFilter(true));
 
   async function loadLoginHistoryFromDb() {
     const loginBody = document.getElementById('loginAttemptRows');
@@ -142,6 +143,7 @@
         tr.append(tdAccount, tdEmail, tdDate, tdDevice, tdResult);
         return tr;
       }));
+      window.angelizPaginateTable?.(loginBody, { pageSize: 12 });
     } catch (err) {
       loginBody.innerHTML = `<tr><td colspan="5" role="alert" style="color:#a61d24;">Error loading login/logout history: ${String(err.message || 'Connection failed').replace(/[<>&]/g, '')}</td></tr>`;
     }

@@ -1696,5 +1696,5 @@
     } finally {
       storefrontPollInFlight = false;
     }
-  }, 5000);
+  }, 8000);
 })();

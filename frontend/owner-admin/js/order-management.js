@@ -1240,7 +1240,7 @@
     return val;
   }
 
-  function applyOwnerOrderFilters() {
+  function applyOwnerOrderFilters(resetPage = false) {
     const searchEl = document.getElementById("ownerOrdSearch");
     const statusEl = document.getElementById("ownerOrdStatus");
     const paymentEl = document.getElementById("ownerOrdPayment");
@@ -1290,12 +1290,13 @@
         emptyTr.innerHTML = `<td colspan="${tbl.cols}" class="muted">${tbl.label}</td>`;
         tbody.append(emptyTr);
       }
+      window.angelizPaginateTable?.(tbody, { pageSize: 10, resetPage });
     });
   }
 
   const onOwnerFilterChange = () => {
     persistOwnerOrderFilters();
-    applyOwnerOrderFilters();
+    applyOwnerOrderFilters(true);
   };
   document.getElementById("ownerOrdSearch")?.addEventListener("input", onOwnerFilterChange);
   document.getElementById("ownerOrdStatus")?.addEventListener("change", onOwnerFilterChange);
@@ -1305,7 +1306,7 @@
     const posBranchEl = document.getElementById("posBranchFilter");
     persistedPosBranchId = String(posBranchEl?.value || "");
     persistOwnerOrderFilters();
-    applyOwnerOrderFilters();
+    applyOwnerOrderFilters(true);
   });
 
   function renderSharedBooking(record) {

@@ -13,6 +13,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import OrderedDict
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from functools import wraps
@@ -1313,8 +1314,40 @@ def customer_reviews():
         return _json_error("Could not load your reviews", 500)
 
 
-_CATALOG_CACHE: dict[int | None, tuple[float, dict[str, Any]]] = {}
+_CATALOG_CACHE: dict[int | None, tuple[float, dict[str, Any], str]] = {}
 _CATALOG_CACHE_TTL_SECONDS = 30.0
+_IMAGE_CACHE: OrderedDict[tuple[str, int], tuple[bytes, str, str]] = OrderedDict()
+_IMAGE_CACHE_MAX_ITEMS = 96
+
+
+def _clear_catalog_and_image_caches() -> None:
+    _CATALOG_CACHE.clear()
+    _IMAGE_CACHE.clear()
+
+
+def _get_cached_image(kind: str, image_id: int) -> tuple[bytes, str, str] | None:
+    key = (kind, image_id)
+    entry = _IMAGE_CACHE.get(key)
+    if entry is not None:
+        _IMAGE_CACHE.move_to_end(key)
+    return entry
+
+
+def _put_cached_image(kind: str, image_id: int, raw_bytes: bytes, mime: str) -> str:
+    etag = f'"{hashlib.sha1(raw_bytes).hexdigest()[:16]}"'
+    key = (kind, image_id)
+    _IMAGE_CACHE[key] = (raw_bytes, mime, etag)
+    _IMAGE_CACHE.move_to_end(key)
+    while len(_IMAGE_CACHE) > _IMAGE_CACHE_MAX_ITEMS:
+        _IMAGE_CACHE.popitem(last=False)
+    return etag
+
+
+def _etag_matches(etag: str) -> bool:
+    inm = request.headers.get("If-None-Match", "")
+    if not inm:
+        return False
+    return etag in [part.strip() for part in inm.split(",")] or inm.strip() == "*"
 _BOOKED_DATES_CACHE: tuple[float, dict[str, int]] | None = None
 
 
@@ -1363,7 +1396,14 @@ def public_catalog():
     cached_entry = _CATALOG_CACHE.get(branch_id)
     now_mono = time.monotonic()
     if not bypass_cache and cached_entry is not None and (now_mono - cached_entry[0]) < _CATALOG_CACHE_TTL_SECONDS:
-        resp = jsonify(cached_entry[1])
+        _, cached_payload, cached_etag = cached_entry
+        if _etag_matches(cached_etag):
+            resp = Response(status=304)
+            resp.headers["ETag"] = cached_etag
+            resp.headers["Cache-Control"] = "public, max-age=30, stale-while-revalidate=60"
+            return resp
+        resp = jsonify(cached_payload)
+        resp.headers["ETag"] = cached_etag
         resp.headers["Cache-Control"] = "public, max-age=30, stale-while-revalidate=60"
         return resp
 
@@ -1512,8 +1552,15 @@ def public_catalog():
         if catalog is None:
             return _json_error("Selected branch is unavailable", 404)
         payload = _serialize(catalog)
-        _CATALOG_CACHE[branch_id] = (time.monotonic(), payload)
+        payload_etag = f'"{hashlib.sha1(json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")).hexdigest()[:16]}"'
+        _CATALOG_CACHE[branch_id] = (time.monotonic(), payload, payload_etag)
+        if not bypass_cache and _etag_matches(payload_etag):
+            resp = Response(status=304)
+            resp.headers["ETag"] = payload_etag
+            resp.headers["Cache-Control"] = "public, max-age=30, stale-while-revalidate=60"
+            return resp
         resp = jsonify(payload)
+        resp.headers["ETag"] = payload_etag
         resp.headers["Cache-Control"] = (
             "no-store, no-cache, must-revalidate"
             if bypass_cache
@@ -1527,6 +1574,20 @@ def public_catalog():
 
 @api.get("/portfolio-images/<int:image_id>/image")
 def public_portfolio_image(image_id: int):
+    cached = _get_cached_image("portfolio", image_id)
+    if cached is not None:
+        image_bytes, safe_mime, etag = cached
+        if _etag_matches(etag):
+            resp = Response(status=304)
+            resp.headers["ETag"] = etag
+            resp.headers["Cache-Control"] = "public, max-age=86400, immutable"
+            return resp
+        response = Response(image_bytes, mimetype=safe_mime)
+        response.headers["ETag"] = etag
+        response.headers["Cache-Control"] = "public, max-age=86400, immutable"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
+
     async def load_image(client: Prisma):
         image = await client.portfolioimage.find_first(
             where={"id": image_id, "isActive": True}
@@ -1549,7 +1610,14 @@ def public_portfolio_image(image_id: int):
     except (binascii.Error, ValueError):
         logger.error("Stored portfolio image %s has invalid image data", image_id)
         return _json_error("Portfolio image is unavailable", 500)
+    etag = _put_cached_image("portfolio", image_id, image_bytes, safe_mime)
+    if _etag_matches(etag):
+        resp = Response(status=304)
+        resp.headers["ETag"] = etag
+        resp.headers["Cache-Control"] = "public, max-age=86400, immutable"
+        return resp
     response = Response(image_bytes, mimetype=safe_mime)
+    response.headers["ETag"] = etag
     response.headers["Cache-Control"] = "public, max-age=86400, immutable"
     response.headers["X-Content-Type-Options"] = "nosniff"
     return response
@@ -1557,6 +1625,20 @@ def public_portfolio_image(image_id: int):
 
 @api.get("/product-images/<int:image_id>/image")
 def public_product_image(image_id: int):
+    cached = _get_cached_image("product", image_id)
+    if cached is not None:
+        image_bytes, safe_mime, etag = cached
+        if _etag_matches(etag):
+            resp = Response(status=304)
+            resp.headers["ETag"] = etag
+            resp.headers["Cache-Control"] = "public, max-age=86400, immutable"
+            return resp
+        response = Response(image_bytes, mimetype=safe_mime)
+        response.headers["ETag"] = etag
+        response.headers["Cache-Control"] = "public, max-age=86400, immutable"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
+
     async def load_image(client: Prisma):
         return await client.productimage.find_first(
             where={"id": image_id, "product": {"is": {"isActive": True}}}
@@ -1578,7 +1660,14 @@ def public_product_image(image_id: int):
     except (binascii.Error, ValueError):
         logger.error("Stored product image %s has invalid image data", image_id)
         return _json_error("Product image is unavailable", 500)
+    etag = _put_cached_image("product", image_id, image_bytes, safe_mime)
+    if _etag_matches(etag):
+        resp = Response(status=304)
+        resp.headers["ETag"] = etag
+        resp.headers["Cache-Control"] = "public, max-age=86400, immutable"
+        return resp
     response = Response(image_bytes, mimetype=safe_mime)
+    response.headers["ETag"] = etag
     response.headers["Cache-Control"] = "public, max-age=86400, immutable"
     response.headers["X-Content-Type-Options"] = "nosniff"
     return response
@@ -5419,14 +5508,16 @@ def collection(resource_name: str):
                 )
                 total = await model.count(where=where or None)
                 return rows, total, [], {}
-            items = await model.find_many(
-                where=where or None,
-                take=limit,
-                skip=offset,
-                order=resource.get("order_by", {"createdAt": "desc"}),
-                include=None if registered_only_customers else include,
+            items, total = await asyncio.gather(
+                model.find_many(
+                    where=where or None,
+                    take=limit,
+                    skip=offset,
+                    order=resource.get("order_by", {"createdAt": "desc"}),
+                    include=None if registered_only_customers else include,
+                ),
+                model.count(where=where or None),
             )
-            total = await model.count(where=where or None)
             customer_stats_map: dict[int, dict[str, Any]] = {}
             if resource["model"] == "customer" and items and identity["role"] == "super_admin":
                 cust_ids = [item.id for item in items if getattr(item, "id", None) is not None]
@@ -5437,43 +5528,44 @@ def collection(resource_name: str):
                 }
                 for cid in cust_ids:
                     customer_stats_map[cid] = {"orderCount": 0, "totalSpent": Decimal("0.00"), "lastOrderDate": None}
-                if cust_ids:
-                    cust_orders = await client.order.find_many(
-                        where={"customerId": {"in": cust_ids}},
-                    )
-                    for o in cust_orders:
-                        st_lc = str(getattr(o, "status", "") or "").strip().lower()
-                        if st_lc in {"cancelled", "canceled"}:
-                            continue
-                        st_rec = customer_stats_map.get(o.customerId)
-                        if st_rec is None:
-                            continue
-                        st_rec["orderCount"] += 1
-                        st_rec["totalSpent"] += Decimal(str(getattr(o, "totalAmount", 0) or 0))
-                        odt = getattr(o, "createdAt", None) or getattr(o, "orderDate", None)
-                        if odt is not None and (st_rec["lastOrderDate"] is None or str(odt) > str(st_rec["lastOrderDate"])):
-                            st_rec["lastOrderDate"] = odt
-                if email_to_cid:
-                    cust_bookings = await client.cateringbooking.find_many(
-                        where={"email": {"in": list(email_to_cid.keys())}},
-                    )
-                    for b in cust_bookings:
-                        st_lc = str(getattr(b, "status", "") or "").strip().lower()
-                        bst_lc = str(getattr(b, "bookingStatus", "") or "").strip().lower()
-                        if st_lc in {"cancelled", "canceled"} or bst_lc in {"cancelled", "canceled"}:
-                            continue
-                        cid = getattr(b, "customerId", None) or email_to_cid.get(str(getattr(b, "email", "") or "").strip().lower())
-                        st_rec = customer_stats_map.get(cid)
-                        if st_rec is None:
-                            continue
-                        st_rec["orderCount"] += 1
-                        amt = getattr(b, "confirmedPrice", None)
-                        if amt is None:
-                            amt = getattr(b, "total", 0)
-                        st_rec["totalSpent"] += Decimal(str(amt or 0))
-                        bdt = getattr(b, "createdAt", None) or getattr(b, "eventDate", None)
-                        if bdt is not None and (st_rec["lastOrderDate"] is None or str(bdt) > str(st_rec["lastOrderDate"])):
-                            st_rec["lastOrderDate"] = bdt
+                orders_task = (
+                    client.order.find_many(where={"customerId": {"in": cust_ids}})
+                    if cust_ids else asyncio.sleep(0, result=[])
+                )
+                bookings_task = (
+                    client.cateringbooking.find_many(where={"email": {"in": list(email_to_cid.keys())}})
+                    if email_to_cid else asyncio.sleep(0, result=[])
+                )
+                cust_orders, cust_bookings = await asyncio.gather(orders_task, bookings_task)
+                for o in cust_orders:
+                    st_lc = str(getattr(o, "status", "") or "").strip().lower()
+                    if st_lc in {"cancelled", "canceled"}:
+                        continue
+                    st_rec = customer_stats_map.get(o.customerId)
+                    if st_rec is None:
+                        continue
+                    st_rec["orderCount"] += 1
+                    st_rec["totalSpent"] += Decimal(str(getattr(o, "totalAmount", 0) or 0))
+                    odt = getattr(o, "createdAt", None) or getattr(o, "orderDate", None)
+                    if odt is not None and (st_rec["lastOrderDate"] is None or str(odt) > str(st_rec["lastOrderDate"])):
+                        st_rec["lastOrderDate"] = odt
+                for b in cust_bookings:
+                    st_lc = str(getattr(b, "status", "") or "").strip().lower()
+                    bst_lc = str(getattr(b, "bookingStatus", "") or "").strip().lower()
+                    if st_lc in {"cancelled", "canceled"} or bst_lc in {"cancelled", "canceled"}:
+                        continue
+                    cid = getattr(b, "customerId", None) or email_to_cid.get(str(getattr(b, "email", "") or "").strip().lower())
+                    st_rec = customer_stats_map.get(cid)
+                    if st_rec is None:
+                        continue
+                    st_rec["orderCount"] += 1
+                    amt = getattr(b, "confirmedPrice", None)
+                    if amt is None:
+                        amt = getattr(b, "total", 0)
+                    st_rec["totalSpent"] += Decimal(str(amt or 0))
+                    bdt = getattr(b, "createdAt", None) or getattr(b, "eventDate", None)
+                    if bdt is not None and (st_rec["lastOrderDate"] is None or str(bdt) > str(st_rec["lastOrderDate"])):
+                        st_rec["lastOrderDate"] = bdt
             product_images = (
                 await _load_product_images(client, [item.id for item in items])
                 if resource["model"] == "product"
@@ -5608,7 +5700,7 @@ def collection(resource_name: str):
         item["imageUrl"] = f"/api/v1/portfolio-images/{item['id']}/image"
         item.pop("imageData", None)
         item.pop("contentType", None)
-        _CATALOG_CACHE.clear()
+        _clear_catalog_and_image_caches()
         return jsonify({"item": item}), 201
 
     data, error = _validated_data(resource, include_id=resource["id_type"] is str)
@@ -5699,7 +5791,7 @@ def collection(resource_name: str):
         logger.exception("Could not create resource %s", resource_name)
         return _json_error("Could not create record; verify its fields and references", 400)
     if resource["model"] in CATALOG_CACHE_MODELS:
-        _CATALOG_CACHE.clear()
+        _clear_catalog_and_image_caches()
     serialized = _serialize(record)
     if resource["model"] == "branch":
         raw_body = request.get_json(silent=True) or {}
@@ -6093,7 +6185,7 @@ def record(resource_name: str, record_id: str):
     if isinstance(result, tuple):
         return result
     if request.method in {"PATCH", "DELETE"} and resource["model"] in CATALOG_CACHE_MODELS:
-        _CATALOG_CACHE.clear()
+        _clear_catalog_and_image_caches()
     return jsonify(result)
 
 
@@ -6153,7 +6245,7 @@ def list_orders_and_bookings():
                     },
                 ]
             }
-        orders = await client.order.find_many(
+        orders_coro = client.order.find_many(
             where=order_where,
             order={"createdAt": "desc"},
             take=250,
@@ -6169,7 +6261,7 @@ def list_orders_and_bookings():
                 },
             },
         )
-        bookings = await client.cateringbooking.find_many(
+        bookings_coro = client.cateringbooking.find_many(
             where=where_branch if is_super_admin else None,
             order={"createdAt": "desc"},
             take=250,
@@ -6177,6 +6269,14 @@ def list_orders_and_bookings():
                 "customer": True,
                 "branch": True,
             },
+        )
+        control_coro = (
+            asyncio.sleep(0, result=True)
+            if is_super_admin
+            else _branch_can_control_production(client, branch_id)
+        )
+        orders, bookings, branch_can_control = await asyncio.gather(
+            orders_coro, bookings_coro, control_coro
         )
         pkg_ids = list({
             str(b.packageId).strip()
@@ -6189,7 +6289,6 @@ def list_orders_and_bookings():
                 where={"id": {"in": pkg_ids}}
             )
             packages_by_id = {str(p.id): _serialize(p) for p in pkgs}
-        branch_can_control = True if is_super_admin else await _branch_can_control_production(client, branch_id)
         return orders, bookings, branch_can_control, packages_by_id
 
     try:

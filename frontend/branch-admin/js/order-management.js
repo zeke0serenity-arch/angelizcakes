@@ -640,7 +640,7 @@
     return val;
   }
 
-  function applyFilters(){
+  function applyFilters(resetPage = false){
     const term = String(q?.value || '').toLowerCase().trim();
     const st = String(s?.value || '').toLowerCase().trim();
     const pay = String(payFilter?.value || '').toLowerCase().trim();
@@ -682,12 +682,13 @@
         emptyTr.innerHTML = `<td colspan="${tbl.cols}" class="table-empty">${tbl.label}</td>`;
         tbody.append(emptyTr);
       }
+      window.angelizPaginateTable?.(tbody, { pageSize: 10, resetPage });
     });
   }
 
   const onBranchFilterChange = () => {
     persistBranchFilters();
-    applyFilters();
+    applyFilters(true);
   };
   q?.addEventListener('input', onBranchFilterChange);
   s?.addEventListener('change', onBranchFilterChange);

@@ -1448,6 +1448,7 @@ function renderBranchReports() {
     });
     tbody.appendChild(row);
   });
+  window.angelizPaginateTable?.(tbody, { pageSize: 10 });
 }
 
 function appendReportMetric(container, label, value) {
