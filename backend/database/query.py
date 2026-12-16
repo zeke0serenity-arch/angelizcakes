@@ -743,13 +743,13 @@ def _refresh_admin_identity(identity: dict[str, Any]) -> bool:
         return True
 
     async def load_admin(client: Prisma):
-        return await client.admin.find_unique(
-            where={"id": identity["id"]},
-            include={"assignedBranch": True},
-        )
+        account = await client.admin.find_unique(where={"id": identity["id"]})
+        branch_obj = None
+        if account is not None and account.assignedBranchId is not None:
+            branch_obj = await client.branch.find_unique(where={"id": account.assignedBranchId})
+        return account, branch_obj
 
-    account = _db(load_admin)
-    branch_obj = getattr(account, "assignedBranch", None) if account is not None else None
+    account, branch_obj = _db(load_admin)
     if (
         account is None
         or not account.isActive

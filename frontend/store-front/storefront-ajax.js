@@ -76,7 +76,6 @@
           serviceCategories,
           services,
           reviews,
-          branches,
           customizationOptions,
           promotions,
           favorites
@@ -87,7 +86,6 @@
           window.storefrontApi.get("/api/storefront/service-categories").catch(() => []),
           window.storefrontApi.get("/api/storefront/services").catch(() => []),
           window.storefrontApi.get("/api/storefront/reviews").catch(() => []),
-          window.storefrontApi.get("/api/storefront/branches").catch(() => []),
           window.storefrontApi.get("/api/storefront/customization-options").catch(() => ({})),
           window.storefrontApi.get("/api/storefront/promotions").catch(() => []),
           window.storefrontApi.get("/api/storefront/favorites").catch(() => [])
@@ -101,7 +99,7 @@
           serviceCategories: Array.isArray(serviceCategories) ? serviceCategories : [],
           services: Array.isArray(services) ? services : [],
           reviews: Array.isArray(reviews) ? reviews : [],
-          branches: Array.isArray(branches) ? branches : [],
+          branches: Array.isArray(settings?.branches) ? settings.branches : (window.storefrontData?.branches || []),
           customizationOptions: customizationOptions || {},
           promotions: Array.isArray(promotions) ? promotions : [],
           favorites: Array.isArray(favorites) ? favorites : []

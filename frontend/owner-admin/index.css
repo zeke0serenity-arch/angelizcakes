@@ -654,6 +654,25 @@ body {
   }
 }
 
+@media (max-width: 560px) {
+  .owner-admin-date {
+    display: none;
+  }
+
+  .owner-admin-header-right {
+    gap: 8px;
+  }
+
+  .owner-admin-profile {
+    margin-left: 4px;
+  }
+
+  .owner-admin-profile-name,
+  .owner-admin-profile-role {
+    white-space: nowrap;
+  }
+}
+
 @media (max-width: 380px) {
   #ownerAdminHeader,
   #ownerAdminApp.sidebar-expanded #ownerAdminHeader {

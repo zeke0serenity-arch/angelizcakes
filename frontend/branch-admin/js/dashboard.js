@@ -296,6 +296,18 @@
     } catch (err) {
       const msg = esc(err.message || 'Connection failed');
       if (compareEl) compareEl.innerHTML = `<div role="alert" style="color:#a61d24;padding:12px;">Error loading branch dashboard: ${msg}</div>`;
+      ['kpiSalesFoot', 'kpiCustomCakesFoot', 'kpiPackagesFoot'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el && /loading/i.test(el.textContent || '')) el.textContent = 'Unavailable';
+      });
+      const expList = document.getElementById('expiringAlertList');
+      if (expList) expList.innerHTML = '<div class="alert-item"><span>Unable to load expiring stock right now.</span></div>';
+      const outList = document.getElementById('outOfStockAlertList');
+      if (outList) outList.innerHTML = '<div class="alert-item"><span>Unable to load stock levels right now.</span></div>';
+      const custPanel = document.getElementById('topCustomerPanel');
+      if (custPanel) custPanel.innerHTML = '<div class="hl-sub">Unable to load customer activity right now.</div>';
+      const prodPanel = document.getElementById('topProductPanel');
+      if (prodPanel) prodPanel.innerHTML = '<div class="hl-sub">Unable to load product sales right now.</div>';
     }
   }
 

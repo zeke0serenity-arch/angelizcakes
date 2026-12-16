@@ -17,6 +17,8 @@
 
   function toast(msg, type){
     const wrap = $('#toasts');
+    if (!wrap) return;
+    if ([...wrap.querySelectorAll('.toast')].some(t => t.textContent.trim() === String(msg || '').trim())) return;
     const el = document.createElement('div');
     el.className = 'toast' + (type === 'warn' ? ' warn' : '');
     el.innerHTML = '<span class="toast-dot"></span><span>' + esc(msg) + '</span>';

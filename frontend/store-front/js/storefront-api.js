@@ -88,6 +88,9 @@
     if (!force && cachedAuth && cachedAuth.__profileLoaded) {
       return buildResult(cachedAuth);
     }
+    if (window.angelizAuthenticatedCustomer === null && !force) {
+      return buildResult(null);
+    }
     if (!customerProfileAutofillPromise || force) {
       customerProfileAutofillPromise = fetch(`${API_BASE}/customer/profile`, { credentials: "include" })
         .then(res => (res.ok ? res.json() : null))
