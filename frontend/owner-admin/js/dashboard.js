@@ -641,8 +641,9 @@ async function loadDashboardFromDb() {
       if (st === 'cancelled' || bSt === 'cancelled' || paySt === 'refunded' || paySt === 'failed') return false;
       return st === 'completed' || bSt === 'completed' || paySt === 'paid' || paySt === 'completed';
     };
+    const bookings = Array.isArray(ordersRes.bookings) ? ordersRes.bookings : [];
     const receivedOrders = orders.filter(isReceivedSaleOrder);
-    const receivedBookings = (Array.isArray(ordersRes.bookings) ? ordersRes.bookings : []).filter(isReceivedSaleBooking);
+    const receivedBookings = bookings.filter(isReceivedSaleBooking);
     latestReceivedOrders = receivedOrders;
     latestReceivedBookings = receivedBookings;
 

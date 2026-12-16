@@ -664,7 +664,7 @@ body {
 
   .owner-admin-header-left,
   .owner-admin-header-right {
-    gap: 3px;
+    gap: 8px;
   }
 
   .owner-admin-icon-button,

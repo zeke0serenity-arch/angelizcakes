@@ -1052,17 +1052,25 @@
     return true;
   }
 
+  let lastUserInteractMs = 0;
+  document.addEventListener("pointerdown", () => { lastUserInteractMs = Date.now(); }, true);
+  document.addEventListener("keydown", () => { lastUserInteractMs = Date.now(); }, true);
+
   const bootPortal = () => {
     refreshHeaderBadges();
     if (!badgePollTimer) {
+      let pollTick = 0;
       badgePollTimer = window.setInterval(async () => {
         if (document.hidden || livePollInFlight) return;
         livePollInFlight = true;
+        pollTick += 1;
         try {
           await Promise.resolve(refreshHeaderBadges()).catch(() => {});
           const activeName = viewMount.dataset.activeView;
           const activeViewCfg = activeName ? views[activeName] : null;
           if (
+            pollTick % 2 === 0 &&
+            Date.now() - lastUserInteractMs > 4000 &&
             activeViewCfg &&
             activeViewCfg.onShow &&
             !AUTO_REFRESH_SKIP_VIEWS.has(activeName) &&
@@ -1074,7 +1082,7 @@
         } finally {
           livePollInFlight = false;
         }
-      }, 2000);
+      }, 5000);
     }
     navigateToView(views[initialView] ? initialView : "dashboard");
   };
