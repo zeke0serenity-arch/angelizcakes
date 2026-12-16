@@ -926,8 +926,8 @@
       errorMessage: "Checkout could not be loaded. Please try again.",
       homeNavigation: "restore",
       backFallbackHash: "#menu",
-      canOpen(activeView) {
-        return activeView === "product-detail" || activeView === "home";
+      canOpen() {
+        return true;
       },
       onEnter(_root, detail) {
         if (detail?.product?.id) {
@@ -1166,7 +1166,7 @@
       if (token !== navToken) return;
       mount.replaceChildren(homepageMain);
       mount.setAttribute("aria-busy", "false");
-      if (destinationHash) window.location.hash = destinationHash;
+      if (destinationHash) syncViewUrl(destinationHash);
       if (Number.isFinite(scrollY)) {
         window.scrollTo({ top: scrollY, behavior: "instant" });
       } else if (destinationHash) {
@@ -1255,7 +1255,7 @@
       }
       if (token !== navToken) return;
       mount.setAttribute("aria-busy", "false");
-      if (destinationHash) window.location.hash = destinationHash;
+      if (destinationHash) syncViewUrl(destinationHash);
       if (Number.isFinite(scrollY)) {
         window.scrollTo({ top: scrollY, behavior: "instant" });
       } else if (destinationHash) {
@@ -1382,57 +1382,88 @@
     if (/^(https?:\/\/|\/|data:image\/)/i.test(s)) return s;
     return new URL(`../assets/${s.replace(/^\.\.\/assets\//, "")}`, document.baseURI).href;
   };
-  const startOnProfile = initialHash === "#profile" || initialParams.has("paymongo");
-  if (startOnProfile) {
-    ensureBootStorefrontData().then(() => ensureCoreStorefrontFavorites()).catch(() => {});
-    document.dispatchEvent(new CustomEvent("storefront:show-profile", { detail: { forceOpen: true } }));
-  } else if (initialHash === "#custom-cake") {
-    ensureBootStorefrontData().then(() => ensureCoreStorefrontFavorites()).catch(() => {});
-    document.dispatchEvent(new CustomEvent("storefront:show-customization-wizard"));
-  } else if (/^#(product|checkout)\/(.+)$/i.test(initialHash)) {
-    const [, routeKind, rawId] = initialHash.match(/^#(product|checkout)\/(.+)$/i);
-    const targetId = decodeURIComponent(rawId);
-    ensureBootStorefrontData()
-      .then(data => {
-        ensureCoreStorefrontFavorites();
-        const list = Array.isArray(data?.products) ? data.products : [];
-        const product = list.find(p => String(p.id) === targetId || String(p.sku || "") === targetId);
-        if (!product) {
-          loadHomepage(navToken, "#menu");
-          return;
-        }
-        const evName = routeKind.toLowerCase() === "checkout"
-          ? "storefront:show-checkout"
-          : "storefront:show-product-detail";
-        document.dispatchEvent(new CustomEvent(evName, {
-          detail: { product, imageUrl: resolveBootImageUrl(product.image) }
-        }));
-      })
-      .catch(() => loadHomepage(navToken, "#menu"));
-  } else if (/^#package\/(.+)$/i.test(initialHash)) {
-    const targetId = decodeURIComponent(initialHash.replace(/^#package\//i, ""));
-    ensureBootStorefrontData()
-      .then(data => {
-        ensureCoreStorefrontFavorites();
-        const pkgList = Array.isArray(data?.services) ? data.services : [];
-        const prodList = Array.isArray(data?.products) ? data.products : [];
-        const packageOffering = pkgList.find(s => String(s.id) === targetId);
-        if (!packageOffering) {
-          loadHomepage(navToken, "#services");
-          return;
-        }
-        document.dispatchEvent(new CustomEvent("storefront:show-service-package", {
-          detail: {
-            packageOffering,
-            imageUrl: resolveBootImageUrl(packageOffering.image),
-            products: prodList
+  function routeToHash(rawHash, { isInitial = false, forceProfile = false } = {}) {
+    const hash = String(rawHash || "").trim();
+    const goHome = fallbackHash => {
+      if (isInitial) loadHomepage(navToken, fallbackHash || "");
+      else restoreHomepage(fallbackHash || "#home");
+    };
+    if (hash === "#profile" || forceProfile) {
+      if (!isInitial && activeView === "profile") return;
+      ensureBootStorefrontData().then(() => ensureCoreStorefrontFavorites()).catch(() => {});
+      document.dispatchEvent(new CustomEvent("storefront:show-profile", { detail: { forceOpen: true } }));
+      return;
+    }
+    if (hash === "#custom-cake") {
+      if (!isInitial && activeView === "customization-wizard") return;
+      ensureBootStorefrontData().then(() => ensureCoreStorefrontFavorites()).catch(() => {});
+      document.dispatchEvent(new CustomEvent("storefront:show-customization-wizard"));
+      return;
+    }
+    if (/^#(product|checkout)\/(.+)$/i.test(hash)) {
+      const [, routeKind, rawId] = hash.match(/^#(product|checkout)\/(.+)$/i);
+      const targetId = decodeURIComponent(rawId);
+      const targetView = routeKind.toLowerCase() === "checkout" ? "checkout" : "product-detail";
+      if (!isInitial && activeView === targetView && String(activeViewDetail?.product?.id || "") === targetId) {
+        return;
+      }
+      ensureBootStorefrontData()
+        .then(data => {
+          ensureCoreStorefrontFavorites();
+          const list = Array.isArray(data?.products) ? data.products : [];
+          const product = list.find(p => String(p.id) === targetId || String(p.sku || "") === targetId);
+          if (!product) {
+            goHome("#menu");
+            return;
           }
-        }));
-      })
-      .catch(() => loadHomepage(navToken, "#services"));
-  } else {
-    loadHomepage(navToken, initialHash || "");
+          const evName = targetView === "checkout"
+            ? "storefront:show-checkout"
+            : "storefront:show-product-detail";
+          document.dispatchEvent(new CustomEvent(evName, {
+            detail: { product, imageUrl: resolveBootImageUrl(product.image) }
+          }));
+        })
+        .catch(() => goHome("#menu"));
+      return;
+    }
+    if (/^#package\/(.+)$/i.test(hash)) {
+      const targetId = decodeURIComponent(hash.replace(/^#package\//i, ""));
+      if (!isInitial && activeView === "service-package" && String(activeViewDetail?.packageOffering?.id || "") === targetId) {
+        return;
+      }
+      ensureBootStorefrontData()
+        .then(data => {
+          ensureCoreStorefrontFavorites();
+          const pkgList = Array.isArray(data?.services) ? data.services : [];
+          const prodList = Array.isArray(data?.products) ? data.products : [];
+          const packageOffering = pkgList.find(s => String(s.id) === targetId);
+          if (!packageOffering) {
+            goHome("#services");
+            return;
+          }
+          document.dispatchEvent(new CustomEvent("storefront:show-service-package", {
+            detail: {
+              packageOffering,
+              imageUrl: resolveBootImageUrl(packageOffering.image),
+              products: prodList
+            }
+          }));
+        })
+        .catch(() => goHome("#services"));
+      return;
+    }
+    if (isInitial) {
+      loadHomepage(navToken, hash || "");
+    } else if (activeView !== "home") {
+      restoreHomepage(hash || "#home");
+    } else if (hash.length > 1) {
+      document.getElementById(hash.slice(1))?.scrollIntoView();
+    }
   }
+  routeToHash(initialHash, { isInitial: true, forceProfile: initialParams.has("paymongo") });
+  window.addEventListener("hashchange", () => {
+    routeToHash(window.location.hash, { isInitial: false });
+  });
 
   let storefrontPollInFlight = false;
   let lastCatalogVersion = "";
@@ -1535,5 +1566,5 @@
     } finally {
       storefrontPollInFlight = false;
     }
-  }, 2000);
+  }, 5000);
 })();

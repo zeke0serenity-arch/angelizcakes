@@ -129,9 +129,14 @@ function renderProfileOrders(panel, orders, actions = {}) {
     title.textContent = itemName;
     const reference = document.createElement("span");
     reference.className = "profile-order-reference";
-    const refText = order.referenceNumber && order.referenceNumber !== order.orderNumber
-      ? order.referenceNumber
-      : (order.deliveryDate ? `Scheduled: ${order.deliveryDate}` : (order.createdAt ? new Date(order.createdAt).toLocaleDateString() : ""));
+    const rawRef = String(order.referenceNumber || "").trim();
+    const isReadableRef = Boolean(rawRef)
+      && rawRef !== String(order.orderNumber || "").trim()
+      && /^(?:W|BK|AC|ORD|POS|INV|REF)-[A-Z0-9-]+$/i.test(rawRef);
+    const scheduledDate = order.deliveryDate || purchase.deliveryDate || "";
+    const refText = scheduledDate
+      ? `Scheduled: ${scheduledDate}`
+      : (isReadableRef ? rawRef : (order.createdAt ? new Date(order.createdAt).toLocaleDateString() : ""));
     reference.textContent = refText;
     const total = document.createElement("span");
     total.className = "profile-order-total";
@@ -231,27 +236,50 @@ function renderProfileOrders(panel, orders, actions = {}) {
       ["Dedication", purchase.dedication],
       ["Gift message", purchase.giftMessage],
       ["Additional information", purchase.additionalInformation],
-      ["Baker notes", purchase.notes]
+      ...(String(purchase.notes || "").trim() && String(purchase.notes || "").trim().toLowerCase() !== String(purchase.additionalInformation || "").trim().toLowerCase()
+        ? [["Baker notes", purchase.notes]]
+        : [])
     ];
-    if (order.product) fields.push(["Product", order.product.name]);
-    else if (linkedProduct) fields.push(["Product", linkedProduct.name]);
+    const resolvedProductName = String(order.product?.name || linkedProduct?.name || "").trim();
+    if (resolvedProductName) fields.push(["Product", resolvedProductName]);
     if (order.packageOffering) fields.push(["Package", order.packageOffering.title]);
     else if (linkedPackage) fields.push(["Package", linkedPackage.title]);
     if (Array.isArray(order.selections || purchase.selections)) {
+      const seenSelectionPairs = new Set();
+      const seenDimValues = new Set();
       (order.selections || purchase.selections).forEach(selection => {
+        const label = String(selection.label || "").trim();
         const sizeText = (selection.sizes || []).map(tier => `Tier ${tier.tier}: ${[tier.height && `H ${tier.height} in`, tier.width && `W ${tier.width} in`].filter(Boolean).join(", ")}`).join("; ");
-        fields.push([selection.label, [selection.value, sizeText].filter(Boolean).join(" · ")]);
+        const combined = [selection.value, sizeText].filter(Boolean).join(" · ").trim();
+        if (!label || !combined) return;
+        const pairKey = `${label.toLowerCase()}::${combined.toLowerCase()}`;
+        if (seenSelectionPairs.has(pairKey)) return;
+        if (/^(?:size|layers|tiers|layers\s*\/\s*tiers|tiers\s*\/\s*layers)$/i.test(label)) {
+          const valKey = combined.toLowerCase();
+          if (seenDimValues.has(valKey)) return;
+          seenDimValues.add(valKey);
+        }
+        seenSelectionPairs.add(pairKey);
+        fields.push([label, combined]);
       });
     }
     const packageItems = order.items || purchase.items;
     if (Array.isArray(packageItems)) {
       const items = packageItems.map(item => {
-        const product = (sfOrders.products || []).find(candidate =>
-          candidate.id === String(item.productId) || Number(candidate.dbId) === Number(item.productId)
-        );
-        return item.product?.name || product?.name || item.name || `Item #${item.productId}`;
-      });
-      if (items.length) fields.push(["Items", items.join(", ")]);
+        const pid = item.productId;
+        const product = pid != null && pid !== ""
+          ? (sfOrders.products || []).find(candidate =>
+              candidate.id === String(pid) || Number(candidate.dbId) === Number(pid)
+            )
+          : null;
+        const resolvedName = String(item.product?.name || product?.name || item.name || item.title || "").trim();
+        if (resolvedName) return resolvedName;
+        return pid != null && pid !== "" ? `Item #${pid}` : "";
+      }).filter(Boolean);
+      const isSingleDuplicateOfProduct = items.length === 1
+        && resolvedProductName
+        && items[0].toLowerCase() === resolvedProductName.toLowerCase();
+      if (items.length && !isSingleDuplicateOfProduct) fields.push(["Items", items.join(", ")]);
     }
     const packageInclusions = order.inclusions || purchase.inclusions;
     if (Array.isArray(packageInclusions) && packageInclusions.length) {
@@ -462,7 +490,7 @@ function renderProfileOrders(panel, orders, actions = {}) {
     feedbackDialog.className = "profile-order-dialog profile-order-feedback-dialog";
     const feedbackForm = document.createElement("form");
     feedbackForm.className = "profile-order-feedback";
-    feedbackForm.innerHTML = `<div class="profile-order-dialog-header"><h3>How was your order?</h3><button type="button" data-close-feedback>Cancel</button></div><div class="profile-rating-field"><span class="profile-rating-label">Rating</span><div class="profile-star-picker" role="radiogroup" aria-label="Rating">${[1, 2, 3, 4, 5].map(n => `<button type="button" class="profile-star-btn" data-star-value="${n}" role="radio" aria-checked="false" aria-label="${n} star${n === 1 ? "" : "s"}">★</button>`).join("")}<span class="profile-star-caption" data-star-caption>Tap a star to rate</span></div><input type="hidden" name="rating" value=""></div><label>Your feedback <textarea name="comment" required maxlength="1000"></textarea></label><button type="submit">Submit feedback</button><p role="status" aria-live="polite"></p>`;
+    feedbackForm.innerHTML = `<div class="profile-order-dialog-header"><h3>How was your order?</h3><button type="button" data-close-feedback>Cancel</button></div><div class="profile-rating-field"><span class="profile-rating-label">Rating</span><div class="profile-star-picker" role="radiogroup" aria-label="Rating"><div class="profile-star-row">${[1, 2, 3, 4, 5].map(n => `<button type="button" class="profile-star-btn" data-star-value="${n}" role="radio" aria-checked="false" aria-label="${n} star${n === 1 ? "" : "s"}">★</button>`).join("")}</div><span class="profile-star-caption" data-star-caption>Select a rating</span></div><input type="hidden" name="rating" value=""></div><label>Your feedback <textarea name="comment" required maxlength="1000"></textarea></label><button type="submit">Submit feedback</button><p role="status" aria-live="polite"></p>`;
     const ratingInput = feedbackForm.querySelector('input[name="rating"]');
     const starPicker = feedbackForm.querySelector(".profile-star-picker");
     const starButtons = [...feedbackForm.querySelectorAll(".profile-star-btn")];
@@ -480,7 +508,7 @@ function renderProfileOrders(panel, orders, actions = {}) {
       if (starCaption) {
         starCaption.textContent = selectedStars > 0
           ? `${selectedStars} / 5 star${selectedStars === 1 ? "" : "s"}`
-          : "Tap a star to rate";
+          : "Select a rating";
       }
     };
     const setStarRating = val => {
