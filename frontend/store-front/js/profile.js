@@ -490,11 +490,10 @@ function renderProfileOrders(panel, orders, actions = {}) {
     feedbackDialog.className = "profile-order-dialog profile-order-feedback-dialog";
     const feedbackForm = document.createElement("form");
     feedbackForm.className = "profile-order-feedback";
-    feedbackForm.innerHTML = `<div class="profile-order-dialog-header"><h3>How was your order?</h3><button type="button" data-close-feedback>Cancel</button></div><div class="profile-rating-field"><span class="profile-rating-label">Rating</span><div class="profile-star-picker" role="radiogroup" aria-label="Rating"><div class="profile-star-row">${[1, 2, 3, 4, 5].map(n => `<button type="button" class="profile-star-btn" data-star-value="${n}" role="radio" aria-checked="false" aria-label="${n} star${n === 1 ? "" : "s"}">★</button>`).join("")}</div><span class="profile-star-caption" data-star-caption>Select a rating</span></div><input type="hidden" name="rating" value=""></div><label>Your feedback <textarea name="comment" required maxlength="1000"></textarea></label><button type="submit">Submit feedback</button><p role="status" aria-live="polite"></p>`;
+    feedbackForm.innerHTML = `<div class="profile-order-dialog-header"><h3>How was your order?</h3><button type="button" data-close-feedback>Cancel</button></div><div class="profile-rating-field"><span class="profile-rating-label">Rating</span><div class="profile-star-picker" role="radiogroup" aria-label="Rating"><div class="profile-star-row">${[1, 2, 3, 4, 5].map(n => `<button type="button" class="profile-star-btn" data-star-value="${n}" role="radio" aria-checked="false" aria-label="${n} star${n === 1 ? "" : "s"}">★</button>`).join("")}</div></div><input type="hidden" name="rating" value=""></div><label>Your feedback <textarea name="comment" required maxlength="1000"></textarea></label><button type="submit">Submit feedback</button><p role="status" aria-live="polite"></p>`;
     const ratingInput = feedbackForm.querySelector('input[name="rating"]');
     const starPicker = feedbackForm.querySelector(".profile-star-picker");
     const starButtons = [...feedbackForm.querySelectorAll(".profile-star-btn")];
-    const starCaption = feedbackForm.querySelector("[data-star-caption]");
     let selectedStars = 0;
     let hoveredStars = 0;
     const renderStarPicker = () => {
@@ -505,11 +504,6 @@ function renderProfileOrders(panel, orders, actions = {}) {
         btn.classList.toggle("is-selected", val <= selectedStars);
         btn.setAttribute("aria-checked", String(val === selectedStars));
       });
-      if (starCaption) {
-        starCaption.textContent = selectedStars > 0
-          ? `${selectedStars} / 5 star${selectedStars === 1 ? "" : "s"}`
-          : "Select a rating";
-      }
     };
     const setStarRating = val => {
       selectedStars = Math.max(0, Math.min(5, Number(val) || 0));

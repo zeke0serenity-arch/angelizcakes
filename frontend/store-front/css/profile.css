@@ -1253,21 +1253,17 @@
 
 .profile-star-picker {
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  padding: 10px 12px;
-  border: 1px solid #e6d5d7;
-  border-radius: 10px;
-  background: #fff;
+  padding: 4px 0;
+  background: transparent;
 }
 
 .profile-star-row {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 .profile-order-feedback .profile-star-btn {
@@ -1278,20 +1274,20 @@
   min-height: 38px;
   padding: 2px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 0;
   background: transparent;
   color: #dcc6ce;
-  font-size: 28px;
+  font-size: 30px;
   line-height: 1;
   cursor: pointer;
-  transition: transform 0.14s ease, color 0.14s ease, background 0.14s ease;
+  transition: transform 0.14s ease, color 0.14s ease;
   -webkit-tap-highlight-color: transparent;
 }
 
 .profile-order-feedback .profile-star-btn:hover,
 .profile-order-feedback .profile-star-btn:focus-visible {
-  background: #fdf0f3;
-  transform: scale(1.1);
+  background: transparent;
+  transform: scale(1.12);
   outline: none;
 }
 
@@ -1300,23 +1296,11 @@
   color: #f59e0b;
 }
 
-.profile-star-caption {
-  color: #7a5c66;
-  font-size: 12.5px;
-  font-weight: 700;
-  text-align: center;
-}
-
 @media (max-width: 480px) {
   .profile-order-feedback .profile-star-btn {
     min-width: 42px;
     min-height: 42px;
-    font-size: 30px;
-  }
-
-  .profile-star-caption {
-    width: 100%;
-    margin-top: 2px;
+    font-size: 32px;
   }
 }
 
