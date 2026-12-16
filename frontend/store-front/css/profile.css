@@ -682,9 +682,10 @@
 
 .profile-verification-controls {
   display: flex;
+  flex-wrap: wrap;
   width: 100%;
   min-width: 0;
-  align-items: stretch;
+  align-items: center;
   gap: 8px;
 }
 
@@ -1425,8 +1426,18 @@
   }
 
   .profile-payment-breakdown {
-    flex-direction: column;
     gap: 4px;
+  }
+}
+
+@media (max-width: 960px) and (min-width: 801px) {
+  .profile-order-summary {
+    grid-template-columns: 52px minmax(0, 1fr) auto;
+    row-gap: 6px;
+  }
+  .profile-order-summary .profile-order-status-group {
+    grid-column: 2 / -1;
+    justify-self: start;
   }
 }
 

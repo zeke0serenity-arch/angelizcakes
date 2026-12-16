@@ -327,6 +327,7 @@ function renderBranchSalesComparison() {
   const lastMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1).getTime();
   const startOfYear = new Date(now.getFullYear(), 0, 1).getTime();
   const lastYearStart = new Date(now.getFullYear() - 1, 0, 1).getTime();
+  const lastYearSameDateEnd = new Date(now.getFullYear() - 1, now.getMonth(), now.getDate() + 1).getTime();
   const sumBetween = (a, b) => scopedSales.filter(s => s.ts >= a && s.ts < b).reduce((acc, s) => acc + s.amt, 0);
 
   updateBranchComparisonCard(
@@ -341,7 +342,7 @@ function renderBranchSalesComparison() {
   );
   updateBranchComparisonCard(
     sumBetween(startOfYear, Infinity),
-    sumBetween(lastYearStart, startOfYear),
+    sumBetween(lastYearStart, lastYearSameDateEnd),
     'bmCompThisYearVal', 'bmCompLastYearVal', 'bmCompYearBadge', 'bmCompYearDelta', 'bmCompThisYearBar', 'bmCompLastYearBar'
   );
 }

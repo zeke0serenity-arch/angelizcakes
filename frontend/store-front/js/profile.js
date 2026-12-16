@@ -243,8 +243,6 @@ function renderProfileOrders(panel, orders, actions = {}) {
         fields.push([selection.label, [selection.value, sizeText].filter(Boolean).join(" · ")]);
       });
     }
-    if (linkedProduct) fields.push(["Ordered product", linkedProduct.name]);
-    if (linkedPackage) fields.push(["Ordered package", linkedPackage.title]);
     const packageItems = order.items || purchase.items;
     if (Array.isArray(packageItems)) {
       const items = packageItems.map(item => {
@@ -299,8 +297,8 @@ function renderProfileOrders(panel, orders, actions = {}) {
     const isCancelled = orderStatusLc === "cancelled" || prodStatusLc === "cancelled";
     const isReady = orderStatusLc === "ready" || prodStatusLc === "ready";
     const isCompleted = Boolean(order.received) || orderStatusLc === "completed" || prodStatusLc === "completed";
-    const isInProgressOrReady = ["confirmed", "processing", "ready", "completed"].includes(orderStatusLc)
-      || ["confirmed", "baking", "decorating", "ready", "completed"].includes(prodStatusLc);
+    const isInProgressOrReady = ["confirmed", "processing", "preparing", "ready", "completed"].includes(orderStatusLc)
+      || ["confirmed", "preparing", "baking", "decorating", "ready", "completed"].includes(prodStatusLc);
     const numericPayable = numericPayableRaw;
     const isOrderConfirmed = order.bookingOnly
       ? (Boolean(order.confirmedPrice) || (isInProgressOrReady && numericPayable > 0))
@@ -655,7 +653,10 @@ window.initializeProfileFragment = async function initializeProfileFragment(root
     if (emailVerifyCodeSent && currentEmail !== lastVerificationEmail) {
       emailVerifyCodeSent = false;
       lastVerificationEmail = "";
-      if (verificationCodeInputs.email) verificationCodeInputs.email.value = "";
+      if (verificationCodeInputs.email) {
+      verificationCodeInputs.email.value = "";
+      verificationCodeInputs.email.__agSyncOtpFromOriginal?.();
+    }
       if (verifyButtons.email) verifyButtons.email.textContent = "Verify";
     }
     const needsEmailVerify = Boolean(currentEmail) && (!profile.emailVerified || isEmailChanged());
@@ -721,7 +722,12 @@ window.initializeProfileFragment = async function initializeProfileFragment(root
   }
 
   function updateFormControls(event) {
-    if (event?.target === verificationCodeInputs.email) return;
+    if (
+      event?.target === verificationCodeInputs.email
+      || event?.target?.classList?.contains?.("ag-otp-box")
+    ) {
+      return;
+    }
     updateSaveButtonVisibility();
     updateVerifyButtonVisibility();
   }
@@ -755,12 +761,12 @@ window.initializeProfileFragment = async function initializeProfileFragment(root
       return safeProducts;
     }
     try {
-      const data = await window.storefrontApi.get("/api/storefront/catalog");
-      if (data && Array.isArray(data.products)) {
+      const products = await window.storefrontApi.get("/api/storefront/products");
+      if (Array.isArray(products)) {
         if (window.storefrontData && typeof window.storefrontData === "object") {
-          window.storefrontData.products = data.products;
+          window.storefrontData.products = products;
         }
-        return data.products;
+        return products;
       }
     } catch (error) {
       console.error("Could not load catalog products for favorites.", error);

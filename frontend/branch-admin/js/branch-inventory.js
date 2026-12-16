@@ -147,7 +147,7 @@
     valEl.textContent = String(totalWaste);
     if (footEl) {
       footEl.textContent = totalWaste > 0
-        ? `Across ${discrepancyCount} delivery${discrepancyCount === 1 ? '' : 'ies'} (approved − logged)`
+        ? `Across ${discrepancyCount} ${discrepancyCount === 1 ? 'delivery' : 'deliveries'} (approved − logged)`
         : 'No delivery shortage recorded';
     }
   }
@@ -521,6 +521,19 @@
           throw new Error('Product record is not synced with the server yet. Please refresh and try again.');
         }
         const qtyInt = Math.round(Number(item.qty));
+        let matchingReqId = activeReceivingStockReqId || undefined;
+        if (!matchingReqId) {
+          const matching = (branchStockRequests || [])
+            .filter(r => {
+              if (r.isOwnRequest === false) return false;
+              if (String(r.status || '').toLowerCase() !== 'approved') return false;
+              const pidMatch = r.productId != null && (String(r.productId) === String(product.dbId) || String(r.productId) === String(product.id));
+              const nameMatch = String(r.productName || '').trim().toLowerCase() === String(product.name || '').trim().toLowerCase();
+              return pidMatch || nameMatch;
+            })
+            .sort((a, b) => Number(b.approvedQty ?? b.qty ?? 0) - Number(a.approvedQty ?? a.qty ?? 0));
+          if (matching.length && matching[0].id) matchingReqId = matching[0].id;
+        }
         await window.branchAdminApi.receiveInventory({
           productId: Number(product.dbId),
           quantity: qtyInt,
@@ -529,7 +542,8 @@
           unitPrice: Number(product.unitCost || 0),
           expiresAt: item.expiry || undefined,
           batchCode: genBatch(),
-          receivedAt: deliveryDate
+          receivedAt: deliveryDate,
+          ...(matchingReqId ? { stockRequestId: matchingReqId } : {})
         });
         receivedProducts.push(product);
         qtyByProductId.set(String(product.dbId), (qtyByProductId.get(String(product.dbId)) || 0) + qtyInt);
@@ -540,46 +554,7 @@
       }
       deliverySeq++;
       hideOverlay('#deliveryModal');
-      const reqCloseMap = new Map();
-      if (activeReceivingStockReqId) {
-        const reqObj = (branchStockRequests || []).find(r => String(r.id) === String(activeReceivingStockReqId));
-        const loggedForReq = reqObj
-          ? (qtyByProductId.get(String(reqObj.productId || ''))
-              ?? qtyByProductId.get(String(reqObj.productName || '').trim().toLowerCase())
-              ?? totalUnits)
-          : totalUnits;
-        reqCloseMap.set(activeReceivingStockReqId, loggedForReq);
-        activeReceivingStockReqId = null;
-      } else {
-        for (const prod of receivedProducts) {
-          const matching = (branchStockRequests || [])
-            .filter(r => {
-              if (r.isOwnRequest === false) return false;
-              if (String(r.status || '').toLowerCase() !== 'approved') return false;
-              const pidMatch = r.productId != null && (String(r.productId) === String(prod.dbId) || String(r.productId) === String(prod.id));
-              const nameMatch = String(r.productName || '').trim().toLowerCase() === String(prod.name || '').trim().toLowerCase();
-              return pidMatch || nameMatch;
-            })
-            .sort((a, b) => Number(b.approvedQty ?? b.qty ?? 0) - Number(a.approvedQty ?? a.qty ?? 0));
-          if (matching.length && matching[0].id) {
-            reqCloseMap.set(matching[0].id, qtyByProductId.get(String(prod.dbId)) || totalUnits);
-          }
-        }
-      }
-      if (reqCloseMap.size > 0) {
-        try {
-          const csrfRes = await fetch('/api/v1/auth/csrf', { credentials: 'include' });
-          const csrfData = await csrfRes.json().catch(() => ({}));
-          for (const [reqToClose, loggedQty] of reqCloseMap.entries()) {
-            await fetch(`/api/v1/admin/stock-requests/${encodeURIComponent(reqToClose)}/decision`, {
-              method: 'PATCH',
-              credentials: 'include',
-              headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfData.csrfToken || '' },
-              body: JSON.stringify({ status: 'Received', receivedQty: loggedQty })
-            });
-          }
-        } catch (_e) {}
-      }
+      activeReceivingStockReqId = null;
       await loadInventoryFromDb();
       await loadBranchStockRequests();
       toast('Delivery saved. ' + totalUnits + ' units added.');

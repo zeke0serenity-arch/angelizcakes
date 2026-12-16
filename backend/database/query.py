@@ -33,25 +33,6 @@ from backend.authentication.email_service import (
 api = Blueprint("database_api", __name__, url_prefix="/api/v1")
 logger = logging.getLogger(__name__)
 
-CUSTOMER_MENU_SUBCATEGORIES: dict[str, set[str]] = {
-    "cakes": {"individual", "whole", "display", "customized", "wedding", "bundles"},
-    "pastries": {"specialty", "customized"},
-    "foods": {"burgers", "snacks", "bilao"},
-    "meals": {"silog", "combos"},
-    "beverages": {"milktea", "soda", "coffee", "shakes"},
-}
-CUSTOMER_MENU_CATEGORY_ALIASES = {
-    "cake": "cakes",
-    "whole cakes": "cakes",
-    "slices": "cakes",
-    "pastry": "pastries",
-    "bread": "pastries",
-    "breads": "pastries",
-    "food": "foods",
-    "meal": "meals",
-    "beverage": "beverages",
-}
-
 RESOURCES: dict[str, dict[str, Any]] = {
     "branches": {
         "model": "branch",
@@ -699,7 +680,8 @@ def _prepare_model_data(
 
     for field in JSON_FIELDS.get(model_name, set()):
         if field in prepared and prepared[field] is not None:
-            prepared[field] = Json(prepared[field])
+            if not isinstance(prepared[field], Json):
+                prepared[field] = Json(prepared[field])
         elif field in prepared and creating:
             prepared.pop(field)
     return prepared
@@ -745,14 +727,35 @@ def _branch_id_for_identity(identity: dict[str, Any]) -> int | None:
 
 
 def _refresh_admin_identity(identity: dict[str, Any]) -> bool:
-    if identity.get("role") != "admin":
+    role = identity.get("role")
+    if role == "super_admin":
+        async def load_super(client: Prisma):
+            return await client.superadmin.find_unique(where={"id": identity["id"]})
+        sa = _db(load_super)
+        if sa is None:
+            session.clear()
+            return False
+        identity["email"] = sa.email
+        identity["mustChangePassword"] = bool(getattr(sa, "mustChangePassword", False))
+        session["identity"] = identity
+        return True
+    if role != "admin":
         return True
 
     async def load_admin(client: Prisma):
-        return await client.admin.find_unique(where={"id": identity["id"]})
+        return await client.admin.find_unique(
+            where={"id": identity["id"]},
+            include={"assignedBranch": True},
+        )
 
     account = _db(load_admin)
-    if account is None or not account.isActive or account.assignedBranchId is None:
+    branch_obj = getattr(account, "assignedBranch", None) if account is not None else None
+    if (
+        account is None
+        or not account.isActive
+        or account.assignedBranchId is None
+        or (branch_obj is not None and not branch_obj.isActive)
+    ):
         session.clear()
         return False
     identity["email"] = account.email
@@ -1800,7 +1803,12 @@ def receive_branch_inventory():
         if not unit_price.is_finite() or not Decimal("0") <= unit_price <= Decimal("1000000"):
             return _json_error("Unit cost must be between 0 and 1,000,000", 400)
 
+    raw_stock_req_id = data.get("stockRequestId")
+    stock_request_id = str(raw_stock_req_id).strip()[:120] if isinstance(raw_stock_req_id, str) and raw_stock_req_id.strip() else None
+
     identity = _current_identity()
+    if identity.get("role") == "admin" and new_product_data is not None:
+        return _json_error("Only owner administrators can create new catalog products", 403)
     try:
         branch_id = _branch_id_for_identity(identity)
     except ValueError as error:
@@ -1838,7 +1846,7 @@ def receive_branch_inventory():
                 )
                 prod_name_lc = str(product.name or "").strip().lower()
                 prod_sku_lc = str(product.sku or "").strip().lower()
-                approved_qtys: list[int] = []
+                approved_candidates: list[tuple[int, Any, dict[str, Any]]] = []
                 for rn in req_notifs:
                     det = rn.details if isinstance(rn.details, dict) else {}
                     src_id = det.get("sourceBranchId")
@@ -1870,16 +1878,43 @@ def receive_branch_inventory():
                         except (TypeError, ValueError):
                             q_val = 0
                         if q_val > 0:
-                            approved_qtys.append(q_val)
-                if not approved_qtys:
+                            approved_candidates.append((q_val, rn, dict(det)))
+                if not approved_candidates:
                     raise ValueError(
                         f"No approved stock request found for {product.name}. Submit a stock request and wait for Owner approval first."
                     )
-                max_requested_qty = max(approved_qtys)
-                if quantity > max_requested_qty:
+                chosen = None
+                if stock_request_id:
+                    chosen = next((c for c in approved_candidates if str(c[1].id) == stock_request_id), None)
+                if chosen is None:
+                    chosen = max(approved_candidates, key=lambda c: c[0])
+                matched_approved_qty, matched_stock_req, matched_stock_req_det = chosen
+                if quantity > matched_approved_qty:
                     raise ValueError(
-                        f"Logged quantity ({quantity}) exceeds the highest approved requested stock ({max_requested_qty}) for {product.name}."
+                        f"Logged quantity ({quantity}) exceeds the approved requested stock ({matched_approved_qty}) for {product.name}."
                     )
+                waste_qty = max(0, matched_approved_qty - quantity)
+                now_iso = datetime.now(timezone.utc).isoformat()
+                matched_stock_req_det["status"] = "Received"
+                matched_stock_req_det["receivedQty"] = quantity
+                matched_stock_req_det["wasteQty"] = waste_qty
+                matched_stock_req_det["receivedAt"] = now_iso
+                matched_stock_req_det["receivedBy"] = identity.get("name") or identity.get("email") or "Branch Admin"
+                await transaction.notification.update(
+                    where={"id": matched_stock_req.id},
+                    data={"details": Json(matched_stock_req_det), "isRead": True},
+                )
+                await _create_notification(
+                    transaction,
+                    branch_id=None,
+                    category="Inventory",
+                    priority="low",
+                    title=f"Stock Received — {branch.name}",
+                    message=(
+                        f"{branch.name} received {quantity} of {matched_approved_qty} approved units of {product.name}"
+                        + (f" ({waste_qty} delivery shortage/waste)." if waste_qty > 0 else ".")
+                    ),
+                )
 
             branch_inventory = await transaction.branchinventory.find_first(
                 where={"branchId": branch_id, "productId": product.id}
@@ -2236,13 +2271,18 @@ def register_customer():
 
     if "customer" in mfa_roles:
         code = f"{secrets.randbelow(1000000):06d}"
-        session["pending_mfa"] = {
-            "identity": identity,
-            "codeHash": generate_password_hash(code),
-            "expiresAt": (datetime.now().astimezone() + timedelta(minutes=10)).isoformat(),
-            "trustDevice": False,
-            "markEmailVerified": True,
-        }
+        try:
+            mfa_token = _create_mfa_challenge(
+                identity=identity,
+                code=code,
+                trust_device=False,
+                mark_email_verified=True,
+                login_location=None,
+            )
+            session["pending_mfa"] = {"token": mfa_token}
+        except Exception:
+            logger.exception("Could not create registration MFA challenge")
+            return _json_error("Account created, but verification could not be initialized. Please sign in to retry.", 503)
         try:
             send_email_message(
                 recipient=customer.email,
@@ -2254,6 +2294,8 @@ def register_customer():
                 ),
             )
         except Exception:
+            session.pop("pending_mfa", None)
+            _delete_mfa_challenge(mfa_token)
             logger.exception("Could not send registration verification email")
             return _json_error("Account created, but we could not send the verification code email. Please sign in to retry.", 503)
         return jsonify({
@@ -2934,13 +2976,18 @@ def login():
         if not is_trusted_device:
             code = f"{secrets.randbelow(1000000):06d}"
             supports_trust = role in {"super_admin", "admin"}
-            session["pending_mfa"] = {
-                "identity": identity,
-                "codeHash": generate_password_hash(code),
-                "expiresAt": (datetime.now().astimezone() + timedelta(minutes=10)).isoformat(),
-                "trustDevice": supports_trust,
-                "loginLocation": login_loc,
-            }
+            try:
+                mfa_token = _create_mfa_challenge(
+                    identity=identity,
+                    code=code,
+                    trust_device=supports_trust,
+                    mark_email_verified=False,
+                    login_location=login_loc,
+                )
+                session["pending_mfa"] = {"token": mfa_token}
+            except Exception:
+                logger.exception("Could not create login MFA challenge")
+                return _json_error("Could not initialize login verification. Please try again.", 503)
             try:
                 send_email_message(
                     recipient=account.email,
@@ -2952,6 +2999,8 @@ def login():
                     ),
                 )
             except Exception:
+                session.pop("pending_mfa", None)
+                _delete_mfa_challenge(mfa_token)
                 logger.exception("Could not send MFA verification email")
                 return _json_error("Could not send verification code email. Please try again.", 503)
             return jsonify({
@@ -3303,18 +3352,6 @@ def admin_branch_context():
     })
 
 
-ADMIN_PERMISSIONS = {
-    "manage_orders",
-    "manage_inventory",
-    "manage_customers",
-    "view_customers",
-    "manage_users",
-    "view_reports",
-    "manage_promotions",
-    "view_audit_logs",
-}
-
-
 class AdminAccountConflict(Exception):
     pass
 
@@ -3586,7 +3623,7 @@ def create_pos_sale():
             "quantity": quantity,
         })
 
-    now = datetime.now().astimezone()
+    now = datetime.now(timezone(timedelta(hours=8)))
     walk_in_email = "walk-in@angelizcakes.invalid"
 
     async def create_sale(client: Prisma):
@@ -3824,6 +3861,7 @@ def create_pos_sale():
 
     try:
         result = _db(create_sale)
+        _CATALOG_CACHE.clear()
     except ValueError as error:
         return _json_error(str(error), 400)
     except Exception:
@@ -3993,7 +4031,6 @@ def branch_daily_report_summary():
         logger.exception("Could not load daily order summary for branch %s", branch_id)
         return _json_error("Could not load the daily order summary", 500)
 
-    completed_orders = [order for order in orders if order.status == "completed"]
     pending_orders = [
         order for order in orders
         if order.status in {"pending", "confirmed", "processing", "ready"}
@@ -4043,12 +4080,14 @@ def branch_daily_report_summary():
     auto_products_list = []
     auto_waste_list = []
     report_date_iso = report_date.isoformat()
+    date_start_utc = datetime(report_date.year, report_date.month, report_date.day, tzinfo=timezone.utc)
+    date_end_utc = date_start_utc + timedelta(days=1)
     try:
         async def load_day_deliveries_and_inventory(client: Prisma):
             day_lots = await client.inventorylot.find_many(
                 where={
                     **({"branchId": branch_id} if branch_id is not None else {}),
-                    "receivedAt": {"gte": start, "lt": end},
+                    "receivedAt": {"gte": date_start_utc, "lt": date_end_utc},
                 },
                 include={"product": True},
                 order={"receivedAt": "desc"},
@@ -5305,8 +5344,7 @@ def collection(resource_name: str):
         branch_filter = _branch_filter_for_model(resource["model"], branch_id)
         if branch_id is not None and not branch_filter and identity["role"] == "admin":
             return _json_error("This resource is not available in a branch context", 403)
-        if resource["model"] != "customer":
-            where.update(branch_filter)
+        where.update(branch_filter)
         registered_only_customers = (
             resource["model"] == "customer"
             and request.args.get("registeredOnly") == "true"
@@ -5757,9 +5795,11 @@ def record(resource_name: str, record_id: str):
             if identity["role"] == "admin" and resource["model"] == "productcategory":
                 where = {"id": parsed_id, "branchId": branch_id}
             elif identity["role"] == "admin" and resource["model"] == "notification":
+                if str(parsed_id).startswith("stock-req-"):
+                    raise PermissionError("Stock request audit records cannot be deleted by branch administrators")
                 where = {
                     "id": parsed_id,
-                    "OR": [{"branchId": branch_id}, {"branchId": None}],
+                    "branchId": branch_id,
                 }
             item = await model.find_first(where=where)
             if item is None:
@@ -5809,23 +5849,10 @@ def record(resource_name: str, record_id: str):
             return validation_error
         if (
             identity["role"] == "admin"
-            and resource["model"] == "order"
-            and bool(set(data) & {"status", "productionStatus"})
+            and resource["model"] in {"order", "cateringbooking"}
         ):
             return _json_error(
-                "Only owner administrators can update order status",
-                403,
-            )
-        if (
-            identity["role"] == "admin"
-            and resource["model"] == "cateringbooking"
-            and bool(set(data) & {
-                "status", "bookingStatus", "confirmedPrice", "total",
-                "priceStatus", "paymentStatus", "paymentMethod", "deposit",
-            })
-        ):
-            return _json_error(
-                "Only owner administrators can update booking pricing or payment status",
+                "Orders and package bookings are read-only for branch administrators",
                 403,
             )
         if identity["role"] == "admin" and resource["model"] == "customer":
@@ -5839,17 +5866,7 @@ def record(resource_name: str, record_id: str):
                     403,
                 )
         if identity["role"] == "admin" and resource["model"] == "product":
-            if set(data) != {"subCategory"}:
-                return _json_error("Branch administrators may only update product subcategories", 403)
-            subcategory = data["subCategory"]
-            if subcategory is not None:
-                category = str(product.category or "").strip().lower()
-                menu_category = CUSTOMER_MENU_CATEGORY_ALIASES.get(category, category)
-                if (
-                    not isinstance(subcategory, str)
-                    or subcategory not in CUSTOMER_MENU_SUBCATEGORIES.get(menu_category, set())
-                ):
-                    return _json_error("Choose a subcategory offered by the customer menu", 400)
+            return _json_error("Only owner administrators can update catalog products", 403)
         if identity["role"] == "admin" and "branchId" in resource["fields"]:
             data["branchId"] = identity["branchId"]
         elif identity["role"] == "super_admin" and branch_id is not None and "branchId" in resource["fields"]:
@@ -6152,6 +6169,7 @@ def list_orders_and_bookings():
             },
         )
         bookings = await client.cateringbooking.find_many(
+            where=where_branch if is_super_admin else None,
             order={"createdAt": "desc"},
             take=250,
             include={
@@ -6170,7 +6188,7 @@ def list_orders_and_bookings():
                 where={"id": {"in": pkg_ids}}
             )
             packages_by_id = {str(p.id): _serialize(p) for p in pkgs}
-        branch_can_control = bool(is_super_admin)
+        branch_can_control = True if is_super_admin else await _branch_can_control_production(client, branch_id)
         return orders, bookings, branch_can_control, packages_by_id
 
     try:
@@ -6272,7 +6290,10 @@ def update_owner_order_status(order_id: int):
 
     production_status = data.get("productionStatus")
     status = data.get("status")
-    has_price_update = any(k in data and data.get(k) not in (None, "") for k in ("basePrice", "totalAmount", "confirmedAmount", "remainingBalance"))
+    has_price_update = any(
+        k in data and data.get(k) not in (None, "")
+        for k in ("basePrice", "totalAmount", "confirmedAmount", "remainingBalance", "shippingFee", "deliveryFee")
+    )
     has_fulfillment_update = "isPickup" in data or "deliveryAddress" in data
     has_eta_update = "estimatedArrivalTime" in data
     has_note_update = "priceChangeNote" in data
@@ -6670,7 +6691,11 @@ def _send_order_ready_email(
         sys_settings = _default_system_settings()
     main_branch_name = sys_settings.get("mainBranchName") or DEFAULT_MAIN_BRANCH_NAME
     main_pickup_addr = sys_settings.get("pickupAddress") or DEFAULT_MAIN_PICKUP_ADDRESS
-    pickup_location = f"{main_branch_name} ({main_pickup_addr})"
+    clean_branch = str(branch_name or "").strip()
+    if clean_branch and clean_branch.lower() != str(main_branch_name).strip().lower():
+        pickup_location = f"{clean_branch} (Main Pickup: {main_pickup_addr})"
+    else:
+        pickup_location = f"{main_branch_name} ({main_pickup_addr})"
     handover_text = (
         f"ready for pickup at {pickup_location}!"
         if is_pickup
@@ -7088,186 +7113,6 @@ def update_owner_booking_status(booking_id: str):
     return jsonify({"item": serialized, "readyEmailSent": ready_email_sent, "emailSent": email_sent})
 
 
-DEFAULT_STOREFRONT_PACKAGES: list[dict[str, Any]] = [
-    {
-        "id": "sakura-grazing-table",
-        "category": "grazing",
-        "categoryLabel": "Grazing Tables",
-        "title": "Sakura Grazing Table",
-        "description": "A beautiful grazing spread with assorted cheeses and fruits.",
-        "imageUrl": "catering.jpg",
-        "pax": "20-30",
-        "price": Decimal("8500.00"),
-        "bookingOnly": True,
-        "allowQuantityChanges": True,
-        "itemIds": None,
-        "includes": [
-            {"quantity": "1 set", "name": "Assorted Cheeses"},
-            {"quantity": "2 platters", "name": "Fresh Fruits"},
-        ],
-        "priceOptions": [{"label": "20-30 pax", "value": 8500}],
-        "sortOrder": 1,
-        "isActive": True,
-    },
-    {
-        "id": "teal-celebration-table",
-        "category": "grazing",
-        "categoryLabel": "Grazing Tables",
-        "title": "Teal Celebration Table",
-        "description": "Perfect for larger celebrations.",
-        "imageUrl": "catering.jpg",
-        "pax": "30-50",
-        "price": Decimal("12000.00"),
-        "bookingOnly": True,
-        "allowQuantityChanges": True,
-        "itemIds": None,
-        "includes": [{"quantity": "1", "name": "Premium Charcuterie Board"}],
-        "priceOptions": [{"label": "30-50 pax", "value": 12000}],
-        "sortOrder": 2,
-        "isActive": True,
-    },
-    {
-        "id": "sweet-sakura-buffet",
-        "category": "pastry",
-        "categoryLabel": "Pastry Buffets",
-        "title": "Sweet Sakura Buffet",
-        "description": "Assorted pastries and sweets.",
-        "imageUrl": "pastry-selection.jpg",
-        "pax": "30-50",
-        "price": Decimal("9800.00"),
-        "bookingOnly": True,
-        "allowQuantityChanges": True,
-        "itemIds": None,
-        "includes": [
-            {"quantity": "50 pcs", "name": "Cupcakes"},
-            {"quantity": "50 pcs", "name": "Cookies"},
-        ],
-        "priceOptions": [{"label": "30-50 pax", "value": 9800}],
-        "sortOrder": 3,
-        "isActive": True,
-    },
-    {
-        "id": "powder-blue-dessert-bar",
-        "category": "pastry",
-        "categoryLabel": "Pastry Buffets",
-        "title": "Powder Blue Dessert Bar",
-        "description": "Elegant dessert spread.",
-        "imageUrl": "pastry-selection.jpg",
-        "pax": "50-80",
-        "price": Decimal("15500.00"),
-        "bookingOnly": True,
-        "allowQuantityChanges": True,
-        "itemIds": None,
-        "includes": [{"quantity": "1 setup", "name": "Curated Dessert Bar Spread"}],
-        "priceOptions": [{"label": "50-80 pax", "value": 15500}],
-        "sortOrder": 4,
-        "isActive": True,
-    },
-    {
-        "id": "sakura-birthday-set",
-        "category": "party",
-        "categoryLabel": "Party Packages",
-        "title": "Sakura Birthday Set",
-        "description": "Complete birthday setup.",
-        "imageUrl": "cakes.jpg",
-        "pax": "30",
-        "price": Decimal("5200.00"),
-        "bookingOnly": False,
-        "allowQuantityChanges": True,
-        "itemIds": None,
-        "includes": [{"quantity": "1", "name": "Themed Backdrop"}],
-        "priceOptions": [{"label": "30 guests", "value": 5200}],
-        "sortOrder": 5,
-        "isActive": True,
-    },
-    {
-        "id": "teal-party-bundle",
-        "category": "party",
-        "categoryLabel": "Party Packages",
-        "title": "Teal Party Bundle",
-        "description": "Party package for 50 guests.",
-        "imageUrl": "cakes.jpg",
-        "pax": "50",
-        "price": Decimal("8400.00"),
-        "bookingOnly": False,
-        "allowQuantityChanges": True,
-        "itemIds": None,
-        "includes": [{"quantity": "1 set", "name": "Party Setup & Dessert Table"}],
-        "priceOptions": [{"label": "50 guests", "value": 8400}],
-        "sortOrder": 6,
-        "isActive": True,
-    },
-    {
-        "id": "food-bumble-b",
-        "category": "bundle",
-        "categoryLabel": "Food Bundles",
-        "title": "Food Bumble B",
-        "description": "Fresh & well cooked package.",
-        "imageUrl": "meals.jpg",
-        "pax": "20-30",
-        "price": Decimal("13000.00"),
-        "bookingOnly": False,
-        "allowQuantityChanges": True,
-        "itemIds": None,
-        "includes": [
-            {"quantity": '8"', "name": "Customized Cake by theme"},
-            {"quantity": "1 large", "name": "Spaghetti"},
-            {"quantity": "150 pcs", "name": "Lumpia Shanghai"},
-            {"quantity": "30-35 pcs", "name": "Fried Chicken"},
-            {"quantity": "30 pcs", "name": "Kiklam (3pcs per stick)"},
-            {"quantity": "100 pcs", "name": "Puto Cheese"},
-            {"quantity": "2 kls", "name": "Beef Steak"},
-            {"quantity": "12-15 cups", "name": "Homemade Magnum Ice Cream"},
-        ],
-        "priceOptions": [{"label": "20-30 pax", "value": 13000}],
-        "sortOrder": 7,
-        "isActive": True,
-    },
-    {
-        "id": "food-bumble-c",
-        "category": "bundle",
-        "categoryLabel": "Food Bundles",
-        "title": "Food Bumble C",
-        "description": "Premium bundle.",
-        "imageUrl": "meals.jpg",
-        "pax": "20-30",
-        "price": Decimal("20000.00"),
-        "bookingOnly": False,
-        "allowQuantityChanges": True,
-        "itemIds": None,
-        "includes": [{"quantity": "1 set", "name": "Premium Food Bundle Spread"}],
-        "priceOptions": [{"label": "20-30 pax", "value": 20000}],
-        "sortOrder": 8,
-        "isActive": True,
-    },
-    {
-        "id": "made-to-order",
-        "category": "bundle",
-        "categoryLabel": "Food Bundles",
-        "title": "Made to Order",
-        "description": "A thoughtful selection of handcrafted favorites, prepared fresh for your celebration.",
-        "imageUrl": "signature-cake.jpg",
-        "pax": "Custom",
-        "price": Decimal("0.00"),
-        "bookingOnly": False,
-        "allowQuantityChanges": True,
-        "itemIds": ["signature-cake", "bento-cake", "berry-tart"],
-        "includes": [
-            {"quantity": "1", "name": "Signature Celebration Cake"},
-            {"quantity": "1", "name": "Personalized Bento Cake"},
-            {"quantity": "1", "name": "Fresh Berry Tart"},
-        ],
-        "priceOptions": [{"label": "Standard", "value": 0}],
-        "sortOrder": 9,
-        "isActive": True,
-    },
-]
-
-
-async def _ensure_default_catering_packages(client: Prisma) -> None:
-    return None
-
-
 @api.get("/admin/packages")
 def list_admin_packages():
     auth_error = _authorize_resource(RESOURCES["catering-packages"], write=False)
@@ -7276,7 +7121,6 @@ def list_admin_packages():
     identity = _current_identity()
 
     async def load_packages(client: Prisma):
-        await _ensure_default_catering_packages(client)
         return await client.cateringpackage.find_many(
             order={"sortOrder": "asc"},
         )
@@ -7335,6 +7179,29 @@ def send_conversation_email_reply(conversation_id: str):
     if conversation is None:
         return _json_error("Conversation not found", 404)
 
+    recipient_email = (
+        (conversation.customer.email if getattr(conversation, "customer", None) else None)
+        or (conversation.guestEmail if hasattr(conversation, "guestEmail") else None)
+        or ""
+    ).strip()
+    email_sent = False
+    if recipient_email and "@" in recipient_email and not recipient_email.endswith(".invalid"):
+        try:
+            send_email_message(
+                recipient=recipient_email,
+                subject=f"Angeliz Cakes — Reply to {conversation.subject or 'Your Inquiry'}",
+                body=(
+                    f"Hi {(conversation.customer.name if getattr(conversation, 'customer', None) else None) or 'Valued Customer'},\n\n"
+                    f"{message}\n\n"
+                    "— Angeliz Cakes Team"
+                ),
+            )
+            email_sent = True
+        except (EmailConfigurationError, EmailDeliveryError) as err:
+            logger.warning("Conversation email reply skipped for %s (%s): %s", conversation_id, recipient_email, err)
+        except Exception:
+            logger.exception("Unexpected error sending conversation email reply for %s", conversation_id)
+
     async def save_reply(client: Prisma):
         async with client.tx(max_wait=10_000, timeout=30_000) as transaction:
             saved_msg = await transaction.conversationmessage.create(
@@ -7358,12 +7225,13 @@ def send_conversation_email_reply(conversation_id: str):
             conversation_id,
         )
         return _json_error(
-            "The email was sent, but the reply could not be saved to conversation history",
+            "The reply could not be saved to conversation history",
             500,
         )
     return jsonify({
         "item": _serialize(saved_message),
         "conversation": _serialize(updated_conversation),
+        "emailSent": email_sent,
         "archived": True,
     }), 201
 
@@ -8146,6 +8014,62 @@ def pay_customer_order(order_id: int):
     )
 
 
+async def _compute_server_delivery_fee(
+    client: Prisma,
+    delivery_address: str,
+    branch_id: int | None,
+    fallback_fee: Decimal = Decimal("0.00"),
+) -> Decimal:
+    addr = str(delivery_address or "").strip()
+    if len(addr) < 2:
+        return fallback_fee
+    try:
+        origin_lat, origin_lng = DEFAULT_MAIN_BRANCH_LAT, DEFAULT_MAIN_BRANCH_LNG
+        if branch_id:
+            coord_map = await _get_branch_coordinates_map(client)
+            olat, olng = coord_map.get(branch_id, (None, None))
+            if olat is not None and olng is not None:
+                origin_lat, origin_lng = olat, olng
+        candidates = await asyncio.to_thread(_search_addresses_osm, addr)
+        if not candidates:
+            return fallback_fee
+        dlat, dlng = float(candidates[0]["lat"]), float(candidates[0]["lng"])
+        if not _is_within_delivery_corridor(dlat, dlng):
+            raise ValueError("Selected delivery address is outside our Albay/Sorsogon delivery area.")
+        dist_m: float | None = None
+        try:
+            osrm_url = (
+                f"https://router.project-osrm.org/route/v1/driving/"
+                f"{origin_lng:.6f},{origin_lat:.6f};{dlng:.6f},{dlat:.6f}?overview=false"
+            )
+            osrm_res = await asyncio.to_thread(_http_get_json, osrm_url, 6.0)
+            routes = osrm_res.get("routes") if isinstance(osrm_res, dict) else None
+            if routes and isinstance(routes[0], dict) and routes[0].get("distance") is not None:
+                dist_m = max(0.0, float(routes[0]["distance"]))
+        except Exception:
+            dist_m = None
+        if dist_m is None:
+            dist_m = round(_haversine_meters(origin_lat, origin_lng, dlat, dlng) * 1.25, 1)
+        return (Decimal(str(dist_m)) / Decimal("1000") * SHIPPING_RATE_PER_KM).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+    except ValueError:
+        raise
+    except Exception:
+        logger.warning("Could not compute server-side delivery fee; using validated client fee")
+        return fallback_fee
+
+
+_RESERVED_RETOUCH_KEYS = {
+    "estimatedBase", "deliveryFee", "depositRequired", "depositPaid", "depositPaidAt",
+    "depositPaymentRef", "depositSessionId", "lastCheckoutSessionId", "pendingPaymentStage",
+    "balancePaid", "balancePaidAt", "balancePaymentRef", "balancePaymentMethod",
+    "priceChangeNote", "priceConfirmed", "estimatedArrivalTime",
+    "paymongoRef", "paymongoCheckoutId", "paymongoPaidAt",
+    "paymentMethod", "paymentProvider", "cashSelectedAt", "paymentStatus", "cancelledByCustomer",
+}
+
+
 @api.post("/customer/orders")
 @_authenticated({"customer"})
 def create_customer_order():
@@ -8317,24 +8241,38 @@ def create_customer_order():
             Decimal("0.00"),
             (subtotal - discount_total).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
         )
+        effective_delivery_fee = Decimal("0.00")
+        if not is_pickup:
+            effective_delivery_fee = await _compute_server_delivery_fee(
+                client,
+                str(delivery_address or ""),
+                branch_id,
+                delivery_fee,
+            )
         deposit_required = (
             (estimated_base * Decimal("0.50")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
             if estimated_base > 0
             else Decimal("0.00")
         )
-        retouches_payload = dict(data.get("retouches")) if isinstance(data.get("retouches"), dict) else {}
+        raw_retouches = data.get("retouches") if isinstance(data.get("retouches"), dict) else {}
+        retouches_payload = {
+            str(k).strip()[:80]: str(v).strip()[:400]
+            for k, v in list(raw_retouches.items())[:25]
+            if str(k).strip() and str(k).strip() not in _RESERVED_RETOUCH_KEYS and v not in (None, "")
+        }
         retouches_payload.update({
             "estimatedBase": str(estimated_base),
-            "deliveryFee": str(delivery_fee),
+            "deliveryFee": str(effective_delivery_fee),
             "depositRequired": str(deposit_required),
             "depositPaid": "0.00",
         })
         final_total = max(
             Decimal("0.00"),
-            (estimated_base + delivery_fee).quantize(
+            (estimated_base + effective_delivery_fee).quantize(
                 Decimal("0.01"), rounding=ROUND_HALF_UP
             ),
         )
+        delivery_fee = effective_delivery_fee
         order_data = {
             "orderNumber": f"W-{secrets.token_hex(3).upper()}",
             "orderType": "menu",
@@ -8522,7 +8460,6 @@ def create_public_inquiry():
                 message=data["summary"].strip()[:240],
             )
             owner_account = await transaction.superadmin.find_first(
-                where={"isActive": True},
                 order={"id": "asc"},
             )
             try:
@@ -8697,6 +8634,13 @@ def create_public_catering_booking():
             if not parsed_b_fee.is_finite() or not Decimal("0") <= parsed_b_fee <= Decimal("100000"):
                 raise ValueError("Delivery fee must be between 0 and 100,000")
             booking_delivery_fee = parsed_b_fee.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        if is_food_bundle_pkg and not is_pickup_booking:
+            booking_delivery_fee = await _compute_server_delivery_fee(
+                client,
+                str(data.get("venue") or data.get("deliveryAddress") or ""),
+                branch_id,
+                booking_delivery_fee,
+            )
         deposit_required = (
             (estimated_base * Decimal("0.50")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
             if estimated_base > 0
@@ -9094,7 +9038,7 @@ def create_public_custom_cake_request():
     record_data["baseFrosting"] = base_frosting
     record_data["outerFinish"] = outer_finish
     record_data["addOns"] = ", ".join(add_ons_list) if add_ons_list else None
-    record_data["stepNotes"] = Json(step_notes) if step_notes else None
+    record_data["stepNotes"] = step_notes if step_notes else None
     record_data["preferredPaymentMethod"] = payment_method
     record_data.pop("paymentMethod", None)
     identity = _current_identity()
@@ -9137,6 +9081,7 @@ def create_public_custom_cake_request():
             "round": ("size_round", "size_heart"),
             "heart": ("size_round", "size_heart"),
             "square": ("size_quadrilateral",),
+            "rectangle": ("size_quadrilateral",),
             "quadrilateral": ("size_quadrilateral",),
         }
         size_fields = shape_field_lookup.get(
@@ -9204,7 +9149,7 @@ def create_public_custom_cake_request():
                     try:
                         origin_lat, origin_lng = DEFAULT_MAIN_BRANCH_LAT, DEFAULT_MAIN_BRANCH_LNG
                         if branch_id:
-                            coord_map = await _get_branch_coordinates_map(client, [branch_id])
+                            coord_map = await _get_branch_coordinates_map(client)
                             olat, olng = coord_map.get(branch_id, (None, None))
                             if olat is not None and olng is not None:
                                 origin_lat, origin_lng = olat, olng
@@ -9246,7 +9191,7 @@ def create_public_custom_cake_request():
                     record_data[opt_field] = v.strip()
         if "tierDimensions" in record_data:
             raw_td = record_data.get("tierDimensions")
-            record_data["tierDimensions"] = Json(raw_td) if raw_td is not None else None
+            record_data["tierDimensions"] = raw_td if raw_td is not None else None
         record_data["requestNumber"] = secrets.token_urlsafe(18)
         is_customer_requester = bool(identity and identity.get("role") == "customer")
         active_promos = (
@@ -9770,9 +9715,6 @@ def manage_branch_admins():
     return jsonify({"item": _serialize(item)}), 201
 
 
-_ALLOWED_CURRENCIES = {
-    "PHP (₱)",
-}
 _ALLOWED_TIMEZONES = {
     "Asia/Manila",
     "UTC",
@@ -10016,47 +9958,194 @@ def update_admin_system_settings():
     })
 
 
+_MFA_CHALLENGE_TABLE_ENSURED = False
+
+
+async def _ensure_mfa_challenge_table(client: Prisma) -> None:
+    global _MFA_CHALLENGE_TABLE_ENSURED
+    if _MFA_CHALLENGE_TABLE_ENSURED:
+        return
+    await client.execute_raw(
+        'CREATE TABLE IF NOT EXISTS "MfaChallenge" ('
+        '"tokenHash" TEXT PRIMARY KEY, '
+        '"identityJson" TEXT NOT NULL, '
+        '"codeHash" TEXT NOT NULL, '
+        '"attempts" INTEGER NOT NULL DEFAULT 0, '
+        '"trustDevice" BOOLEAN NOT NULL DEFAULT FALSE, '
+        '"markEmailVerified" BOOLEAN NOT NULL DEFAULT FALSE, '
+        '"loginLocationJson" TEXT, '
+        '"expiresAt" TIMESTAMPTZ NOT NULL, '
+        '"createdAt" TIMESTAMPTZ NOT NULL DEFAULT NOW()'
+        ')'
+    )
+    await client.execute_raw(
+        'CREATE INDEX IF NOT EXISTS "MfaChallenge_expiresAt_idx" ON "MfaChallenge" ("expiresAt")'
+    )
+    _MFA_CHALLENGE_TABLE_ENSURED = True
+
+
+def _create_mfa_challenge(
+    *,
+    identity: dict[str, Any],
+    code: str,
+    trust_device: bool = False,
+    mark_email_verified: bool = False,
+    login_location: dict[str, Any] | None = None,
+) -> str:
+    raw_token = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+    code_hash = generate_password_hash(code)
+    expires_at = datetime.now(timezone.utc) + timedelta(minutes=10)
+    identity_json = json.dumps(identity)
+    loc_json = json.dumps(login_location) if isinstance(login_location, dict) else None
+
+    async def insert_challenge(client: Prisma):
+        await _ensure_mfa_challenge_table(client)
+        await client.execute_raw('DELETE FROM "MfaChallenge" WHERE "expiresAt" < NOW()')
+        await client.execute_raw(
+            'INSERT INTO "MfaChallenge" '
+            '("tokenHash", "identityJson", "codeHash", "attempts", "trustDevice", "markEmailVerified", "loginLocationJson", "expiresAt") '
+            'VALUES ($1, $2, $3, 0, $4, $5, $6, $7)',
+            token_hash,
+            identity_json,
+            code_hash,
+            bool(trust_device),
+            bool(mark_email_verified),
+            loc_json,
+            expires_at,
+        )
+
+    _db(insert_challenge)
+    return raw_token
+
+
+def _delete_mfa_challenge(raw_token: str | None) -> None:
+    if not isinstance(raw_token, str) or not raw_token.strip():
+        return
+    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+    try:
+        async def drop(client: Prisma):
+            await _ensure_mfa_challenge_table(client)
+            await client.execute_raw('DELETE FROM "MfaChallenge" WHERE "tokenHash" = $1', token_hash)
+        _db(drop)
+    except Exception:
+        logger.debug("Could not delete expired/cancelled MFA challenge", exc_info=True)
+
+
 @api.post("/auth/mfa/verify")
 def verify_mfa_login():
     csrf_error = _require_csrf()
     if csrf_error:
         return csrf_error
     pending = session.get("pending_mfa")
-    if not isinstance(pending, dict):
+    raw_token = pending.get("token") if isinstance(pending, dict) else None
+    if not isinstance(raw_token, str) or not raw_token.strip():
         return _json_error("No pending verification challenge. Please sign in again.", 400)
-    mfa_email = str((pending.get("identity") or {}).get("email") or "").strip().lower()
-    rate_limit_error = _check_auth_rate_limit(f"mfa:{mfa_email}")
-    if rate_limit_error is not None:
-        return rate_limit_error
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return _json_error("A JSON object is required", 400)
     code = str(data.get("code") or "").strip()
     if not code:
         return _json_error("Verification code is required", 400)
+
+    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+    async def load_challenge(client: Prisma):
+        await _ensure_mfa_challenge_table(client)
+        rows = await client.query_raw(
+            'SELECT "tokenHash", "identityJson", "codeHash", "attempts", "trustDevice", '
+            '"markEmailVerified", "loginLocationJson", "expiresAt" '
+            'FROM "MfaChallenge" WHERE "tokenHash" = $1 LIMIT 1',
+            token_hash,
+        )
+        return rows[0] if rows else None
+
     try:
-        expires_at = datetime.fromisoformat(pending["expiresAt"])
+        challenge = _db(load_challenge)
     except Exception:
+        logger.exception("Could not read MFA verification challenge")
+        return _json_error("Verification service is temporarily unavailable. Please try again.", 503)
+
+    if not challenge:
         session.pop("pending_mfa", None)
         return _json_error("Verification challenge expired. Please sign in again.", 400)
-    if datetime.now().astimezone() > expires_at:
+
+    try:
+        identity = json.loads(challenge["identityJson"])
+    except Exception:
         session.pop("pending_mfa", None)
+        _delete_mfa_challenge(raw_token)
+        return _json_error("Verification challenge is invalid. Please sign in again.", 400)
+
+    mfa_email = str((identity or {}).get("email") or "").strip().lower()
+    rate_limit_error = _check_auth_rate_limit(f"mfa:{mfa_email}")
+    if rate_limit_error is not None:
+        return rate_limit_error
+
+    raw_exp = challenge.get("expiresAt")
+    try:
+        expires_at = raw_exp if isinstance(raw_exp, datetime) else datetime.fromisoformat(str(raw_exp).replace("Z", "+00:00"))
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+    except Exception:
+        session.pop("pending_mfa", None)
+        _delete_mfa_challenge(raw_token)
+        return _json_error("Verification challenge expired. Please sign in again.", 400)
+
+    if datetime.now(timezone.utc) > expires_at:
+        session.pop("pending_mfa", None)
+        _delete_mfa_challenge(raw_token)
         return _json_error("Verification code expired. Please sign in again.", 400)
-    if not check_password_hash(pending["codeHash"], code):
+
+    if not check_password_hash(challenge["codeHash"], code):
         _record_auth_failure(f"mfa:{mfa_email}")
-        attempts = int(pending.get("attempts") or 0) + 1
+        async def bump_attempt(client: Prisma):
+            rows = await client.query_raw(
+                'UPDATE "MfaChallenge" SET "attempts" = "attempts" + 1 '
+                'WHERE "tokenHash" = $1 RETURNING "attempts"',
+                token_hash,
+            )
+            attempts_now = int(rows[0]["attempts"]) if rows else 5
+            if attempts_now >= 5:
+                await client.execute_raw('DELETE FROM "MfaChallenge" WHERE "tokenHash" = $1', token_hash)
+            return attempts_now
+        try:
+            attempts = _db(bump_attempt)
+        except Exception:
+            attempts = 5
         if attempts >= 5:
             session.pop("pending_mfa", None)
             return _json_error("Too many invalid verification attempts. Please sign in again.", 401)
-        pending["attempts"] = attempts
-        session["pending_mfa"] = pending
         return _json_error("Invalid verification code", 401)
+
+    async def consume_challenge(client: Prisma):
+        rows = await client.query_raw(
+            'DELETE FROM "MfaChallenge" WHERE "tokenHash" = $1 RETURNING "tokenHash"',
+            token_hash,
+        )
+        return bool(rows)
+
+    try:
+        consumed = _db(consume_challenge)
+    except Exception:
+        logger.exception("Could not consume MFA verification challenge")
+        return _json_error("Verification service is temporarily unavailable. Please try again.", 503)
+
+    if not consumed:
+        session.pop("pending_mfa", None)
+        return _json_error("Verification challenge already used or expired. Please sign in again.", 400)
+
     _clear_auth_failures(f"mfa:{mfa_email}")
 
-    identity = pending["identity"]
-    trust_device = bool(pending.get("trustDevice"))
-    mark_email_verified = bool(pending.get("markEmailVerified"))
-    mfa_login_loc = pending.get("loginLocation") if isinstance(pending.get("loginLocation"), dict) else _extract_login_location({})
+    trust_device = bool(challenge.get("trustDevice"))
+    mark_email_verified = bool(challenge.get("markEmailVerified"))
+    parsed_loc = None
+    if challenge.get("loginLocationJson"):
+        try:
+            parsed_loc = json.loads(challenge["loginLocationJson"])
+        except Exception:
+            parsed_loc = None
+    mfa_login_loc = parsed_loc if isinstance(parsed_loc, dict) else _extract_login_location({})
     session.pop("pending_mfa", None)
 
     if mark_email_verified and identity.get("role") == "customer":
@@ -10719,6 +10808,13 @@ def decide_stock_request(req_id: str):
                 if next_status == "Approved":
                     req_qty_int = int(details.get("qty") or 0)
                     details["approvedQty"] = approved_qty_override if approved_qty_override is not None else max(1, req_qty_int)
+                elif next_status == "Received":
+                    details["receivedBy"] = identity.get("email") or "Owner"
+                    details["receivedAt"] = datetime.now(timezone.utc).isoformat()
+                    approved_base_int = int(details.get("approvedQty") if details.get("approvedQty") is not None else (details.get("qty") or 0))
+                    logged_rcv_int = received_qty_val if received_qty_val is not None else approved_base_int
+                    details["receivedQty"] = logged_rcv_int
+                    details["wasteQty"] = max(0, approved_base_int - logged_rcv_int)
                 if owner_note:
                     details["ownerNote"] = owner_note
             else:
@@ -10776,6 +10872,7 @@ def decide_stock_request(req_id: str):
                 )
             elif not is_super_admin and next_status == "Received":
                 ack_id = f"stock-rcv-{int(datetime.now().timestamp() * 1000)}-{secrets.token_hex(3)}"
+                rcv_display = details.get("receivedQty") if details.get("receivedQty") is not None else approved_qty_final
                 await tx.notification.create(data=_prepare_model_data(
                     "notification",
                     {
@@ -10785,9 +10882,9 @@ def decide_stock_request(req_id: str):
                         "categoryKey": "inventory",
                         "priority": "normal",
                         "iconType": "inventory",
-                        "title": f"Stock Received ({src_name}): {product_name} ({qty} units)",
-                        "message": f"{src_name} logged receipt of {qty} units of {product_name}.",
-                        "details": {"requestId": req_id, "status": "Received"},
+                        "title": f"Stock Received ({src_name}): {product_name} ({rcv_display} units)",
+                        "message": f"{src_name} logged receipt of {rcv_display} units of {product_name}.",
+                        "details": {"requestId": req_id, "status": "Received", "receivedQty": rcv_display},
                     },
                     creating=True,
                 ))

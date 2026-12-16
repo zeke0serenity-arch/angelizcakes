@@ -44,6 +44,7 @@ body{font-family:'Inter','Segoe UI',system-ui,sans-serif;background:linear-gradi
 .badge-teal{background:#b6fff4;color:#3A2830;border:1px solid rgba(182, 255, 244,0.3);}
 .badge-blue{background:#b6fff4;color:#3A2830;border:1px solid rgba(182, 255, 244,0.4);}
 .badge-red{background:rgba(248,113,113,0.15);color:#B91C1C;border:1px solid rgba(248,113,113,0.35);}
+.badge-pink{background:rgba(232,160,181,0.2);color:#9A4560;border:1px solid rgba(212,122,151,0.3);}
 .btn{display:inline-flex;align-items:center;gap:8px;padding:10px 16px;border-radius:var(--radius-sm);font-size:13px;font-weight:600;cursor:pointer;border:none;font-family:inherit;transition:all .18s;}
 .btn-teal{background:linear-gradient(135deg, #b6fff4 0%, #69ffe8 28%, #32d4be 52%, #0e9e8b 78%, #0b8575 100%);color:#3A2830;box-shadow:0 4px 14px rgba(182, 255, 244,0.3);}
 .btn-outline{background:#FFFFFF;border:1px solid var(--card-border);color:#9A4560;}

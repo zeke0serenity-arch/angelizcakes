@@ -64,7 +64,7 @@
         height: 44px;
         border-radius: 50%;
         border: 3.5px solid #fdf0f3;
-        border-top-color: #b6fff4;
+        border-top-color: #0e9e8b;
         animation: amoSpin 0.8s linear infinite;
       }
       #${OVERLAY_ID} .amo-icon {
@@ -502,6 +502,10 @@
     if (!(event.target instanceof Element)) return;
     const btn = event.target.closest(IMMEDIATE_BUTTON_SELECTOR);
     if (!btn || btn.disabled || btn.hasAttribute("data-open-dialog")) return;
+    const ownerForm = btn.form || btn.closest("form");
+    if (ownerForm && btn.type !== "button" && typeof ownerForm.checkValidity === "function" && !ownerForm.checkValidity()) {
+      return;
+    }
     showImmediateLoading(describeTriggerElement(btn));
   }, true);
 
@@ -556,11 +560,11 @@
         border: 0; background: transparent; color: #6b5058; cursor: pointer; padding: 0; border-radius: 6px;
       }
       .ag-pw-eye:hover { background: rgba(154, 69, 96, 0.1); color: #9a4560; }
-      .ag-otp-group { display: inline-flex; gap: 8px; align-items: center; flex-wrap: nowrap; margin-top: 4px; }
+      .ag-otp-group { display: inline-flex; gap: 6px; align-items: center; flex-wrap: nowrap; max-width: 100%; margin-top: 4px; box-sizing: border-box; }
       .ag-otp-group[hidden] { display: none !important; }
       .ag-otp-box {
-        width: 40px !important; height: 44px !important; padding: 0 !important;
-        text-align: center; font-size: 1.15rem; font-weight: 700;
+        width: clamp(32px, 11vw, 40px) !important; flex: 0 1 40px; min-width: 0; height: 42px !important; padding: 0 !important;
+        text-align: center; font-size: 1.08rem; font-weight: 700;
         border: 1.5px solid #d9bfc7; border-radius: 10px; background: #fff; color: #3a2830;
         box-sizing: border-box;
       }
@@ -678,6 +682,8 @@
     input.insertAdjacentElement("afterend", group);
     syncFromOriginal();
 
+    input.__agSyncOtpFromOriginal = syncFromOriginal;
+    input.addEventListener("change", syncFromOriginal);
     const attrObs = new MutationObserver(syncFromOriginal);
     attrObs.observe(input, { attributes: true, attributeFilter: ["hidden", "disabled", "style"] });
     input.addEventListener("focus", () => {

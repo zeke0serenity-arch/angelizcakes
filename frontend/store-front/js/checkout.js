@@ -84,27 +84,49 @@ window.initializeCheckoutFragment = function initializeCheckoutFragment(root, pr
     discountLabel = product.promoLabel || (pct > 0 ? `Promo (${pct}% off)` : "Promotion Discount");
   } else if (Number.isFinite(rawPriceValue) && rawPriceValue > 0) {
     const promos = Array.isArray(window.storefrontData?.promotions) ? window.storefrontData.promotions : [];
-    const nameLc = String(product.name || "").trim().toLowerCase();
-    const catLc = String(product.category || "").trim().toLowerCase();
-    const matchedPromo = promos.find(pr => {
-      if (!pr || pr.isActive === false) return false;
-      const applies = String(pr.appliesTo || pr.description || "").toLowerCase();
-      if (!applies || applies.includes("all")) return true;
-      return (nameLc && applies.includes(nameLc)) || (catLc && applies.includes(catLc));
-    });
-    if (matchedPromo) {
-      const dType = String(matchedPromo.discountType || "percentage").toLowerCase();
-      const dVal = Number(matchedPromo.discountValue ?? matchedPromo.percent ?? 0);
-      if (dVal > 0) {
-        discountAmount = dType === "fixed"
-          ? Math.min(rawPriceValue, dVal)
-          : Math.round(rawPriceValue * (dVal / 100) * 100) / 100;
-        if (discountAmount > 0) {
-          originalAmount = rawPriceValue;
-          priceValue = Math.max(0, Math.round((rawPriceValue - discountAmount) * 100) / 100);
-          discountLabel = `${matchedPromo.name || "Promotion"} (${dType === "fixed" ? `−${formatPrice(dVal)}` : `${dVal}% off`})`;
-        }
+    const nowMs = Date.now();
+    const prodTargets = new Set(
+      [product.name, product.category, product.subCategory]
+        .map(v => String(v || "").trim().toLowerCase())
+        .filter(Boolean)
+    );
+    let bestPromo = null;
+    let bestDisc = 0;
+    let bestIsFixed = false;
+    let bestVal = 0;
+    promos.forEach(pr => {
+      if (!pr || pr.isActive === false) return;
+      if (pr.startDate && new Date(pr.startDate).getTime() > nowMs) return;
+      if (pr.endDate) {
+        const s = String(pr.endDate).trim();
+        const endMs = /^\d{4}-\d{2}-\d{2}$/.test(s) ? new Date(`${s}T23:59:59.999Z`).getTime() : new Date(s).getTime();
+        if (Number.isFinite(endMs) && endMs < nowMs) return;
       }
+      const raw = String(pr.appliesTo || pr.description || "").trim().toLowerCase();
+      const body = raw.includes("applies to:") ? raw.split("applies to:").pop() : raw;
+      const tokens = String(body || "").split(/[,;|/]+/).map(t => t.trim()).filter(Boolean);
+      const isMatch = !tokens.length
+        || tokens.some(tok => tok === "all" || tok === "all offerings" || tok === "all products" || prodTargets.has(tok));
+      if (!isMatch) return;
+      const dType = String(pr.discountType || "percentage").toLowerCase();
+      const dVal = Number(pr.discountValue ?? pr.percent ?? 0);
+      if (!Number.isFinite(dVal) || dVal <= 0) return;
+      const isFixed = ["fixed", "fixed_amount", "amount", "flat"].includes(dType);
+      const disc = isFixed
+        ? Math.min(rawPriceValue, dVal)
+        : Math.round(rawPriceValue * (Math.min(100, dVal) / 100) * 100) / 100;
+      if (disc > bestDisc) {
+        bestDisc = disc;
+        bestPromo = pr;
+        bestIsFixed = isFixed;
+        bestVal = dVal;
+      }
+    });
+    if (bestPromo && bestDisc > 0) {
+      discountAmount = bestDisc;
+      originalAmount = rawPriceValue;
+      priceValue = Math.max(0, Math.round((rawPriceValue - discountAmount) * 100) / 100);
+      discountLabel = `${bestPromo.name || "Promotion"} (${bestIsFixed ? `−${formatPrice(bestVal)}` : `${bestVal}% off`})`;
     }
   }
   const hasPrice = Number.isFinite(priceValue) && priceValue > 0;
@@ -173,11 +195,18 @@ window.initializeCheckoutFragment = function initializeCheckoutFragment(root, pr
     updateCustomerContactValidity();
   }
 
+  const checkoutAbort = new AbortController();
   document.addEventListener("storefront:auth-changed", () => {
-    if (!root.isConnected) return;
+    if (!root.isConnected) {
+      checkoutAbort.abort();
+      return;
+    }
     updateFulfillment();
     window.angelizLoadCustomerAutofill?.(true).then(applyCustomerAutofill).catch(() => {});
-  });
+  }, { signal: checkoutAbort.signal });
+  document.addEventListener("storefront:view-changed", ev => {
+    if (ev.detail?.view && ev.detail.view !== "checkout") checkoutAbort.abort();
+  }, { signal: checkoutAbort.signal });
 
   const authCustomer = window.angelizAuthenticatedCustomer;
   const savedProfile = readSavedProfile();
@@ -231,6 +260,7 @@ window.initializeCheckoutFragment = function initializeCheckoutFragment(root, pr
         additionalInformation: combinedAdditionalInfo
       });
       const createdId = placement?.id || placement?.item?.id;
+      let checkoutPayWarning = "";
       if (needsDownpayment && createdId && window.storefrontApi?.startDownpaymentCheckout) {
         if (placeOrderBtnLabel) {
           placeOrderBtnLabel.textContent = "Redirecting to secure online payment...";
@@ -244,11 +274,22 @@ window.initializeCheckoutFragment = function initializeCheckoutFragment(root, pr
           if (payRes?.checkoutUrl) return;
         } catch (payErr) {
           console.error("Could not start online 50% downpayment checkout.", payErr);
-          const noteEl = receipt.querySelector(".checkout-receipt-note");
-          if (noteEl) {
-            noteEl.textContent = `Your booking was saved, but online payment could not be opened right now. ${payErr?.message || "Please try again."} You can retry your 50% downpayment (${formatPrice(depositAmount)}) anytime from Profile → Active Orders.`;
-          }
+          checkoutPayWarning = payErr?.message || "Online payment is temporarily unavailable. Please try again.";
         }
+      }
+      let warnBanner = receipt.querySelector("[data-checkout-payment-warning]");
+      if (checkoutPayWarning) {
+        if (!warnBanner) {
+          warnBanner = document.createElement("div");
+          warnBanner.dataset.checkoutPaymentWarning = "";
+          warnBanner.setAttribute("role", "alert");
+          warnBanner.style.cssText = "margin:12px 0;padding:12px 14px;border-radius:12px;background:#fef3c7;border:1px solid #f59e0b;color:#92400e;font-size:13px;font-weight:600;line-height:1.5;";
+          receiptTitle.insertAdjacentElement("afterend", warnBanner);
+        }
+        warnBanner.textContent = `Your booking was saved, but online payment could not be opened right now: ${checkoutPayWarning} You can retry your 50% downpayment (${formatPrice(depositAmount)}) anytime from Profile → Active Orders.`;
+        warnBanner.hidden = false;
+      } else if (warnBanner) {
+        warnBanner.hidden = true;
       }
       receiptOrder.textContent = placement?.orderNumber || "Pending confirmation";
       receiptReference.textContent = placement?.referenceNumber || "Pending confirmation";

@@ -115,6 +115,24 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
     : (Number.isFinite(rawPkgNum) && rawPkgNum > 0 ? rawPkgNum : 0);
   let pkgEstimatedBase = Number.isFinite(rawPkgNum) && rawPkgNum > 0 ? rawPkgNum : 0;
   const discountBreakdownEl = root.querySelector("[data-package-discount-breakdown]");
+  const escPkgHtml = val => String(val ?? "").replace(/[&<>"']/g, ch => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  }[ch]));
+  const parsePromoEndMs = raw => {
+    const s = String(raw || "").trim();
+    if (!s) return Infinity;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return new Date(`${s}T23:59:59.999Z`).getTime();
+    const t = new Date(s).getTime();
+    return Number.isFinite(t) ? t : Infinity;
+  };
+  const parsePromoTokens = pr => {
+    const raw = String(pr?.appliesTo || pr?.description || "").trim().toLowerCase();
+    const body = raw.includes("applies to:") ? raw.split("applies to:").pop() : raw;
+    return String(body || "")
+      .split(/[,;|/]+/)
+      .map(s => s.trim().toLowerCase())
+      .filter(Boolean);
+  };
   if (Number.isFinite(origPkgNum) && Number.isFinite(rawPkgNum) && origPkgNum > rawPkgNum) {
     pkgDiscountAmt = Math.round((origPkgNum - rawPkgNum) * 100) / 100;
     const pct = origPkgNum > 0 ? Math.round((pkgDiscountAmt / origPkgNum) * 100) : 0;
@@ -125,28 +143,42 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
     }
   } else if (pkgEstimatedBase > 0) {
     const promos = Array.isArray(window.storefrontData?.promotions) ? window.storefrontData.promotions : [];
-    const titleLc = String(packageOffering.title || "").trim().toLowerCase();
-    const catLc = String(packageOffering.category || "").trim().toLowerCase();
-    const matchedPromo = promos.find(pr => {
-      if (!pr || pr.isActive === false) return false;
-      const applies = String(pr.appliesTo || pr.description || "").toLowerCase();
-      if (!applies || applies.includes("all")) return true;
-      return (titleLc && applies.includes(titleLc)) || (catLc && applies.includes(catLc));
+    const nowMs = Date.now();
+    const pkgTargets = new Set(
+      [packageOffering.title, packageOffering.category, packageOffering.categoryLabel]
+        .map(v => String(v || "").trim().toLowerCase())
+        .filter(Boolean)
+    );
+    let bestPromo = null;
+    let bestDisc = 0;
+    promos.forEach(pr => {
+      if (!pr || pr.isActive === false) return;
+      if (pr.startDate && new Date(pr.startDate).getTime() > nowMs) return;
+      if (pr.endDate && parsePromoEndMs(pr.endDate) < nowMs) return;
+      const tokens = parsePromoTokens(pr);
+      const isMatch = !tokens.length
+        || tokens.some(tok => tok === "all" || tok === "all offerings" || tok === "all products" || tok === "all packages" || pkgTargets.has(tok));
+      if (!isMatch) return;
+      const dType = String(pr.discountType || "percentage").toLowerCase();
+      const dVal = Number(pr.discountValue ?? pr.percent ?? 0);
+      if (!Number.isFinite(dVal) || dVal <= 0) return;
+      const isFixed = ["fixed", "fixed_amount", "amount", "flat"].includes(dType);
+      const disc = isFixed
+        ? Math.min(rawPkgNum, dVal)
+        : Math.round(rawPkgNum * (Math.min(100, dVal) / 100) * 100) / 100;
+      if (disc > bestDisc) {
+        bestDisc = disc;
+        bestPromo = pr;
+      }
     });
-    if (matchedPromo) {
-      const dType = String(matchedPromo.discountType || "percentage").toLowerCase();
-      const dVal = Number(matchedPromo.discountValue ?? matchedPromo.percent ?? 0);
-      pkgDiscountAmt = dVal > 0
-        ? (dType === "fixed" ? Math.min(rawPkgNum, dVal) : Math.round(rawPkgNum * (dVal / 100) * 100) / 100)
-        : 0;
-      if (pkgDiscountAmt > 0) {
-        pkgOriginalBase = rawPkgNum;
-        pkgEstimatedBase = Math.max(0, Math.round((rawPkgNum - pkgDiscountAmt) * 100) / 100);
-        pkgPromoLabel = matchedPromo.name || "Promotion";
-        if (discountBreakdownEl) {
-          discountBreakdownEl.hidden = false;
-          discountBreakdownEl.textContent = `Original: ${fmtPkg(pkgOriginalBase)} · Discount (${pkgPromoLabel}): −${fmtPkg(pkgDiscountAmt)} · Estimated After Discount: ${fmtPkg(pkgEstimatedBase)}`;
-        }
+    if (bestPromo && bestDisc > 0) {
+      pkgDiscountAmt = bestDisc;
+      pkgOriginalBase = rawPkgNum;
+      pkgEstimatedBase = Math.max(0, Math.round((rawPkgNum - pkgDiscountAmt) * 100) / 100);
+      pkgPromoLabel = bestPromo.name || "Promotion";
+      if (discountBreakdownEl) {
+        discountBreakdownEl.hidden = false;
+        discountBreakdownEl.textContent = `Original: ${fmtPkg(pkgOriginalBase)} · Discount (${pkgPromoLabel}): −${fmtPkg(pkgDiscountAmt)} · Estimated After Discount: ${fmtPkg(pkgEstimatedBase)}`;
       }
     }
   }
@@ -191,7 +223,7 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
         const remNoDelivery = Math.max(0, Math.round((pkgEstimatedBase - pkgDepositDueNow) * 100) / 100);
         pkgBreakdownEl.innerHTML = `<dl class="pkg-breakdown-dl">${[
           pkgDiscountAmt > 0
-            ? `<div><dt>Original Package Estimate</dt><dd>${fmtPkg(pkgOriginalBase)}</dd></div><div><dt>Promo Discount (${pkgPromoLabel})</dt><dd class="is-discount">−${fmtPkg(pkgDiscountAmt)}</dd></div>`
+            ? `<div><dt>Original Package Estimate</dt><dd>${fmtPkg(pkgOriginalBase)}</dd></div><div><dt>Promo Discount (${escPkgHtml(pkgPromoLabel)})</dt><dd class="is-discount">−${fmtPkg(pkgDiscountAmt)}</dd></div>`
             : "",
           `<div><dt>${pkgDiscountAmt > 0 ? "Discounted Package Estimate" : "Estimated Package Price"}</dt><dd>${fmtPkg(pkgEstimatedBase)}</dd></div>`,
           `<div><dt>Estimated Total</dt><dd>${fmtPkg(pkgEstimatedBase)}</dd></div>`,
@@ -215,7 +247,7 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
         : fmtPkg(remWithDelivery);
       pkgBreakdownEl.innerHTML = `<dl class="pkg-breakdown-dl">${[
         pkgDiscountAmt > 0
-          ? `<div><dt>Original Package Estimate</dt><dd>${fmtPkg(pkgOriginalBase)}</dd></div><div><dt>Promo Discount (${pkgPromoLabel})</dt><dd class="is-discount">−${fmtPkg(pkgDiscountAmt)}</dd></div>`
+          ? `<div><dt>Original Package Estimate</dt><dd>${fmtPkg(pkgOriginalBase)}</dd></div><div><dt>Promo Discount (${escPkgHtml(pkgPromoLabel)})</dt><dd class="is-discount">−${fmtPkg(pkgDiscountAmt)}</dd></div>`
           : "",
         `<div><dt>${pkgDiscountAmt > 0 ? "Discounted Package Estimate" : "Estimated Package Price"}</dt><dd>${fmtPkg(pkgEstimatedBase)}</dd></div>`,
         `<div><dt>Delivery Fee<small class="pkg-line-sub">Excluded from 50% downpayment; included in remaining balance</small></dt><dd>${deliveryValueText}</dd></div>`,
@@ -588,7 +620,13 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
               timeStyle: "short"
             }).format(placedAt);
             receiptMethod.textContent = `${fulfillment} · Pay in Profile after owner confirmation`;
-            receiptPrice.textContent = packageOffering.price ? `${packageOffering.price} (confirmed by bakery before payment)` : "Price to be confirmed · Unpaid";
+            const pkgReceiptFee = isFoodBundle && orderForm.elements.fulfillment.value !== "pickup" && activePackageQuote?.inRange
+              ? Number(activePackageQuote.shippingFee || 0)
+              : 0;
+            const pkgReceiptFinal = pkgEstimatedBase > 0 ? Math.round((pkgEstimatedBase + pkgReceiptFee) * 100) / 100 : 0;
+            receiptPrice.textContent = pkgReceiptFinal > 0
+              ? `${fmtPkg(pkgReceiptFinal)} (estimated · confirmed by bakery before final balance)`
+              : (packageOffering.price ? `${packageOffering.price} (confirmed by bakery before payment)` : "Price to be confirmed · Unpaid");
             showPanel("receipt");
             receiptTitle.focus({ preventScroll: true });
             receiptTitle.scrollIntoView({ behavior: "instant", block: "center" });
@@ -679,8 +717,15 @@ window.initializeServicePackageFragment = function initializeServicePackageFragm
     });
   }
   window.angelizLoadCustomerAutofill?.().then(applyPackageCustomerAutofill).catch(() => {});
+  const pkgAbort = new AbortController();
   document.addEventListener("storefront:auth-changed", () => {
-    if (!root.isConnected) return;
+    if (!root.isConnected) {
+      pkgAbort.abort();
+      return;
+    }
     window.angelizLoadCustomerAutofill?.(true).then(applyPackageCustomerAutofill).catch(() => {});
-  });
+  }, { signal: pkgAbort.signal });
+  document.addEventListener("storefront:view-changed", ev => {
+    if (ev.detail?.view && ev.detail.view !== "service-package") pkgAbort.abort();
+  }, { signal: pkgAbort.signal });
 };

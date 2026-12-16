@@ -339,12 +339,19 @@
     $('#productTable').style.display = items.length ? '' : 'none';
   }
 
-  function refresh(){
+  let hasAnimatedChartOnce = false;
+  function refresh(animate = true){
     const records = SALES.filter(r => inPeriod(r, currentPeriod));
     renderKPIs(records);
     renderStrip(records);
     chartData = buildChartData(currentPeriod);
-    animateChart();
+    if (animate || !hasAnimatedChartOnce) {
+      hasAnimatedChartOnce = true;
+      animateChart();
+    } else {
+      chartAnim = 1;
+      drawChart(true);
+    }
     renderProductTable(records);
   }
 
@@ -389,11 +396,11 @@
     toast('CSV exported for ' + currentPeriod + ' sales.');
   });
 
-  async function loadBranchSalesFromDb(){
+  async function loadBranchSalesFromDb(animateChartNow = false){
     baseDate = new Date();
     baseDate.setHours(12, 0, 0, 0);
     if (!window.branchAdminApi?.getOrdersAndBookings) {
-      refresh();
+      refresh(animateChartNow);
       return;
     }
     try {
@@ -424,7 +431,7 @@
       orders.forEach(o => {
         const dt = toLocalDateStr(o.createdAt || o.orderDate);
         const isPos = String(o.channel || '').toLowerCase() === 'pos' || String(o.orderType || '').toLowerCase() === 'pos';
-        if (isPos && myBranchId > 0 && o.branchId != null && Number(o.branchId) !== myBranchId) return;
+        if (myBranchId > 0 && Number(o.branchId || 0) !== myBranchId) return;
         const type = isPos ? 'POS' : 'Web';
         const payment = o.paymentMethod || 'Cash';
         const items = Array.isArray(o.items) && o.items.length ? o.items : null;
@@ -455,6 +462,7 @@
         }
       });
       bookings.forEach(b => {
+        if (myBranchId > 0 && Number(b.branchId || 0) !== myBranchId) return;
         const dt = toLocalDateStr(b.createdAt || b.eventDate);
         rows.push({
           id: b.bookingNumber || `PKG-${b.id}`,
@@ -468,10 +476,10 @@
         });
       });
       SALES = rows;
-      refresh();
+      refresh(animateChartNow);
     } catch (err) {
       SALES = [];
-      refresh();
+      refresh(false);
       toast('Could not load branch sales: ' + (err.message || 'Connection failed'), 'warn');
     }
   }
@@ -648,6 +656,9 @@
   document.getElementById('brViewCloseTop')?.addEventListener('click', closeBrModal);
   document.getElementById('brViewCloseFoot')?.addEventListener('click', closeBrModal);
   brModal?.addEventListener('click', e => { if (e.target === brModal) closeBrModal(); });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && brModal?.classList.contains('show')) closeBrModal();
+  });
 
   document.getElementById('submitReportBtn')?.addEventListener('click', () => {
     if (typeof window.branchAdminNavigate === 'function') {
@@ -659,10 +670,10 @@
     }
   });
 
-  window.refreshSalesFinancialReports = () => Promise.all([
-    loadBranchSalesFromDb(),
+  window.refreshSalesFinancialReports = (opts = {}) => Promise.all([
+    loadBranchSalesFromDb(!opts?.silent),
     loadSubmittedReportsSummary()
   ]);
-  window.refreshSalesFinancialReports();
+  window.refreshSalesFinancialReports({ silent: false });
 
 })();

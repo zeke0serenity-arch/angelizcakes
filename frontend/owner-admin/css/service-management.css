@@ -15,9 +15,10 @@ body{font-family:'Inter','Segoe UI',system-ui,sans-serif;background:linear-gradi
 .kpi-value{font-size:26px;font-weight:800;color:#3A2830;margin-top:10px;}
 .kpi-delta{font-size:12px;font-weight:600;margin-top:8px;}
 .kpi-delta.up{color:var(--teal-700);}
-.kpi-row{display:flex;gap:16px;}
-.kpi-row > .card{flex:1;min-width:0;}
-@media(max-width:640px){.kpi-row{flex-direction:column;}}
+.kpi-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;}
+.kpi-row > .card{min-width:0;}
+@media(max-width:1024px){.kpi-row{grid-template-columns:repeat(2,minmax(0,1fr));}}
+@media(max-width:640px){.kpi-row{grid-template-columns:minmax(0,1fr);}}
 .grid{display:grid;gap:16px;}
 .grid-2{grid-template-columns:repeat(2,minmax(0,1fr));}
 .cake-admin-grid{grid-template-columns:minmax(0,1.2fr) minmax(0,.9fr);align-items:stretch;margin-bottom:24px;}

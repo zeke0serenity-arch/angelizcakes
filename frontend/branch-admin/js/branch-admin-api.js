@@ -224,7 +224,7 @@
         "overflow-y:auto"
       ].join(";");
       overlay.innerHTML = `
-        <div style="width:100%;max-width:440px;max-height:calc(100vh - 32px);overflow-y:auto;background:#fff;border:1px solid #f5d5de;border-radius:20px;box-shadow:0 24px 64px rgba(58,40,48,0.28);font-family:'Plus Jakarta Sans','Inter','Segoe UI',system-ui,sans-serif;color:#3a2830;overflow:hidden;">
+        <div style="width:100%;max-width:440px;max-height:calc(100vh - 32px);overflow-y:auto;background:#fff;border:1px solid #f5d5de;border-radius:20px;box-shadow:0 24px 64px rgba(58,40,48,0.28);font-family:'Plus Jakarta Sans','Inter','Segoe UI',system-ui,sans-serif;color:#3a2830;">
           <div style="padding:20px 24px 16px;background:linear-gradient(135deg,#fff5f8,#fdeaf0);border-bottom:1px solid #f5d5de;">
             <span style="display:inline-block;padding:3px 10px;border-radius:999px;background:#fff;border:1px solid #f0c9d4;color:#9a4560;font-size:10.5px;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;margin-bottom:8px;">Account Security</span>
             <h2 id="forcePwdTitle" style="margin:0 0 6px;font-size:20px;font-weight:800;color:#8c3b58;letter-spacing:-0.02em;">Change Temporary Password</h2>

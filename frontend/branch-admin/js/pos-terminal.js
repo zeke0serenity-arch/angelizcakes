@@ -226,7 +226,8 @@ function removeFromCart(id) {
 }
 
 function calcSubtotal() {
-  return cart.reduce((sum, i) => sum + (i.price * i.quantity), 0);
+  const raw = cart.reduce((sum, i) => sum + (Number(i.price || 0) * Number(i.quantity || 0)), 0);
+  return Math.round(raw * 100) / 100;
 }
 
 let isCheckingOut = false;
@@ -246,23 +247,25 @@ function updatePaymentSummary() {
   if (exactBtn) exactBtn.disabled = !hasCart || isCheckingOut;
 
   const raw = String(receivedInput?.value ?? '').trim();
-  const received = raw === '' ? NaN : Number(raw);
+  const received = raw === '' ? NaN : Math.round(Number(raw) * 100) / 100;
+  const totalCents = Math.round(total * 100);
+  const receivedCents = Number.isFinite(received) ? Math.round(received * 100) : NaN;
 
   if (changeEl) {
     changeEl.classList.remove('is-positive', 'is-short');
     if (!hasCart || raw === '' || !Number.isFinite(received)) {
       changeEl.textContent = '₱0.00';
-    } else if (received < total) {
-      changeEl.textContent = `Short ${formatPosPeso(total - received)}`;
+    } else if (receivedCents < totalCents) {
+      changeEl.textContent = `Short ${formatPosPeso((totalCents - receivedCents) / 100)}`;
       changeEl.classList.add('is-short');
     } else {
-      changeEl.textContent = formatPosPeso(received - total);
+      changeEl.textContent = formatPosPeso((receivedCents - totalCents) / 100);
       changeEl.classList.add('is-positive');
     }
   }
 
   if (chargeBtn) {
-    const canCheckout = hasCart && !isCheckingOut && Number.isFinite(received) && received >= total;
+    const canCheckout = hasCart && !isCheckingOut && Number.isFinite(receivedCents) && receivedCents >= totalCents;
     chargeBtn.disabled = !canCheckout;
   }
 }
@@ -479,9 +482,31 @@ function showReceiptModal(txn) {
 
   const footer = `
     <button class="btn" onclick="closeModal()">Close</button>
+    <button class="btn btn-primary" type="button" onclick="printPosReceipt()"><i class="fa-solid fa-print"></i> Print Receipt</button>
   `;
 
   openModal('Transaction Receipt', body, footer);
+}
+
+function printPosReceipt() {
+  const receiptEl = document.getElementById('printableReceipt');
+  if (!receiptEl) return;
+  const win = window.open('', '_blank', 'width=380,height=640');
+  if (!win) {
+    window.print();
+    return;
+  }
+  win.document.write(
+    '<!doctype html><html><head><title>Angeliz Cakes Receipt</title>' +
+    '<style>body{font-family:monospace;padding:16px;color:#222;max-width:320px;margin:0 auto;}' +
+    '.receipt-head{text-align:center;margin-bottom:10px;}.brand{font-weight:800;font-size:16px;}' +
+    '.sub{font-size:11px;color:#555;}.receipt-row{display:flex;justify-content:space-between;font-size:12px;margin:3px 0;}' +
+    '.total-row{font-weight:800;font-size:14px;margin-top:6px;}.receipt-footer{text-align:center;margin-top:12px;font-size:11px;}</style>' +
+    '</head><body>' + receiptEl.outerHTML + '</body></html>'
+  );
+  win.document.close();
+  win.focus();
+  win.print();
 }
 
 function initializePosTerminal() {

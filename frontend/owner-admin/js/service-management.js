@@ -21,10 +21,11 @@ document.querySelectorAll('.modal-overlay').forEach(overlay => {
   });
 });
 
-const FIXED_SHAPES = ['Round', 'Heart', 'Square'];
+const FIXED_SHAPES = ['Round', 'Heart', 'Rectangle'];
 const SHAPE_FIELD_MAP = {
   Round: 'size_round',
   Heart: 'size_heart',
+  Rectangle: 'size_quadrilateral',
   Square: 'size_quadrilateral'
 };
 const PRICED_STEP_IDS = new Set([4]);
@@ -959,7 +960,7 @@ async function loadPromotionsFromBackend() {
   } catch (err) {
     const tbody = document.getElementById('promoRows');
     if (tbody) {
-      tbody.innerHTML = `<tr><td colspan="5" role="alert" style="color:#a61d24;">Error loading promotions: ${escapeStepText(err.message || 'Connection failed')}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="6" role="alert" style="color:#a61d24;">Error loading promotions: ${escapeStepText(err.message || 'Connection failed')}</td></tr>`;
     }
   }
 }
@@ -1246,10 +1247,13 @@ renderPromotions();
 
   async function loadCatalogProductsFromBackend() {
     try {
-      const res = await fetch('/api/v1/admin/products', { credentials: 'include' });
-      if (!res.ok) throw new Error('Could not load products.');
-      const payload = await res.json();
-      const items = Array.isArray(payload.items) ? payload.items : [];
+      const payload = window.ownerAdminApi?.getProducts
+        ? await window.ownerAdminApi.getProducts({ noCache: true })
+        : await fetch('/api/v1/admin/products?limit=200', { credentials: 'include' }).then(r => {
+            if (!r.ok) throw new Error('Could not load products.');
+            return r.json();
+          });
+      const items = Array.isArray(payload?.items) ? payload.items : [];
       const presetItems = items.filter(p => p.allowCustomization);
       cakes = presetItems.map(p => ({
         id: p.id,

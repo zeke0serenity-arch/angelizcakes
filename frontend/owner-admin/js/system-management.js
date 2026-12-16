@@ -221,6 +221,8 @@
     $('modalTitle').textContent = title;
     $('modalBody').innerHTML = bodyHTML;
     $('modalSave').textContent = saveLabel;
+    const cancelBtn = modal.querySelector('.modal-footer .btn-outline');
+    if (cancelBtn) cancelBtn.hidden = !onSave;
     onSaveHandler = onSave;
     modal.classList.add('open');
     document.body.style.overflow = 'hidden';

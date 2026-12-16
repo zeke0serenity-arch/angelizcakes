@@ -9,7 +9,7 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
     Square: "size_quadrilateral"
   };
   const CUSTOM_PRICE_NOTE = "*** Your price will be confirmed after you submit ***";
-  const CUSTOM_SHAPE_PRICE_NOTE = "Custom shape are priced by the owner. Your base price will be confirmed after you submit.";
+  const CUSTOM_SHAPE_PRICE_NOTE = "Custom shapes are priced by the owner. Your base price will be confirmed after you submit.";
 
   const onPlaceOrder = typeof options.onPlaceOrder === "function" ? options.onPlaceOrder : null;
   const stepper = root.querySelector("[data-wizard-stepper]");
@@ -461,16 +461,24 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
     promos.forEach(p => {
       if (!p || p.isActive === false) return;
       if (p.startDate && new Date(p.startDate).getTime() > now) return;
-      if (p.endDate && new Date(p.endDate).getTime() < now) return;
-      const desc = String(p.description || "").trim().toLowerCase();
+      if (p.endDate) {
+        const endStr = String(p.endDate).trim();
+        const endMs = /^\d{4}-\d{2}-\d{2}$/.test(endStr)
+          ? new Date(`${endStr}T23:59:59.999Z`).getTime()
+          : new Date(endStr).getTime();
+        if (Number.isFinite(endMs) && endMs < now) return;
+      }
+      const desc = String(p.appliesTo || p.description || "").trim().toLowerCase();
       const rawTargets = desc.includes("applies to:")
         ? desc.split("applies to:").pop()
         : desc;
       const targets = rawTargets
-        ? rawTargets.split(",").map(s => s.trim().toLowerCase()).filter(Boolean)
+        ? rawTargets.split(/[,;|/]+/).map(s => s.trim().toLowerCase()).filter(Boolean)
         : ["all offerings"];
       const matches = targets.some(t =>
-        t.includes("all") || t.includes("custom") || (occasion && t.includes(occasion))
+        t === "all" || t === "all offerings" || t === "all products"
+        || t === "custom" || t === "custom cakes" || t === "custom cake"
+        || (occasion && t === occasion)
       );
       if (!matches) return;
       const dType = String(p.discountType || "percentage").toLowerCase();
@@ -1491,7 +1499,7 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
 
     if (showToggle) {
       const toggleLabel = stepNum === 5
-        ? "Apply flavour for all tiers"
+        ? "Apply flavor for all tiers"
         : `Apply ${title.toLowerCase()} for all tiers`;
       panel.append(buildApplyAllToggle(
         toggleLabel,
@@ -2130,7 +2138,7 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
           <div class="customization-wizard-cake-preview-loader" id="cwPreviewLoader">Generating 2 AI preview options…</div>
           <div class="customization-wizard-ai-choices" id="cwPreviewChoices" hidden></div>
           <p class="customization-wizard-cake-preview-note" id="cwPreviewNote" aria-live="polite"></p>
-          <p class="customization-wizard-ai-disclaimer">*** this is AI generated image ***</p>
+          <p class="customization-wizard-ai-disclaimer">AI-generated preview for visual reference only.</p>
           <div id="cwUsePreviewWrap" style="display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap;margin-top:8px;" hidden>
             <label class="customization-wizard-cake-preview-reference" style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:0.85rem;font-weight:700;">
               <input type="checkbox" id="cwUsePreviewRef"${aiUseAsReference ? " checked" : ""}>
@@ -2341,7 +2349,9 @@ window.initializeCustomizationWizard = function initializeCustomizationWizard(ro
       } finally {
         isBooking = false;
         bookBtn.disabled = false;
-        bookBtn.textContent = "Book Order";
+        bookBtn.textContent = depositDueNow >= 20
+          ? `Book & Pay 50% Downpayment (${formatMoney(depositDueNow)})`
+          : "Book Order";
       }
     });
   }

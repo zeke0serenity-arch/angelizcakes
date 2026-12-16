@@ -1342,70 +1342,6 @@
     }
   }
 
-  function renderSharedOrders() {
-    const records = sharedDatabase.list('orders').filter(record => record.recordSource === 'branch-admin' && record.recordType !== 'booking' && !record.bookingOnly);
-    rows.replaceChildren(...records.map(record => {
-      const order = {
-        id: record.orderNumber || record.id,
-        customer: record.customerName || 'Customer',
-        type: record.type || record.title || 'Order',
-        amount: record.total || record.orderTotal || record.amount || 'Price to be confirmed',
-        productionStatus: record.productionStatus || 'Preparing'
-      };
-      const row = document.createElement('tr');
-      row.dataset.websiteOrderId = order.id;
-      row.dataset.sharedOrderId = record.id;
-      [order.id, order.customer, order.type, order.amount].forEach((value, index) => {
-        const cell = document.createElement('td');
-        cell.textContent = value;
-        if (index === 0) cell.className = 'strong';
-        row.append(cell);
-      });
-      const statusCell = document.createElement('td');
-      const badge = document.createElement('span');
-      badge.className = `badge ${productionStatuses.find(item => item.value === order.productionStatus)?.badgeClass || 'badge-blue'}`;
-      badge.dataset.productionStatus = '';
-      badge.textContent = order.productionStatus;
-      statusCell.appendChild(badge);
-      row.appendChild(statusCell);
-      const action = document.createElement('td');
-      const view = document.createElement('button');
-      view.className = 'btn btn-outline btn-sm';
-      view.type = 'button';
-      view.dataset.viewSharedOrder = record.id;
-      view.textContent = 'View';
-      action.appendChild(view);
-      row.appendChild(action);
-      return row;
-    }));
-    if (!records.length) rows.replaceChildren(...websiteOrders.map(order => {
-      const row = document.createElement('tr');
-      row.dataset.websiteOrderId = order.id;
-      [order.id, order.customer, order.type, order.amount].forEach((value, index) => {
-        const cell = document.createElement('td');
-        cell.textContent = value;
-        if (index === 0) cell.className = 'strong';
-        row.appendChild(cell);
-      });
-      const statusCell = document.createElement('td');
-      const badge = document.createElement('span');
-      badge.className = `badge ${getStatusStyle(order.productionStatus)}`;
-      badge.dataset.productionStatus = '';
-      badge.textContent = order.productionStatus;
-      statusCell.appendChild(badge);
-      row.appendChild(statusCell);
-      const actionCell = document.createElement('td');
-      const button = document.createElement('button');
-      button.className = 'btn btn-outline btn-sm';
-      button.type = 'button';
-      button.dataset.viewWebsiteOrder = order.id;
-      button.textContent = 'View';
-      actionCell.appendChild(button);
-      row.appendChild(actionCell);
-      return row;
-    }));
-  }
-
   function renderSharedOrderDetails(record) {
     activeSharedRecord = record;
     activeOrder = record;
@@ -1545,9 +1481,9 @@
     } catch (error) {
       usingBackendData = false;
       const errText = String(error.message || 'Could not load records.').replace(/[<>&]/g, '');
-      rows.innerHTML = `<tr><td colspan="8" role="alert" style="color:#a61d24;text-align:center;padding:18px;">Error loading orders: ${errText}</td></tr>`;
+      rows.innerHTML = `<tr><td colspan="7" role="alert" style="color:#a61d24;text-align:center;padding:18px;">Error loading orders: ${errText}</td></tr>`;
       if (bookingRows) {
-        bookingRows.innerHTML = `<tr><td colspan="9" role="alert" style="color:#a61d24;text-align:center;padding:18px;">Error loading bookings: ${errText}</td></tr>`;
+        bookingRows.innerHTML = `<tr><td colspan="8" role="alert" style="color:#a61d24;text-align:center;padding:18px;">Error loading bookings: ${errText}</td></tr>`;
       }
       if (posOrderRows) {
         posOrderRows.innerHTML = `<tr><td colspan="5" role="alert" style="color:#a61d24;text-align:center;padding:18px;">Error loading POS orders: ${errText}</td></tr>`;
@@ -1841,8 +1777,9 @@
           body.remainingBalance = Math.round(Number(quoteVal) * 100) / 100;
           body.totalAmount = Math.round((orderDepPaid + Number(quoteVal) + (isPickup ? 0 : shipAmt)) * 100) / 100;
         } else if (quoteVal && Number(quoteVal) > 0) {
+          const orderDisc = Math.max(0, Number(activeBackendOrder?.discountAmount || 0));
           body.basePrice = Number(quoteVal);
-          body.totalAmount = Math.round((Number(quoteVal) + (isPickup ? 0 : shipAmt)) * 100) / 100;
+          body.totalAmount = Math.round((Math.max(0, Number(quoteVal) - orderDisc) + (isPickup ? 0 : shipAmt)) * 100) / 100;
         }
         if (priceChanged && noteVal) body.priceChangeNote = noteVal;
         const response = await fetch(`/api/v1/admin/orders/${encodeURIComponent(activeBackendOrder.id)}/status`, {

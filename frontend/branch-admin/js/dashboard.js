@@ -143,7 +143,7 @@
       const kpiPkg = document.getElementById('kpiPackages');
       const kpiPkgFoot = document.getElementById('kpiPackagesFoot');
       if (kpiPkg) kpiPkg.innerHTML = `${bookings.length} <span class="unit">combined</span>`;
-      if (kpiPkgFoot) kpiPkgFoot.textContent = `${bookings.length} branch package booking${bookings.length === 1 ? '' : 's'} recorded`;
+      if (kpiPkgFoot) kpiPkgFoot.textContent = `${bookings.length} storewide package booking${bookings.length === 1 ? '' : 's'} recorded`;
 
       salesData.weekly.rows.forEach(r => { r.cur = 0; r.prev = 0; });
       salesData.monthly.rows.forEach(r => { r.cur = 0; r.prev = 0; });
@@ -237,11 +237,12 @@
         return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime();
       };
       const todayMs = todayStart;
-      const expiringLots = lots.filter(l => {
+      const allExpiringLots = lots.filter(l => {
         const exp = parseLocalDateMs(l.expiryDate || l.expiresAt);
         return Number(l.quantity || 0) > 0 && Number.isFinite(exp) && exp <= todayMs + 1 * 86400000;
-      }).slice(0, 6);
-      setTxt('expiringCountBadge', `${expiringLots.length} item${expiringLots.length === 1 ? '' : 's'}`);
+      });
+      const expiringLots = allExpiringLots.slice(0, 6);
+      setTxt('expiringCountBadge', `${allExpiringLots.length} item${allExpiringLots.length === 1 ? '' : 's'}`);
       const expList = document.getElementById('expiringAlertList');
       if (expList) {
         expList.innerHTML = expiringLots.length
@@ -249,11 +250,12 @@
           : '<div class="alert-item"><span>No stock expiring within 1 day.</span></div>';
       }
 
-      const outProds = products.filter(p => {
+      const allOutProds = products.filter(p => {
         const inv = Array.isArray(p.branchInventories) && p.branchInventories[0] ? p.branchInventories[0] : null;
         return Number(inv?.quantity ?? p.quantity ?? 0) <= 0;
-      }).slice(0, 6);
-      setTxt('outOfStockCountBadge', `${outProds.length} item${outProds.length === 1 ? '' : 's'}`);
+      });
+      const outProds = allOutProds.slice(0, 6);
+      setTxt('outOfStockCountBadge', `${allOutProds.length} item${allOutProds.length === 1 ? '' : 's'}`);
       const outList = document.getElementById('outOfStockAlertList');
       if (outList) {
         outList.innerHTML = outProds.length

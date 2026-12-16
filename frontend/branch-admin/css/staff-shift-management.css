@@ -47,7 +47,7 @@
 .section-body{padding:18px 20px}
 
 .table-wrap{width:100%;overflow-x:auto}
-.data-table{width:100%;border-collapse:separate;border-spacing:0;text-align:left;table-layout:fixed}
+.data-table{width:100%;min-width:560px;border-collapse:separate;border-spacing:0;text-align:left;table-layout:fixed}
 .data-table th{
   background:#FCFAFB;padding:12px 14px;font-size:10.5px;text-transform:uppercase;letter-spacing:.6px;
   color:var(--muted);font-weight:800;border-bottom:1px solid var(--pink-150);white-space:nowrap;
@@ -146,7 +146,7 @@ textarea.inp{height:auto;min-height:78px;padding:11px 14px;resize:vertical;line-
   box-shadow:var(--shadow-md);font-size:12.5px;font-weight:700;color:var(--ink);
   animation:slideIn .28s cubic-bezier(.4,0,.2,1);transition:opacity .3s,transform .3s;
 }
-.toast.warn{border-color:var(--pink-200)}
+.toast.warn{border-color:#f2c97d}
 .toast-dot{width:7px;height:7px;border-radius:50%;background:var(--pink-600,#9a4560);flex-shrink:0}
 .toast.warn .toast-dot{background:var(--amber)}
 @keyframes slideIn{from{opacity:0;transform:translateX(14px)}}

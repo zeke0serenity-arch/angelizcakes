@@ -120,7 +120,11 @@ if app_environment == 'production':
             or any(marker in effective_xendit_key.lower() for marker in placeholder_markers)
         ):
             raise RuntimeError(f'Invalid payment credentials for: {xendit_key_label}')
-        if xendit_webhook_token and any(marker in xendit_webhook_token.lower() for marker in placeholder_markers):
+        if not xendit_webhook_token:
+            raise RuntimeError(
+                f'Missing required payment environment variables: {xendit_webhook_name} (or XENDIT_WEBHOOK_TOKEN)'
+            )
+        if any(marker in xendit_webhook_token.lower() for marker in placeholder_markers):
             raise RuntimeError(f'Invalid payment credentials for: {xendit_webhook_name}')
 
     payment_mode = os.getenv('PAYMONGO_MODE', 'live').strip().lower()

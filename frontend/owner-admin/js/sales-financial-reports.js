@@ -315,8 +315,8 @@
           const amt = Number(b.confirmedPrice ?? b.total ?? 0);
           overall += amt;
           packages += amt;
-          const pkgKey = String(b.packageId || b.package?.id || '').toLowerCase();
-          const cat = String(b.package?.category || b.packageTitle || b.eventType || '').toLowerCase();
+          const pkgKey = String(b.packageId || b.packageDetails?.id || b.package?.id || '').toLowerCase();
+          const cat = String(b.packageDetails?.category || b.package?.category || b.packageTitle || b.eventType || '').toLowerCase();
           if (pkgKey.startsWith('graz') || cat.includes('graz')) grazing += amt;
           else if (pkgKey.startsWith('pastry') || cat.includes('pastry')) pastry += amt;
           else if (pkgKey.startsWith('party') || cat.includes('party')) party += amt;
@@ -333,6 +333,7 @@
       const yestStart = startOfToday - 86400000;
       const lastMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1).getTime();
       const lastYearStart = new Date(now.getFullYear() - 1, 0, 1).getTime();
+      const lastYearSameDateEnd = new Date(now.getFullYear() - 1, now.getMonth(), now.getDate() + 1).getTime();
       const allSales = [
         ...orders.map(o => ({ ts: new Date(o.createdAt || o.orderDate || 0).getTime(), amt: Number(o.totalAmount || 0) })),
         ...bookings.map(b => ({ ts: new Date(b.createdAt || b.eventDate || 0).getTime(), amt: Number(b.confirmedPrice ?? b.total ?? 0) }))
@@ -344,7 +345,7 @@
         thisMonth: sumBetween(startOfMonth, Infinity),
         lastMonth: sumBetween(lastMonthStart, startOfMonth),
         thisYear: sumBetween(startOfYear, Infinity),
-        lastYear: sumBetween(lastYearStart, startOfYear)
+        lastYear: sumBetween(lastYearStart, lastYearSameDateEnd)
       };
       latestSalesSnapshot.comparisons = cmp;
       updateComparisonCard(cmp.today, cmp.yesterday, 'compTodayVal', 'compYesterdayVal', 'compDayBadge', 'compDayDelta', 'compTodayBar', 'compYesterdayBar');

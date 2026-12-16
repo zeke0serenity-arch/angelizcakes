@@ -990,7 +990,10 @@
     });
   }
 
-  const initialView = window.location.hash.slice(1) || "dashboard";
+  const rawInitialHash = window.location.hash.slice(1) || "dashboard";
+  const initialView = views[rawInitialHash]
+    ? rawInitialHash
+    : (/^(support|manual)-/i.test(rawInitialHash) ? "support-center" : "dashboard");
   let badgePollTimer = null;
   let livePollInFlight = false;
   const AUTO_REFRESH_SKIP_VIEWS = new Set(["system-management", "support-center"]);

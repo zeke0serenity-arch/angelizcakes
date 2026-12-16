@@ -1036,7 +1036,10 @@
     navigateToView(viewName);
   });
 
-  const initialView = window.location.hash.slice(1) || "dashboard";
+  const rawInitialHash = window.location.hash.slice(1) || "dashboard";
+  const initialView = views[rawInitialHash]
+    ? rawInitialHash
+    : (/^(support|manual)-/i.test(rawInitialHash) ? "support-center" : "dashboard");
   let badgePollTimer = null;
   let livePollInFlight = false;
   const AUTO_REFRESH_SKIP_VIEWS = new Set(["pos-terminal", "daily-branch-report", "support-center"]);
@@ -1066,7 +1069,7 @@
             isSafeForLiveRefresh() &&
             typeof window[activeViewCfg.onShow] === "function"
           ) {
-            await Promise.resolve(window[activeViewCfg.onShow]()).catch(() => {});
+            await Promise.resolve(window[activeViewCfg.onShow]({ silent: true })).catch(() => {});
           }
         } finally {
           livePollInFlight = false;

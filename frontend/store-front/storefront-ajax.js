@@ -47,7 +47,9 @@
   function openCustomerAuthPage(mode = "login", options = {}) {
     const basePage = mode === "register" ? "html/register.html" : "html/login.html";
     const params = new URLSearchParams();
-    if (!options?.stayOnView) {
+    if (options?.nextHash && /^#[A-Za-z0-9_-]+$/.test(String(options.nextHash))) {
+      params.set("next", String(options.nextHash));
+    } else if (!options?.stayOnView) {
       params.set("next", "profile");
     } else if (window.location.hash && /^#[A-Za-z0-9_-]+$/.test(window.location.hash)) {
       params.set("next", window.location.hash);
@@ -57,6 +59,117 @@
     }
     const queryStr = params.toString();
     window.location.href = queryStr ? `${basePage}?${queryStr}` : basePage;
+  }
+
+  let bootStorefrontDataPromise = null;
+  async function ensureBootStorefrontData() {
+    if (window.storefrontData && Array.isArray(window.storefrontData.products) && window.storefrontData.customizationOptions) {
+      return window.storefrontData;
+    }
+    if (bootStorefrontDataPromise) return bootStorefrontDataPromise;
+    bootStorefrontDataPromise = (async () => {
+      try {
+        const [
+          settings,
+          categories,
+          products,
+          serviceCategories,
+          services,
+          reviews,
+          branches,
+          customizationOptions,
+          promotions,
+          favorites
+        ] = await Promise.all([
+          window.storefrontApi.get("/api/storefront/settings").catch(() => ({})),
+          window.storefrontApi.get("/api/storefront/categories").catch(() => []),
+          window.storefrontApi.get("/api/storefront/products").catch(() => []),
+          window.storefrontApi.get("/api/storefront/service-categories").catch(() => []),
+          window.storefrontApi.get("/api/storefront/services").catch(() => []),
+          window.storefrontApi.get("/api/storefront/reviews").catch(() => []),
+          window.storefrontApi.get("/api/storefront/branches").catch(() => []),
+          window.storefrontApi.get("/api/storefront/customization-options").catch(() => ({})),
+          window.storefrontApi.get("/api/storefront/promotions").catch(() => []),
+          window.storefrontApi.get("/api/storefront/favorites").catch(() => [])
+        ]);
+        const nextData = {
+          ...(window.storefrontData || {}),
+          settings: settings || {},
+          heroSlides: settings?.heroSlides || window.storefrontData?.heroSlides || [],
+          categories: Array.isArray(categories) ? categories : [],
+          products: Array.isArray(products) ? products : [],
+          serviceCategories: Array.isArray(serviceCategories) ? serviceCategories : [],
+          services: Array.isArray(services) ? services : [],
+          reviews: Array.isArray(reviews) ? reviews : [],
+          branches: Array.isArray(branches) ? branches : [],
+          customizationOptions: customizationOptions || {},
+          promotions: Array.isArray(promotions) ? promotions : [],
+          favorites: Array.isArray(favorites) ? favorites : []
+        };
+        window.storefrontData = nextData;
+        return nextData;
+      } finally {
+        bootStorefrontDataPromise = null;
+      }
+    })();
+    return bootStorefrontDataPromise;
+  }
+
+  function ensureCoreStorefrontFavorites() {
+    if (window.storefrontFavorites && typeof window.storefrontFavorites.isFavorite === "function") {
+      return window.storefrontFavorites;
+    }
+    const favoritesStorageKey = "angeliz_header_favorites";
+    let fallbackFavs = Array.isArray(window.storefrontData?.favorites)
+      ? [...window.storefrontData.favorites]
+      : [];
+    const syncBadge = () => {
+      const badge = document.getElementById("favCount");
+      if (!badge) return;
+      const loggedIn = Boolean(window.angelizAuthenticatedCustomer);
+      const count = loggedIn ? fallbackFavs.length : 0;
+      badge.textContent = String(count);
+      badge.hidden = !loggedIn || count === 0;
+    };
+    const coreManager = {
+      isFavorite(productId) {
+        if (Array.isArray(window.storefrontData?.favorites)) {
+          fallbackFavs = [...window.storefrontData.favorites];
+        }
+        return fallbackFavs.includes(productId);
+      },
+      toggle(productId) {
+        if (!window.angelizAuthenticatedCustomer) {
+          openCustomerAuthPage("login", { stayOnView: true, statusMessage: "Please sign in to save favorite treats." });
+          return false;
+        }
+        const prev = [...fallbackFavs];
+        fallbackFavs = fallbackFavs.includes(productId)
+          ? fallbackFavs.filter(id => id !== productId)
+          : [...fallbackFavs, productId];
+        if (window.storefrontData) window.storefrontData.favorites = [...fallbackFavs];
+        syncBadge();
+        document.dispatchEvent(new CustomEvent("storefront:favorites-changed", { detail: { favorites: [...fallbackFavs] } }));
+        window.storefrontApi.post("/api/storefront/favorites", { productIds: [...fallbackFavs] })
+          .then(saved => {
+            fallbackFavs = Array.isArray(saved) ? saved : (Array.isArray(saved?.productIds) ? saved.productIds : fallbackFavs);
+            if (window.storefrontData) window.storefrontData.favorites = [...fallbackFavs];
+            try { localStorage.setItem(favoritesStorageKey, JSON.stringify(fallbackFavs)); } catch (_e) {}
+            syncBadge();
+            document.dispatchEvent(new CustomEvent("storefront:favorites-changed", { detail: { favorites: [...fallbackFavs] } }));
+          })
+          .catch(() => {
+            fallbackFavs = prev;
+            if (window.storefrontData) window.storefrontData.favorites = [...fallbackFavs];
+            syncBadge();
+            document.dispatchEvent(new CustomEvent("storefront:favorites-changed", { detail: { favorites: [...fallbackFavs] } }));
+          });
+        return fallbackFavs.includes(productId);
+      }
+    };
+    window.storefrontFavorites = coreManager;
+    syncBadge();
+    return coreManager;
   }
 
   window.angelizOpenCustomerAuth = openCustomerAuthPage;
@@ -218,7 +331,7 @@
     function closeAllDropdowns(except) {
       navDropdowns.forEach(dd => { if (dd !== except) setDropdownOpen(dd, false); });
     }
-    const canHover = () => window.matchMedia("(hover: hover) and (min-width: 1101px)").matches;
+    const canHover = () => window.matchMedia("(hover: hover) and (min-width: 961px)").matches;
     navDropdowns.forEach(dropdown => {
       const toggle = dropdown.querySelector(".nav-dropdown-toggle");
       toggle?.addEventListener("click", event => {
@@ -542,7 +655,10 @@
         }
         renderDirectMsgThread();
       } catch (err) {
-        msgThreadList.innerHTML = `<p style="font-size:0.86rem;color:#b71c1c;">${err.message || "Could not load messages."}</p>`;
+        const errP = document.createElement("p");
+        errP.style.cssText = "font-size:0.86rem;color:#b71c1c;";
+        errP.textContent = err?.message || "Could not load messages.";
+        msgThreadList.replaceChildren(errP);
       }
     }
 
@@ -563,6 +679,7 @@
       msgTrigger.setAttribute("aria-expanded", "true");
       document.body.classList.add("panel-open");
       loadDirectMessages();
+      msgInput?.focus();
     });
 
     msgOverlay?.addEventListener("click", e => {
@@ -601,7 +718,14 @@
         }
         renderDirectMsgThread();
       } catch (err) {
-        alert(err.message || "Could not send message.");
+        if (msgThreadList) {
+          const errNote = document.createElement("p");
+          errNote.setAttribute("role", "alert");
+          errNote.style.cssText = "font-size:0.84rem;color:#b71c1c;margin:4px 0;";
+          errNote.textContent = err?.message || "Could not send message. Please try again.";
+          msgThreadList.appendChild(errNote);
+          msgThreadList.scrollTop = msgThreadList.scrollHeight;
+        }
       } finally {
         if (submitBtn) submitBtn.disabled = false;
       }
@@ -614,6 +738,7 @@
       const url = new URL(window.location.href);
       if (stripPaymongo) {
         url.searchParams.delete("paymongo");
+        url.searchParams.delete("provider");
         url.searchParams.delete("order_id");
         url.searchParams.delete("booking_id");
         url.searchParams.delete("session_id");
@@ -682,7 +807,9 @@
           throw new TypeError("The selected product image is missing.");
         }
       },
-      initialize(root, detail) {
+      async initialize(root, detail) {
+        await ensureBootStorefrontData();
+        ensureCoreStorefrontFavorites();
         return window.initializeProductDetailFragment(root, detail.product, detail.imageUrl);
       },
       onEnter(_root, detail) {
@@ -711,6 +838,7 @@
         syncViewUrl("#custom-cake", { stripPaymongo: true });
       },
       async initialize(root) {
+        await ensureBootStorefrontData();
         await window.initializeCustomizationWizard(root, {
           onPlaceOrder: async order => {
             const resolvedEmail = order.customerEmail || order.email || "";
@@ -1193,6 +1321,7 @@
         if (!authUser && !event.detail?.allowPreview) {
           viewRequest = null;
           openCustomerAuthPage("login", {
+            ...(name === "customization-wizard" ? { nextHash: "#custom-cake" } : {}),
             statusMessage: name === "customization-wizard"
               ? "Please sign in to create a custom cake."
               : (lastSessionError || "")
@@ -1257,15 +1386,18 @@
   };
   const startOnProfile = initialHash === "#profile" || initialParams.has("paymongo");
   if (startOnProfile) {
+    ensureBootStorefrontData().then(() => ensureCoreStorefrontFavorites()).catch(() => {});
     document.dispatchEvent(new CustomEvent("storefront:show-profile", { detail: { forceOpen: true } }));
   } else if (initialHash === "#custom-cake") {
+    ensureBootStorefrontData().then(() => ensureCoreStorefrontFavorites()).catch(() => {});
     document.dispatchEvent(new CustomEvent("storefront:show-customization-wizard"));
   } else if (/^#(product|checkout)\/(.+)$/i.test(initialHash)) {
     const [, routeKind, rawId] = initialHash.match(/^#(product|checkout)\/(.+)$/i);
     const targetId = decodeURIComponent(rawId);
-    window.storefrontApi.get("/api/storefront/products")
-      .then(products => {
-        const list = Array.isArray(products) ? products : [];
+    ensureBootStorefrontData()
+      .then(data => {
+        ensureCoreStorefrontFavorites();
+        const list = Array.isArray(data?.products) ? data.products : [];
         const product = list.find(p => String(p.id) === targetId || String(p.sku || "") === targetId);
         if (!product) {
           loadHomepage(navToken, "#menu");
@@ -1281,13 +1413,11 @@
       .catch(() => loadHomepage(navToken, "#menu"));
   } else if (/^#package\/(.+)$/i.test(initialHash)) {
     const targetId = decodeURIComponent(initialHash.replace(/^#package\//i, ""));
-    Promise.all([
-      window.storefrontApi.get("/api/storefront/services"),
-      window.storefrontApi.get("/api/storefront/products")
-    ])
-      .then(([services, products]) => {
-        const pkgList = Array.isArray(services) ? services : [];
-        const prodList = Array.isArray(products) ? products : [];
+    ensureBootStorefrontData()
+      .then(data => {
+        ensureCoreStorefrontFavorites();
+        const pkgList = Array.isArray(data?.services) ? data.services : [];
+        const prodList = Array.isArray(data?.products) ? data.products : [];
         const packageOffering = pkgList.find(s => String(s.id) === targetId);
         if (!packageOffering) {
           loadHomepage(navToken, "#services");

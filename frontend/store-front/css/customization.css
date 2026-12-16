@@ -1745,10 +1745,15 @@
 }
 
 @media (max-width: 560px) {
-  .cw-fulfillment-grid {
+  .customization-wizard-options,
+  .customization-wizard-step-grid {
+    grid-template-columns: 1fr !important;
+  }
+  .customization-wizard-dims-row,
+  .customization-wizard-dims-row--three {
     grid-template-columns: 1fr;
   }
-  .customization-wizard-dims-row--three {
+  .cw-fulfillment-grid {
     grid-template-columns: 1fr;
   }
 

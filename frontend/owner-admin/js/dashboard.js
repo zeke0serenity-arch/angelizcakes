@@ -668,7 +668,7 @@ async function loadDashboardFromDb() {
     if (elSalesTaxed) elSalesTaxed.textContent = formatDashPeso(birTaxedSales);
     if (elSalesDelta) elSalesDelta.textContent = 'Overall sales · 2% BIR tax';
     renderQuarterlyTaxCard();
-    if (elOrders) elOrders.textContent = orders.length.toLocaleString();
+    if (elOrders) elOrders.textContent = (orders.length + bookings.length).toLocaleString();
     if (elTopCust) elTopCust.textContent = String(topCustomers);
     if (elPromos) {
       const affectedSet = new Set();

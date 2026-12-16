@@ -177,21 +177,25 @@
         const confirmPassword = String(confInput?.value || "");
 
         if (!currentPassword) {
+          window.angelizLoadingOverlay?.hide?.();
           if (loginStatus) loginStatus.textContent = "Please enter your current temporary password.";
           currInput?.focus();
           return;
         }
         if (newPassword.length < 12 || newPassword.length > 128) {
+          window.angelizLoadingOverlay?.hide?.();
           if (loginStatus) loginStatus.textContent = "New password must be between 12 and 128 characters.";
           newInput?.focus();
           return;
         }
         if (newPassword === currentPassword) {
+          window.angelizLoadingOverlay?.hide?.();
           if (loginStatus) loginStatus.textContent = "New password must be different from your temporary password.";
           newInput?.focus();
           return;
         }
         if (newPassword !== confirmPassword) {
+          window.angelizLoadingOverlay?.hide?.();
           if (loginStatus) loginStatus.textContent = "Passwords do not match.";
           confInput?.focus();
           return;
