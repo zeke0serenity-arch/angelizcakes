@@ -224,3 +224,6 @@ __marimo__/
 !.env.production.example
 AC_SA/
 .prisma-cache/
+backups/
+*_db_backup*.json
+*.sql
