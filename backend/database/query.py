@@ -4235,6 +4235,7 @@ def branch_daily_report_summary():
                 continue
             k = pname.lower()
             current_stock_by_key[k] = {
+                "productId": bi.productId,
                 "productName": pname,
                 "unit": "pcs",
                 "currentStock": max(0, int(bi.quantity or 0)),
@@ -4299,6 +4300,7 @@ def branch_daily_report_summary():
                 continue
             opening_q = max(0, cur_stock_q + sold_q - delivered_q)
             auto_products_list.append({
+                "productId": (c_rec or {}).get("productId"),
                 "productName": pname,
                 "unit": unit,
                 "onHandOpening": opening_q,
@@ -4441,12 +4443,18 @@ def create_branch_daily_report():
             if not isinstance(entry, dict):
                 continue
             w_product = str(entry.get("product") or "").strip()[:160]
+            raw_w_pid = entry.get("productId")
+            try:
+                w_product_id = int(raw_w_pid) if raw_w_pid not in (None, "") and not isinstance(raw_w_pid, bool) else None
+            except (TypeError, ValueError):
+                w_product_id = None
             w_qty = _safe_amount(entry.get("quantity"))
             w_reason = str(entry.get("reason") or "").strip()[:60]
             w_label = str(entry.get("reasonLabel") or w_reason).strip()[:120]
             if not w_product or w_qty <= 0:
                 continue
             sanitized_waste.append({
+                **({"productId": w_product_id} if w_product_id and w_product_id > 0 else {}),
                 "product": w_product,
                 "quantity": w_qty,
                 "reason": w_reason,
@@ -4565,7 +4573,117 @@ def create_branch_daily_report():
             })
             if existing is not None:
                 return None
-            return await transaction.branchdailyreport.create(data=prepared)
+
+            report_record_created = await transaction.branchdailyreport.create(data=prepared)
+
+            if sanitized_waste:
+                branch_invs = await transaction.branchinventory.find_many(
+                    where={"branchId": branch_id},
+                    include={"product": True},
+                )
+                inv_by_pid = {bi.productId: bi for bi in branch_invs if bi.productId is not None}
+                inv_by_name = {
+                    str(bi.product.name or "").strip().lower(): bi
+                    for bi in branch_invs
+                    if bi.product is not None and str(bi.product.name or "").strip()
+                }
+                all_branch_lots = await transaction.inventorylot.find_many(
+                    where={"branchId": branch_id, "quantity": {"gt": 0}},
+                    include={"product": True},
+                    order=[{"expiresAt": "asc"}, {"receivedAt": "asc"}, {"id": "asc"}],
+                )
+                report_date_iso = report_date.isoformat()
+                deduction_summary: list[dict[str, Any]] = []
+
+                for w_entry in sanitized_waste:
+                    deduct_qty = int(round(float(w_entry.get("quantity") or 0)))
+                    if deduct_qty <= 0:
+                        continue
+                    w_pid = w_entry.get("productId")
+                    w_name_lc = str(w_entry.get("product") or "").strip().lower()
+                    is_expired_waste = bool(w_entry.get("isExpired"))
+
+                    matched_inv = inv_by_pid.get(w_pid) if w_pid else None
+                    if matched_inv is None and w_name_lc:
+                        matched_inv = inv_by_name.get(w_name_lc)
+                    resolved_pid = matched_inv.productId if matched_inv is not None else w_pid
+
+                    matching_lots = [
+                        lt for lt in all_branch_lots
+                        if int(lt.quantity or 0) > 0 and (
+                            (resolved_pid is not None and lt.productId == resolved_pid)
+                            or (
+                                w_name_lc
+                                and (
+                                    str((lt.product.name if lt.product else None) or lt.itemName or "").strip().lower() == w_name_lc
+                                )
+                            )
+                        )
+                    ]
+                    if is_expired_waste:
+                        expired_lots = [
+                            lt for lt in matching_lots
+                            if lt.expiresAt is not None and str(lt.expiresAt)[:10] <= report_date_iso
+                        ]
+                        other_lots = [lt for lt in matching_lots if lt not in expired_lots]
+                        ordered_lots = expired_lots + other_lots
+                    else:
+                        active_lots = [
+                            lt for lt in matching_lots
+                            if lt.expiresAt is None or str(lt.expiresAt)[:10] > report_date_iso
+                        ]
+                        expired_lots = [lt for lt in matching_lots if lt not in active_lots]
+                        ordered_lots = active_lots + expired_lots
+
+                    remaining_lot_deduct = deduct_qty
+                    total_lot_deducted = 0
+                    for lt in ordered_lots:
+                        if remaining_lot_deduct <= 0:
+                            break
+                        cur_lt_qty = int(lt.quantity or 0)
+                        take_qty = min(cur_lt_qty, remaining_lot_deduct)
+                        if take_qty > 0:
+                            await transaction.inventorylot.update(
+                                where={"id": lt.id},
+                                data={"quantity": {"decrement": take_qty}},
+                            )
+                            lt.quantity = cur_lt_qty - take_qty
+                            remaining_lot_deduct -= take_qty
+                            total_lot_deducted += take_qty
+
+                    inv_deducted = 0
+                    if matched_inv is not None:
+                        cur_inv_qty = int(matched_inv.quantity or 0)
+                        inv_deducted = min(cur_inv_qty, deduct_qty)
+                        if inv_deducted > 0:
+                            await transaction.branchinventory.update(
+                                where={"id": matched_inv.id},
+                                data={"quantity": {"decrement": inv_deducted}},
+                            )
+                            matched_inv.quantity = cur_inv_qty - inv_deducted
+
+                    if total_lot_deducted > 0 or inv_deducted > 0:
+                        deduction_summary.append({
+                            "product": w_entry.get("product"),
+                            "productId": resolved_pid,
+                            "reportedQty": deduct_qty,
+                            "inventoryDeducted": inv_deducted,
+                            "lotsDeducted": total_lot_deducted,
+                            "reason": w_entry.get("reason"),
+                        })
+
+                if deduction_summary:
+                    await _write_audit_log(
+                        transaction,
+                        identity,
+                        "inventory_waste_deducted",
+                        "BranchDailyReport",
+                        str(report_record_created.id),
+                        branch_id,
+                        {"reportDate": report_date_iso, "deductions": deduction_summary},
+                    )
+
+            return report_record_created
 
     try:
         record = _db(create_report)
@@ -4576,6 +4694,8 @@ def create_branch_daily_report():
         return _json_error("Could not save the daily branch report", 500)
     if record is None:
         return _json_error("A report already exists for this branch and date", 409)
+    if sanitized_waste:
+        _CATALOG_CACHE.clear()
     return jsonify({"item": _serialize(record)}), 201
 
 
