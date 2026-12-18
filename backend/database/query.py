@@ -1993,7 +1993,7 @@ def receive_branch_inventory():
                     where={"id": matched_stock_req.id},
                     data={"details": Json(matched_stock_req_det), "isRead": True},
                 )
-                await _create_notification(
+                await _create_admin_notification(
                     transaction,
                     branch_id=None,
                     category="Inventory",
