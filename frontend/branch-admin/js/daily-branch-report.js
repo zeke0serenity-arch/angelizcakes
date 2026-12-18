@@ -100,6 +100,7 @@
     const id = 'w' + (++wasteSeq);
     const tr = document.createElement('tr');
     tr.dataset.id = id;
+    if (data.source) tr.dataset.source = String(data.source);
 
     tr.innerHTML = `
       <td><select class="cell-input w-product"></select></td>
@@ -214,6 +215,7 @@
     let activeInventory = [];
     let autoProducts = [];
     let autoWaste = [];
+    let autoNotes = '';
     let posTransactions = 0;
     let posSales = 0;
     if (window.branchAdminApi?.getBranchReportSummary) {
@@ -234,6 +236,7 @@
         autoWaste = Array.isArray(rawSummary?.autoWaste)
           ? rawSummary.autoWaste
           : (Array.isArray(summary.autoWaste) ? summary.autoWaste : []);
+        autoNotes = String(rawSummary?.autoNotes ?? summary.autoNotes ?? '').trim();
       } catch (err) {
         body.innerHTML = `
           <tr>
@@ -332,11 +335,18 @@
       if (autoWaste.length) {
         const prodRowList = [...document.querySelectorAll('#movementBody tr')];
         autoWaste.forEach(w => {
-          const wRow = addWasteRow({ qty: num(w.quantity), reason: w.reason || 'spoiled' });
+          const wRow = addWasteRow({
+            qty: num(w.quantity),
+            reason: w.reason || 'spoiled',
+            source: w.source || ''
+          });
           refreshWasteOptions();
-          const matchProdRow = prodRowList.find(r =>
-            String(r.querySelector('.p-name')?.value || '').trim().toLowerCase() === String(w.product || '').trim().toLowerCase()
-          );
+          const matchProdRow = prodRowList.find(r => {
+            if (w.productId != null && r.dataset.productId && String(r.dataset.productId) === String(w.productId)) {
+              return true;
+            }
+            return String(r.querySelector('.p-name')?.value || '').trim().toLowerCase() === String(w.product || '').trim().toLowerCase();
+          });
           if (wRow && matchProdRow) {
             const sel = wRow.querySelector('.w-product');
             if (sel) sel.value = matchProdRow.dataset.id;
@@ -345,6 +355,11 @@
       } else {
         addWasteRow();
       }
+    }
+    const notesEl = document.getElementById('notes');
+    if (notesEl && autoNotes && (!notesEl.value.trim() || notesEl.dataset.autofilled === '1')) {
+      notesEl.value = autoNotes;
+      notesEl.dataset.autofilled = '1';
     }
     refreshWasteOptions();
     recalcAll();
@@ -466,7 +481,8 @@
         quantity: qty,
         reason,
         reasonLabel: (WASTE_REASONS.find(r => r.v === reason) || {}).t || reason,
-        isExpired: reason === 'expired'
+        isExpired: reason === 'expired',
+        ...(wr.dataset.source ? { source: wr.dataset.source } : {})
       });
     });
 
@@ -579,6 +595,11 @@
       const rows = document.querySelectorAll('#wasteBody tr');
       const last = rows[rows.length - 1];
       last?.querySelector('.w-product')?.focus();
+    });
+
+    const notesField = document.getElementById('notes');
+    notesField?.addEventListener('input', () => {
+      delete notesField.dataset.autofilled;
     });
 
     document.getElementById('movementBody')?.addEventListener('input', recalcAll);
